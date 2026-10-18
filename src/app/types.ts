@@ -75,6 +75,18 @@ export class Lot implements LotFields {
   isLeading() {
     return !!this.yourStanding?.isLeading && this.currentPrice <= (this.yourStanding.yourMaxBid ?? Infinity);
   }
+
+  /** Amount of a straight bid at the next increment (the API's next minimum bid). */
+  quickBidAmount() {
+    return Math.max(this.nextMinIncrement, this.currentPrice);
+  }
+
+  /** Smallest max bid the site accepts: above your current max when you're winning. */
+  minMaxBid() {
+    const min = this.quickBidAmount();
+    const mine = this.yourStanding?.yourMaxBid;
+    return this.isLeading() && mine != null ? Math.max(mine + 1, min) : min;
+  }
 }
 
 export interface BidHistoryEntry {

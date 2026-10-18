@@ -2,7 +2,7 @@
 // warning when the lot isn't at your pickup location.
 import { useRef, useState } from 'preact/hooks';
 import { costBreakdown, dollars, money, totalCost } from '../shared/cost';
-import { bidBlocker, minMaxBid, quickBidAmount, submitBid, useBidPending, type BidRequest } from './bid';
+import { bidBlocker, submitBid, useBidPending, type BidRequest } from './bid';
 import { useAuthed } from './auth';
 import { TimeLeft } from './LotCard';
 import { plural, useDialog, useNow } from './util';
@@ -40,7 +40,7 @@ export function BidConfirm({ req, row, pickup, onClose }: Props) {
   const isMax = req.type === 'max_bid';
   const blocker = bidBlocker(row, now);
   // The price can move while this is open; never send an amount the site would now reject.
-  const min = isMax ? minMaxBid(lot) : quickBidAmount(lot);
+  const min = isMax ? lot.minMaxBid() : lot.quickBidAmount();
   const stale = amount < min;
   const disabled = pending || !!blocker || stale;
   // Only shown when the lot isn't at your pickup location.

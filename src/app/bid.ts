@@ -16,16 +16,6 @@ export interface BidRequest {
   type: BidType;
 }
 
-/** Amount of a straight bid at the next increment (the API's next minimum bid). */
-export const quickBidAmount = (lot: Lot) => Math.max(lot.nextMinIncrement, lot.currentPrice);
-
-/** Smallest max bid the site accepts: above your current max when you're winning. */
-export function minMaxBid(lot: Lot): number {
-  const min = quickBidAmount(lot);
-  const mine = lot.yourStanding?.yourMaxBid;
-  return lot.isLeading() && mine != null ? Math.max(mine + 1, min) : min;
-}
-
 /** Why bidding is unavailable for this row, or null if it's allowed. */
 export function bidBlocker(row: Row, now = Date.now()): string | null {
   if (row.hidden) {

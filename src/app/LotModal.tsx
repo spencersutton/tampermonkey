@@ -3,7 +3,7 @@ import { costBreakdown, dollars, money } from '../shared/cost';
 import { lotHref } from '../shared/keys';
 import { CDN } from './api';
 import { useAuthed } from './auth';
-import { bidBlocker, minMaxBid, quickBidAmount, useBidPending, type BidRequest } from './bid';
+import { bidBlocker,  useBidPending, type BidRequest } from './bid';
 import { cachedDetail, loadDetail } from './catalog';
 import { Icon } from './icons';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
@@ -222,8 +222,8 @@ function BidPanel({ row, onBid }: { row: Row; onBid: (req: BidRequest) => void }
   }
 
   const leading = lot.isLeading();
-  const min = minMaxBid(lot);
-  const quick = quickBidAmount(lot);
+  const min = lot.minMaxBid();
+  const quick = lot.quickBidAmount();
   const n = parseNum(value);
   const error = maxBidError(value, n, min);
 

@@ -4,7 +4,7 @@ import { lotHref } from '../shared/keys';
 import { CDN } from './api';
 import { useAuthed } from './auth';
 import { canWatch, toggleWatch, useWatchPending } from './watch';
-import { bidBlocker, quickBidAmount, useBidPending, type BidRequest } from './bid';
+import { bidBlocker, useBidPending, type BidRequest } from './bid';
 import { Icon } from './icons';
 import { openHandler, plural, shortTime, timeLabel, useNow } from './util';
 import type { Row } from './view';
@@ -192,7 +192,7 @@ function CardBidButton({ row, href, onOpen, onBid }: { row: Row; href: string; o
       </button>
     );
   }
-  const amount = quickBidAmount(lot);
+  const amount = lot.quickBidAmount();
   return (
     <button type="button" class="btn btn-small" onClick={() => onBid({ lotId: lot.id, amount, type: 'next_increment' })} title="Bid the next increment (asks to confirm)">
       Bid {dollars(amount)}
