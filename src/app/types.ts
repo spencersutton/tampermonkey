@@ -34,6 +34,15 @@ export interface Lot {
   firstSeenAt?: number; // when a full pull first saw this lot (0 = already there on the first pull)
 }
 
+export const Lot = {
+  /** Whether the lot can no longer be bid on. */
+  isClosed: (lot: Lot, now = Date.now()) => lot.status !== 'live' || lot.endsAt <= now,
+  /** Whether you have bid on the lot (winning or not). */
+  hasBidOn: (lot: Lot) => lot.hasBid || !!lot.yourStanding,
+  /** Whether you are currently the high bidder (and the price is still within your max). */
+  isLeading: (lot: Lot) => !!lot.yourStanding?.isLeading && lot.currentPrice <= (lot.yourStanding.yourMaxBid ?? Infinity),
+};
+
 export interface BidHistoryEntry {
   bidderLabel: string;
   amount: number;

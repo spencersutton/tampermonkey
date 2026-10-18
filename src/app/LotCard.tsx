@@ -4,11 +4,11 @@ import { lotHref } from '../shared/keys';
 import { CDN } from './api';
 import { useAuthed } from './auth';
 import { canWatch, toggleWatch, useWatchPending } from './watch';
-import { bidBlocker, hasBidOn, isLeading, quickBidAmount, useBidPending, type BidRequest } from './bid';
+import { bidBlocker, quickBidAmount, useBidPending, type BidRequest } from './bid';
 import { Icon } from './icons';
 import { openHandler, plural, shortTime, timeLabel, useNow } from './util';
 import type { Row } from './view';
-import type { Lot } from './types';
+import { Lot } from './types';
 
 /** Live countdown to a lot closing, highlighted in the last hour. */
 export function TimeLeft({ endsAt }: { endsAt: number }) {
@@ -23,10 +23,10 @@ export function TimeLeft({ endsAt }: { endsAt: number }) {
 
 /** Winning / Outbid pill for lots you have bid on. */
 export function StandingBadge({ lot }: { lot: Lot }) {
-  if (lot.yourStanding?.isLeading) {
+  if (Lot.isLeading(lot)) {
     return <span class="pill pill-good">Winning</span>;
   }
-  return hasBidOn(lot) ? <span class="pill pill-bad">Outbid</span> : null;
+  return Lot.hasBidOn(lot) ? <span class="pill pill-bad">Outbid</span> : null;
 }
 
 /** Lot location, noting when it is pickup-only or needs a transfer. */
@@ -185,7 +185,7 @@ function CardBidButton({ row, href, onOpen, onBid }: { row: Row; href: string; o
     );
   }
   // While winning, a quick bid would only raise your own price; raising the max happens in the popup.
-  if (isLeading(lot)) {
+  if (Lot.isLeading(lot)) {
     return (
       <button type="button" class="btn btn-small btn-outline" onClick={onOpen} title="Raise your max bid">
         Raise max

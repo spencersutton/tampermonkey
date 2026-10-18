@@ -3,12 +3,12 @@ import { costBreakdown, dollars, money } from '../shared/cost';
 import { lotHref } from '../shared/keys';
 import { CDN } from './api';
 import { useAuthed } from './auth';
-import { bidBlocker, isLeading, minMaxBid, quickBidAmount, useBidPending, type BidRequest } from './bid';
+import { bidBlocker, minMaxBid, quickBidAmount, useBidPending, type BidRequest } from './bid';
 import { cachedDetail, loadDetail } from './catalog';
 import { Icon } from './icons';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
 import { fmtCount, parseNum, plural, shortTime, useDialog, useNow } from './util';
-import type { Lot, LotDetail } from './types';
+import { Lot, type LotDetail } from './types';
 import type { Row } from './view';
 
 interface Props {
@@ -221,7 +221,7 @@ function BidPanel({ row, onBid }: { row: Row; onBid: (req: BidRequest) => void }
     );
   }
 
-  const leading = isLeading(lot);
+  const leading = Lot.isLeading(lot);
   const min = minMaxBid(lot);
   const quick = quickBidAmount(lot);
   const n = parseNum(value);

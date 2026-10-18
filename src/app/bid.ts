@@ -4,7 +4,7 @@
 import { BidError, isAuthenticated, placeBid, type BidType } from './api';
 import { getLot, invalidateDetail, updateLot } from './catalog';
 import { toast } from './toast';
-import type { Lot } from './types';
+import { Lot } from './types';
 import { observableSet } from './util';
 import type { Row } from './view';
 
@@ -16,13 +16,6 @@ export interface BidRequest {
   type: BidType;
 }
 
-/** Whether the lot can no longer be bid on. */
-export const isClosed = (lot: Lot, now = Date.now()) => lot.status !== 'live' || lot.endsAt <= now;
-/** Whether you are currently the high bidder (and the price is still within your max). */
-/** Whether you have bid on the lot (winning or not). */
-export const hasBidOn = (lot: Lot) => lot.hasBid || !!lot.yourStanding;
-export const isLeading = (lot: Lot) => !!lot.yourStanding?.isLeading && lot.currentPrice <= (lot.yourStanding.yourMaxBid ?? Infinity);
-
 /** Amount of a straight bid at the next increment (the API's next minimum bid). */
 export const quickBidAmount = (lot: Lot) => Math.max(lot.nextMinIncrement, lot.currentPrice);
 
@@ -30,7 +23,7 @@ export const quickBidAmount = (lot: Lot) => Math.max(lot.nextMinIncrement, lot.c
 export function minMaxBid(lot: Lot): number {
   const min = quickBidAmount(lot);
   const mine = lot.yourStanding?.yourMaxBid;
-  return isLeading(lot) && mine != null ? Math.max(mine + 1, min) : min;
+  return Lot.isLeading(lot) && mine != null ? Math.max(mine + 1, min) : min;
 }
 
 /** Why bidding is unavailable for this row, or null if it's allowed. */
@@ -41,7 +34,7 @@ export function bidBlocker(row: Row, now = Date.now()): string | null {
   if (row.matched) {
     return `Bidding is disabled for filtered lots (${row.matched})`;
   }
-  if (isClosed(row.lot, now)) {
+  if (Lot.isClosed(row.lot, now)) {
     return 'This lot has closed';
   }
   if (!isAuthenticated()) {
@@ -62,7 +55,7 @@ export async function submitBid({ lotId, amount, type }: BidRequest): Promise<bo
   if (!lot || pending.has(lotId)) {
     return false;
   }
-  if (isLeading(lot) && amount === lot.yourStanding?.yourMaxBid) {
+  if (Lot.isLeading(lot) && amount === lot.yourStanding?.yourMaxBid) {
     toast('info', 'Your max bid is already set to this amount.');
     return false;
   }
