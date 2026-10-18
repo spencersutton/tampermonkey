@@ -2,11 +2,11 @@
 import { isAuthenticated, setWatchlisted } from './api';
 import { getLot, updateLot } from './catalog';
 import { toast } from './toast';
-import { Lot } from './types';
+import type { Lot } from './types';
 import { observableSet } from './util';
 
 /** The site hides the watchlist button once you've bid on a lot. */
-export const canWatch = (lot: Lot) => isAuthenticated() && !Lot.hasBidOn(lot);
+export const canWatch = (lot: Lot) => isAuthenticated() && !lot.hasBidOn();
 
 /** Lots with a watchlist request in flight. */
 const pending = observableSet<number>();

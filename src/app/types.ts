@@ -9,8 +9,8 @@ export interface Standing {
   yourMaxBid: number | null;
 }
 
-// Normalized (camelCase) lot from the list endpoint.
-export interface Lot {
+// Normalized (camelCase) lot data, excluding its behavior.
+export interface LotFields {
   id: number;
   auctionPeriod: string;
   title: string;
@@ -34,14 +34,48 @@ export interface Lot {
   firstSeenAt?: number; // when a full pull first saw this lot (0 = already there on the first pull)
 }
 
-export const Lot = {
+export class Lot implements LotFields {
+  id!: number;
+  auctionPeriod!: string;
+  title!: string;
+  lotNumber!: string;
+  category!: LotFields['category'];
+  condition!: LotFields['condition'];
+  location!: LotFields['location'];
+  isTransferable!: boolean;
+  transferFee!: number;
+  currentPrice!: number;
+  estimatedRetailPrice!: number | null;
+  endsAt!: number;
+  status!: string;
+  version!: number;
+  bidCount!: number;
+  nextMinIncrement!: number;
+  yourStanding!: Standing | null;
+  isWatchlisted!: boolean;
+  hasBid!: boolean;
+  images!: LotImage[];
+  firstSeenAt?: number;
+
+  constructor(fields: LotFields) {
+    Object.assign(this, fields);
+  }
+
   /** Whether the lot can no longer be bid on. */
-  isClosed: (lot: Lot, now = Date.now()) => lot.status !== 'live' || lot.endsAt <= now,
+  isClosed(now = Date.now()) {
+    return this.status !== 'live' || this.endsAt <= now;
+  }
+
   /** Whether you have bid on the lot (winning or not). */
-  hasBidOn: (lot: Lot) => lot.hasBid || !!lot.yourStanding,
+  hasBidOn() {
+    return this.hasBid || !!this.yourStanding;
+  }
+
   /** Whether you are currently the high bidder (and the price is still within your max). */
-  isLeading: (lot: Lot) => !!lot.yourStanding?.isLeading && lot.currentPrice <= (lot.yourStanding.yourMaxBid ?? Infinity),
-};
+  isLeading() {
+    return !!this.yourStanding?.isLeading && this.currentPrice <= (this.yourStanding.yourMaxBid ?? Infinity);
+  }
+}
 
 export interface BidHistoryEntry {
   bidderLabel: string;
@@ -49,10 +83,27 @@ export interface BidHistoryEntry {
   isYou: boolean;
 }
 
-export interface LotDetail extends Lot {
+interface LotDetailFields {
   description: string;
   brand: string | null;
   model: string | null;
   lotFee: number | null;
   bidHistory: BidHistoryEntry[];
+}
+
+export class LotDetail extends Lot implements LotDetailFields {
+  description: string;
+  brand: string | null;
+  model: string | null;
+  lotFee: number | null;
+  bidHistory: BidHistoryEntry[];
+
+  constructor(fields: LotFields & LotDetailFields) {
+    super(fields);
+    this.description = fields.description;
+    this.brand = fields.brand;
+    this.model = fields.model;
+    this.lotFee = fields.lotFee;
+    this.bidHistory = fields.bidHistory;
+  }
 }

@@ -8,7 +8,7 @@ import { cachedDetail, loadDetail } from './catalog';
 import { Icon } from './icons';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
 import { fmtCount, parseNum, plural, shortTime, useDialog, useNow } from './util';
-import { Lot, type LotDetail } from './types';
+import type { Lot, LotDetail } from './types';
 import type { Row } from './view';
 
 interface Props {
@@ -221,7 +221,7 @@ function BidPanel({ row, onBid }: { row: Row; onBid: (req: BidRequest) => void }
     );
   }
 
-  const leading = Lot.isLeading(lot);
+  const leading = lot.isLeading();
   const min = minMaxBid(lot);
   const quick = quickBidAmount(lot);
   const n = parseNum(value);

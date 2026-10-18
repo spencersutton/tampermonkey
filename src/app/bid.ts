@@ -4,7 +4,7 @@
 import { BidError, isAuthenticated, placeBid, type BidType } from './api';
 import { getLot, invalidateDetail, updateLot } from './catalog';
 import { toast } from './toast';
-import { Lot } from './types';
+import type { Lot, LotFields } from './types';
 import { observableSet } from './util';
 import type { Row } from './view';
 
@@ -23,7 +23,7 @@ export const quickBidAmount = (lot: Lot) => Math.max(lot.nextMinIncrement, lot.c
 export function minMaxBid(lot: Lot): number {
   const min = quickBidAmount(lot);
   const mine = lot.yourStanding?.yourMaxBid;
-  return Lot.isLeading(lot) && mine != null ? Math.max(mine + 1, min) : min;
+  return lot.isLeading() && mine != null ? Math.max(mine + 1, min) : min;
 }
 
 /** Why bidding is unavailable for this row, or null if it's allowed. */
@@ -34,7 +34,7 @@ export function bidBlocker(row: Row, now = Date.now()): string | null {
   if (row.matched) {
     return `Bidding is disabled for filtered lots (${row.matched})`;
   }
-  if (Lot.isClosed(row.lot, now)) {
+  if (row.lot.isClosed(now)) {
     return 'This lot has closed';
   }
   if (!isAuthenticated()) {
@@ -55,7 +55,7 @@ export async function submitBid({ lotId, amount, type }: BidRequest): Promise<bo
   if (!lot || pending.has(lotId)) {
     return false;
   }
-  if (Lot.isLeading(lot) && amount === lot.yourStanding?.yourMaxBid) {
+  if (lot.isLeading() && amount === lot.yourStanding?.yourMaxBid) {
     toast('info', 'Your max bid is already set to this amount.');
     return false;
   }
@@ -63,7 +63,7 @@ export async function submitBid({ lotId, amount, type }: BidRequest): Promise<bo
   try {
     const r = await placeBid(lotId, amount, type);
     const cur = getLot(lotId) ?? lot;
-    const patch: Partial<Lot> = { hasBid: true, yourStanding: { isLeading: r.isLeading, yourMaxBid: amount } };
+    const patch: Partial<LotFields> = { hasBid: true, yourStanding: { isLeading: r.isLeading, yourMaxBid: amount } };
     // Take the new price only if the response is newer than what we have.
     if (r.version != null && r.version > cur.version) {
       patch.version = r.version;

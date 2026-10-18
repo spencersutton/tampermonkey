@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'preact/compat';
 import { fetchWsToken, isAuthenticated, normalizeStanding } from './api';
 import { onAuthChange } from './auth';
 import { getLot, updateLot } from './catalog';
-import type { Lot } from './types';
+import type { LotFields } from './types';
 import { emitter } from './util';
 
 /** The site's Centrifugo websocket endpoint. */
@@ -97,7 +97,7 @@ function onLotPublication(data: any) {
   if (typeof data?.id !== 'number') {
     return;
   }
-  const patch: Partial<Lot> = {
+  const patch: Partial<LotFields> = {
     currentPrice: data.current_price,
     bidCount: data.bid_count,
     nextMinIncrement: data.next_min_increment,

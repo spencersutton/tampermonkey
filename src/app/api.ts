@@ -2,7 +2,7 @@
 // the site's own client sends (see auth.ts), so lots include account fields
 // like your standing and watchlist state.
 import { authedFetch, isAuthenticated } from './auth';
-import type { BidHistoryEntry, Lot, LotDetail, LotImage, Standing } from './types';
+import { Lot, LotDetail, type BidHistoryEntry, type LotImage, type Standing } from './types';
 
 /** Prefix for the site's API (proxied on the same origin). */
 const BASE = '/backend';
@@ -68,7 +68,7 @@ function normalizeImages(images: Raw[] | null | undefined): LotImage[] {
 
 /** Convert a raw API lot (snake_case) into a Lot. */
 export function normalizeLot(r: Raw): Lot {
-  return {
+  return new Lot({
     id: r.id,
     auctionPeriod: r.auction_period,
     title: String(r.title ?? ''),
@@ -89,7 +89,7 @@ export function normalizeLot(r: Raw): Lot {
     isWatchlisted: !!r.is_watchlisted,
     hasBid: !!r.has_bid,
     images: normalizeImages(r.images),
-  };
+  });
 }
 
 export interface LotPage {
@@ -108,14 +108,14 @@ export async function fetchLotPage(page: number, signal?: AbortSignal): Promise<
 /** Fetch one lot's full detail: description, brand/model and bid history. */
 export async function fetchLotDetail(auctionPeriod: string, id: number, signal?: AbortSignal): Promise<LotDetail> {
   const r = await get<Raw>(`/v1/auctions/lots/${auctionPeriod}/${id}/`, {}, signal);
-  return {
+  return new LotDetail({
     ...normalizeLot(r),
     description: String(r.description ?? ''),
     brand: r.brand || null,
     model: r.model || null,
     lotFee: r.lot_fee ?? null,
     bidHistory: (r.bid_history ?? []).map((b: Raw): BidHistoryEntry => ({ bidderLabel: b.bidder_label, amount: num(b.amount), isYou: !!b.is_you })),
-  };
+  });
 }
 
 export interface PickupLocation {

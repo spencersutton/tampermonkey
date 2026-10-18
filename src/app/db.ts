@@ -1,5 +1,5 @@
 // IndexedDB cache of the full catalog: one record per lot plus a meta record.
-import type { Lot } from './types';
+import { Lot, type LotFields } from './types';
 
 export interface CatalogMeta {
   fetchedAt: number | null; // when the last complete pull finished
@@ -68,8 +68,8 @@ export async function writeMeta(patch: Partial<CatalogMeta>): Promise<CatalogMet
 /** Read every cached lot plus the meta record in one transaction. */
 export async function readAll(): Promise<{ lots: Lot[]; meta: CatalogMeta }> {
   const tx = (await open()).transaction(['lots', 'meta']);
-  const [lots, meta] = await Promise.all([result(tx.objectStore('lots').getAll() as IDBRequest<Lot[]>), getMeta(tx)]);
-  return { lots, meta };
+  const [lots, meta] = await Promise.all([result(tx.objectStore('lots').getAll() as IDBRequest<LotFields[]>), getMeta(tx)]);
+  return { lots: lots.map((fields) => new Lot(fields)), meta };
 }
 
 /** Replace the whole cached catalog with a fresh pull and update the meta record. */

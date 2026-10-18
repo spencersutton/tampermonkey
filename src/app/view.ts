@@ -3,7 +3,7 @@ import { buildRegexes, compileFilter, firstMatch, type CompiledFilter } from '..
 import { totalCost } from '../shared/cost';
 import { collator, sortKey } from '../shared/sortKey';
 import type { CustomCategory, HiddenLot } from '../shared/keys';
-import { Lot } from './types';
+import type { Lot } from './types';
 import { HOUR } from './util';
 
 /** A lot with everything the grid needs computed once. */
@@ -68,9 +68,9 @@ export type EndingId = keyof typeof ENDING;
 /** "My lots" filter options. */
 export const MINE = {
   '': { label: 'All lots', test: () => true },
-  bid: { label: 'Lots I bid on', test: Lot.hasBidOn },
-  leading: { label: 'I’m winning', test: Lot.isLeading },
-  outbid: { label: 'I’m outbid', test: (l) => Lot.hasBidOn(l) && !Lot.isLeading(l) },
+  bid: { label: 'Lots I bid on', test: (lot) => lot.hasBidOn() },
+  leading: { label: 'I’m winning', test: (lot) => lot.isLeading() },
+  outbid: { label: 'I’m outbid', test: (lot) => lot.hasBidOn() && !lot.isLeading() },
   watch: { label: 'Watchlist', test: (l) => l.isWatchlisted },
 } satisfies Record<string, { label: string; test: (lot: Lot) => boolean }>;
 export type MineId = keyof typeof MINE;
@@ -267,7 +267,7 @@ const byCost = (a: Row, b: Row) =>
  * bid on, hidden lots and regex-filtered lots keep their own card.
  */
 function combineDuplicates(rows: Row[]): { cards: Row[]; groups: Map<number, Row[]> } {
-  const ownCard = (row: Row) => Lot.hasBidOn(row.lot) || row.hidden || !!row.matched;
+  const ownCard = (row: Row) => row.lot.hasBidOn() || row.hidden || !!row.matched;
   const cards = rows.filter(ownCard);
   const groups = new Map<number, Row[]>();
   const buckets = Map.groupBy(

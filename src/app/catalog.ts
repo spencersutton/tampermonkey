@@ -16,7 +16,7 @@ import { fetchLotDetail, fetchLotPage, isAuthenticated, LIST_PAGE_SIZE } from '.
 import { putLots, readAll, readMeta, replaceAll, writeMeta, EMPTY_META, type CatalogMeta } from './db';
 import { getSetting, onSetting } from './gm';
 import { DEFAULT_SYNC_MINUTES, KEYS, MIN_SYNC_MINUTES } from '../shared/keys';
-import type { Lot, LotDetail } from './types';
+import { Lot, type LotDetail, type LotFields } from './types';
 import { emitter, MINUTE } from './util';
 
 /** How long a fetched lot detail is reused. */
@@ -151,7 +151,7 @@ async function runPull(): Promise<PullResult> {
   // very first pull everything is treated as already listed.
   const stamp = (l: Lot): Lot => {
     const prev = state.lots.get(l.id);
-    return { ...l, firstSeenAt: prev ? (prev.firstSeenAt ?? 0) : firstLoad ? 0 : startedAt };
+    return new Lot({ ...l, firstSeenAt: prev ? (prev.firstSeenAt ?? 0) : firstLoad ? 0 : startedAt });
   };
   state.error = null;
   state.progress = { done: 0, total: null };
@@ -183,7 +183,7 @@ async function runPull(): Promise<PullResult> {
     for (const [id, mine] of state.lots) {
       const fresh = pulled.get(id);
       if (fresh && mine.version > fresh.version) {
-        pulled.set(id, { ...mine, firstSeenAt: fresh.firstSeenAt });
+        pulled.set(id, new Lot({ ...mine, firstSeenAt: fresh.firstSeenAt }));
       }
     }
     // If lots closed mid-pull, page boundaries shift and a few lots can be
@@ -231,12 +231,12 @@ function persistSoon(lot: Lot) {
 }
 
 /** Apply a partial update if it is newer than what we have (by `version`). */
-export function updateLot(id: number, patch: Partial<Lot>, opts: { force?: boolean } = {}) {
+export function updateLot(id: number, patch: Partial<LotFields>, opts: { force?: boolean } = {}) {
   const cur = state.lots.get(id);
   if (!cur || (!opts.force && patch.version != null && patch.version <= cur.version)) {
     return;
   }
-  const next = { ...cur, ...patch };
+  const next = new Lot({ ...cur, ...patch });
   state.lots.set(id, next);
   persistSoon(next);
   changed();

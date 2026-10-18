@@ -908,6 +908,56 @@
 		}
 		return res;
 	}
+	var Lot = class {
+		id;
+		auctionPeriod;
+		title;
+		lotNumber;
+		category;
+		condition;
+		location;
+		isTransferable;
+		transferFee;
+		currentPrice;
+		estimatedRetailPrice;
+		endsAt;
+		status;
+		version;
+		bidCount;
+		nextMinIncrement;
+		yourStanding;
+		isWatchlisted;
+		hasBid;
+		images;
+		firstSeenAt;
+		constructor(fields) {
+			Object.assign(this, fields);
+		}
+		isClosed(now = Date.now()) {
+			return this.status !== "live" || this.endsAt <= now;
+		}
+		hasBidOn() {
+			return this.hasBid || !!this.yourStanding;
+		}
+		isLeading() {
+			return !!this.yourStanding?.isLeading && this.currentPrice <= (this.yourStanding.yourMaxBid ?? Infinity);
+		}
+	};
+	var LotDetail = class extends Lot {
+		description;
+		brand;
+		model;
+		lotFee;
+		bidHistory;
+		constructor(fields) {
+			super(fields);
+			this.description = fields.description;
+			this.brand = fields.brand;
+			this.model = fields.model;
+			this.lotFee = fields.lotFee;
+			this.bidHistory = fields.bidHistory;
+		}
+	};
 	var BASE = "/backend";
 	var CDN = "https://cdn.triangleliquidators.com";
 	var LOGGED_OUT = "You’re logged out. Log in on the site, then try again.";
@@ -957,7 +1007,7 @@
 		}));
 	}
 	function normalizeLot(r) {
-		return {
+		return new Lot({
 			id: r.id,
 			auctionPeriod: r.auction_period,
 			title: String(r.title ?? ""),
@@ -987,7 +1037,7 @@
 			isWatchlisted: !!r.is_watchlisted,
 			hasBid: !!r.has_bid,
 			images: normalizeImages(r.images)
-		};
+		});
 	}
 	async function fetchLotPage(page, signal) {
 		const d = await get("/v1/auctions/lots/", {
@@ -1002,7 +1052,7 @@
 	}
 	async function fetchLotDetail(auctionPeriod, id, signal) {
 		const r = await get(`/v1/auctions/lots/${auctionPeriod}/${id}/`, {}, signal);
-		return {
+		return new LotDetail({
 			...normalizeLot(r),
 			description: String(r.description ?? ""),
 			brand: r.brand || null,
@@ -1013,7 +1063,7 @@
 				amount: num(b.amount),
 				isYou: !!b.is_you
 			}))
-		};
+		});
 	}
 	async function fetchPickupLocation() {
 		const p = (await get("/v1/auth/me/")).pickup_location;
@@ -1126,7 +1176,7 @@
 		const tx = (await open$1()).transaction(["lots", "meta"]);
 		const [lots, meta] = await Promise.all([result(tx.objectStore("lots").getAll()), getMeta(tx)]);
 		return {
-			lots,
+			lots: lots.map((fields) => new Lot(fields)),
 			meta
 		};
 	}
@@ -1249,10 +1299,10 @@
 		const pulled = new Map();
 		const stamp = (l) => {
 			const prev = state$1.lots.get(l.id);
-			return {
+			return new Lot({
 				...l,
 				firstSeenAt: prev ? prev.firstSeenAt ?? 0 : firstLoad ? 0 : startedAt
-			};
+			});
 		};
 		state$1.error = null;
 		state$1.progress = {
@@ -1282,10 +1332,10 @@
 			}
 			for (const [id, mine] of state$1.lots) {
 				const fresh = pulled.get(id);
-				if (fresh && mine.version > fresh.version) pulled.set(id, {
+				if (fresh && mine.version > fresh.version) pulled.set(id, new Lot({
 					...mine,
 					firstSeenAt: fresh.firstSeenAt
-				});
+				}));
 			}
 			if (pulled.size < count) {
 				const now = Date.now();
@@ -1322,10 +1372,10 @@
 	function updateLot(id, patch, opts = {}) {
 		const cur = state$1.lots.get(id);
 		if (!cur || !opts.force && patch.version != null && patch.version <= cur.version) return;
-		const next = {
+		const next = new Lot({
 			...cur,
 			...patch
-		};
+		});
 		state$1.lots.set(id, next);
 		persistSoon(next);
 		changed();
@@ -1493,123 +1543,6 @@
 		}
 		return (rest ? moved.length ? `${rest} ${moved.join(" ")}` : rest : title).replace(/^[^\p{L}\p{N}]+/u, "");
 	}
-	var f = 0;
-	Array.isArray;
-	function u(e, t, n, o, i, u) {
-		t || (t = {});
-		var a, c, p = t;
-		if ("ref" in p) for (c in p = {}, t) "ref" == c ? a = t[c] : p[c] = t[c];
-		var l = {
-			type: e,
-			props: p,
-			key: n,
-			ref: a,
-			__k: null,
-			__: null,
-			__b: 0,
-			__e: null,
-			__c: null,
-			constructor: void 0,
-			__v: --f,
-			__i: -1,
-			__u: 0,
-			__source: i,
-			__self: u
-		};
-		if ("function" == typeof e && (a = e.defaultProps)) for (c in a) void 0 === p[c] && (p[c] = a[c]);
-		return l$1.vnode && l$1.vnode(l), l;
-	}
-	var toasts = [];
-	var nextId = 1;
-	var { subscribe, emit } = emitter();
-	function toast(kind, text, ms = kind === "bad" ? 8e3 : 4e3) {
-		const id = nextId++;
-		toasts = [...toasts, {
-			id,
-			kind,
-			text
-		}].slice(-4);
-		emit();
-		setTimeout(() => dismiss(id), ms);
-	}
-	function dismiss(id) {
-		toasts = toasts.filter((t) => t.id !== id);
-		emit();
-	}
-	function Toasts() {
-		return u("div", {
-			class: "toasts",
-			role: "status",
-			"aria-live": "polite",
-			children: C(subscribe, () => toasts).map((t) => u("button", {
-				type: "button",
-				class: `toast toast-${t.kind}`,
-				onClick: () => dismiss(t.id),
-				title: "Dismiss",
-				children: t.text
-			}, t.id))
-		});
-	}
-	var isClosed = (lot, now = Date.now()) => lot.status !== "live" || lot.endsAt <= now;
-	var hasBidOn = (lot) => lot.hasBid || !!lot.yourStanding;
-	var isLeading = (lot) => !!lot.yourStanding?.isLeading && lot.currentPrice <= (lot.yourStanding.yourMaxBid ?? Infinity);
-	var quickBidAmount = (lot) => Math.max(lot.nextMinIncrement, lot.currentPrice);
-	function minMaxBid(lot) {
-		const min = quickBidAmount(lot);
-		const mine = lot.yourStanding?.yourMaxBid;
-		return isLeading(lot) && mine != null ? Math.max(mine + 1, min) : min;
-	}
-	function bidBlocker(row, now = Date.now()) {
-		if (row.hidden) return "Bidding is disabled for hidden lots";
-		if (row.matched) return `Bidding is disabled for filtered lots (${row.matched})`;
-		if (isClosed(row.lot, now)) return "This lot has closed";
-		if (!isAuthenticated()) return "Log in on the site to bid";
-		return null;
-	}
-	var pending$1 = observableSet();
-	var useBidPending = (lotId) => pending$1.useHas(lotId);
-	async function submitBid({ lotId, amount, type }) {
-		const lot = getLot(lotId);
-		if (!lot || pending$1.has(lotId)) return false;
-		if (isLeading(lot) && amount === lot.yourStanding?.yourMaxBid) {
-			toast("info", "Your max bid is already set to this amount.");
-			return false;
-		}
-		pending$1.add(lotId);
-		try {
-			const r = await placeBid(lotId, amount, type);
-			const cur = getLot(lotId) ?? lot;
-			const patch = {
-				hasBid: true,
-				yourStanding: {
-					isLeading: r.isLeading,
-					yourMaxBid: amount
-				}
-			};
-			if (r.version != null && r.version > cur.version) {
-				patch.version = r.version;
-				patch.currentPrice = r.currentPrice ?? cur.currentPrice;
-				patch.nextMinIncrement = r.minNextBid ?? cur.nextMinIncrement;
-			}
-			updateLot(lotId, patch, { force: true });
-			invalidateDetail(lotId);
-			const title = short(lot.title);
-			if (r.isLeading) toast("good", `Bid placed – you’re winning “${title}”.`);
-			else if (r.isMaxCollision) toast("bad", `Another bidder set this max bid first – you’re outbid on “${title}”.`);
-			else toast("bad", `Bid placed, but you’re outbid on “${title}” – another bidder’s max is higher.`);
-			return true;
-		} catch (e) {
-			const err = e instanceof BidError ? e : new BidError(e.message || String(e), 0);
-			if (err.status === 409) updateLot(lotId, { status: "closed" }, { force: true });
-			if (err.status === 422 && err.code === "bid_too_low" && err.minNextBid != null) updateLot(lotId, { nextMinIncrement: err.minNextBid }, { force: true });
-			invalidateDetail(lotId);
-			toast("bad", err.message);
-			return false;
-		} finally {
-			pending$1.delete(lotId);
-		}
-	}
-	var short = (s) => s.length > 60 ? `${s.slice(0, 57)}…` : s;
 	var SORTS = {
 		"ending-soonest": {
 			label: "Ending soonest",
@@ -1694,15 +1627,15 @@
 		},
 		bid: {
 			label: "Lots I bid on",
-			test: hasBidOn
+			test: (lot) => lot.hasBidOn()
 		},
 		leading: {
 			label: "I’m winning",
-			test: (l) => !!l.yourStanding?.isLeading
+			test: (lot) => lot.isLeading()
 		},
 		outbid: {
 			label: "I’m outbid",
-			test: (l) => hasBidOn(l) && !l.yourStanding?.isLeading
+			test: (lot) => lot.hasBidOn() && !lot.isLeading()
 		},
 		watch: {
 			label: "Watchlist",
@@ -1829,7 +1762,7 @@
 	}
 	var byCost = (a, b) => +a.pickupOnly - +b.pickupOnly || a.total - b.total || a.lot.endsAt - b.lot.endsAt || a.lot.id - b.lot.id;
 	function combineDuplicates(rows) {
-		const ownCard = (row) => hasBidOn(row.lot) || row.hidden || !!row.matched;
+		const ownCard = (row) => row.lot.hasBidOn() || row.hidden || !!row.matched;
 		const cards = rows.filter(ownCard);
 		const groups = new Map();
 		const buckets = Map.groupBy(rows.filter((row) => !ownCard(row)), ({ lot }) => `${lot.title.trim().toLowerCase()}\u0000${lot.condition?.value ?? ""}`);
@@ -2074,6 +2007,32 @@
 			if (isEntry(cur) && cur.kind === "lot" && cur.openId === nav.openId) history.back();
 			else close();
 		};
+	}
+	var f = 0;
+	Array.isArray;
+	function u(e, t, n, o, i, u) {
+		t || (t = {});
+		var a, c, p = t;
+		if ("ref" in p) for (c in p = {}, t) "ref" == c ? a = t[c] : p[c] = t[c];
+		var l = {
+			type: e,
+			props: p,
+			key: n,
+			ref: a,
+			__k: null,
+			__: null,
+			__b: 0,
+			__e: null,
+			__c: null,
+			constructor: void 0,
+			__v: --f,
+			__i: -1,
+			__u: 0,
+			__source: i,
+			__self: u
+		};
+		if ("function" == typeof e && (a = e.defaultProps)) for (c in a) void 0 === p[c] && (p[c] = a[c]);
+		return l$1.vnode && l$1.vnode(l), l;
 	}
 	var PATHS = {
 		visibilityOff: "M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7M2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2m4.31-.78 3.15 3.15.02-.16c0-1.66-1.34-3-3-3z",
@@ -6210,7 +6169,95 @@
 			subs.set(id, sub);
 		}
 	}
-	var canWatch = (lot) => isAuthenticated() && !hasBidOn(lot);
+	var toasts = [];
+	var nextId = 1;
+	var { subscribe, emit } = emitter();
+	function toast(kind, text, ms = kind === "bad" ? 8e3 : 4e3) {
+		const id = nextId++;
+		toasts = [...toasts, {
+			id,
+			kind,
+			text
+		}].slice(-4);
+		emit();
+		setTimeout(() => dismiss(id), ms);
+	}
+	function dismiss(id) {
+		toasts = toasts.filter((t) => t.id !== id);
+		emit();
+	}
+	function Toasts() {
+		return u("div", {
+			class: "toasts",
+			role: "status",
+			"aria-live": "polite",
+			children: C(subscribe, () => toasts).map((t) => u("button", {
+				type: "button",
+				class: `toast toast-${t.kind}`,
+				onClick: () => dismiss(t.id),
+				title: "Dismiss",
+				children: t.text
+			}, t.id))
+		});
+	}
+	var quickBidAmount = (lot) => Math.max(lot.nextMinIncrement, lot.currentPrice);
+	function minMaxBid(lot) {
+		const min = quickBidAmount(lot);
+		const mine = lot.yourStanding?.yourMaxBid;
+		return lot.isLeading() && mine != null ? Math.max(mine + 1, min) : min;
+	}
+	function bidBlocker(row, now = Date.now()) {
+		if (row.hidden) return "Bidding is disabled for hidden lots";
+		if (row.matched) return `Bidding is disabled for filtered lots (${row.matched})`;
+		if (row.lot.isClosed(now)) return "This lot has closed";
+		if (!isAuthenticated()) return "Log in on the site to bid";
+		return null;
+	}
+	var pending$1 = observableSet();
+	var useBidPending = (lotId) => pending$1.useHas(lotId);
+	async function submitBid({ lotId, amount, type }) {
+		const lot = getLot(lotId);
+		if (!lot || pending$1.has(lotId)) return false;
+		if (lot.isLeading() && amount === lot.yourStanding?.yourMaxBid) {
+			toast("info", "Your max bid is already set to this amount.");
+			return false;
+		}
+		pending$1.add(lotId);
+		try {
+			const r = await placeBid(lotId, amount, type);
+			const cur = getLot(lotId) ?? lot;
+			const patch = {
+				hasBid: true,
+				yourStanding: {
+					isLeading: r.isLeading,
+					yourMaxBid: amount
+				}
+			};
+			if (r.version != null && r.version > cur.version) {
+				patch.version = r.version;
+				patch.currentPrice = r.currentPrice ?? cur.currentPrice;
+				patch.nextMinIncrement = r.minNextBid ?? cur.nextMinIncrement;
+			}
+			updateLot(lotId, patch, { force: true });
+			invalidateDetail(lotId);
+			const title = short(lot.title);
+			if (r.isLeading) toast("good", `Bid placed – you’re winning “${title}”.`);
+			else if (r.isMaxCollision) toast("bad", `Another bidder set this max bid first – you’re outbid on “${title}”.`);
+			else toast("bad", `Bid placed, but you’re outbid on “${title}” – another bidder’s max is higher.`);
+			return true;
+		} catch (e) {
+			const err = e instanceof BidError ? e : new BidError(e.message || String(e), 0);
+			if (err.status === 409) updateLot(lotId, { status: "closed" }, { force: true });
+			if (err.status === 422 && err.code === "bid_too_low" && err.minNextBid != null) updateLot(lotId, { nextMinIncrement: err.minNextBid }, { force: true });
+			invalidateDetail(lotId);
+			toast("bad", err.message);
+			return false;
+		} finally {
+			pending$1.delete(lotId);
+		}
+	}
+	var short = (s) => s.length > 60 ? `${s.slice(0, 57)}…` : s;
+	var canWatch = (lot) => isAuthenticated() && !lot.hasBidOn();
 	var pending = observableSet();
 	var useWatchPending = (lotId) => pending.useHas(lotId);
 	async function toggleWatch(lotId) {
@@ -6237,11 +6284,11 @@
 		});
 	}
 	function StandingBadge({ lot }) {
-		if (lot.yourStanding?.isLeading) return u("span", {
+		if (lot.isLeading()) return u("span", {
 			class: "pill pill-good",
 			children: "Winning"
 		});
-		return hasBidOn(lot) ? u("span", {
+		return lot.hasBidOn() ? u("span", {
 			class: "pill pill-bad",
 			children: "Outbid"
 		}) : null;
@@ -6452,7 +6499,7 @@
 			title: blocker ?? void 0,
 			children: blocker ? "Bid" : "Bidding…"
 		});
-		if (isLeading(lot)) return u("button", {
+		if (lot.isLeading()) return u("button", {
 			type: "button",
 			class: "btn btn-small btn-outline",
 			onClick: onOpen,
@@ -7260,7 +7307,7 @@
 				children: blocker
 			})
 		});
-		const leading = isLeading(lot);
+		const leading = lot.isLeading();
 		const min = minMaxBid(lot);
 		const quick = quickBidAmount(lot);
 		const n = parseNum(value);
