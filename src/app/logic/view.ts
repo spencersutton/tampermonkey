@@ -6,7 +6,7 @@ import { preTaxCost, totalCost } from '../../shared/cost';
 import { buildRegexes, filterMatches } from '../../shared/filters';
 import { type CustomCategory, type HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
-import { itemDescription, itemIdentity, type ItemDetails } from '../../shared/names';
+import { ItemIdentity, type ItemDetails } from '../../shared/names';
 import {
   buildVocabulary,
   compileQuery,
@@ -462,6 +462,14 @@ const emptyCounts = (): FacetCounts => ({
 
 const bump = <K>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
 
+function itemIdentity(item: ItemIdentity & { id: number }, details?: ItemDetails): ItemIdentity {
+  return {
+    title: item.title,
+    brand: details?.brands.get(item.id) ?? item.brand,
+    model: details?.models.get(item.id) ?? item.model,
+  };
+}
+
 /** The lot's brand, from the newest detail cache when there is one. */
 function brandOf(lot: Lot, details?: ItemDetails): string | null {
   const brand = itemIdentity(lot, details).brand?.trim();
@@ -772,6 +780,14 @@ const docCache = new WeakMap<
     doc: PreparedDoc;
   }
 >();
+
+/** A lot's description, preferring the newest client detail cache when present. */
+export function itemDescription(
+  item: { id: number; description?: Nullable<string> },
+  details?: ItemDetails,
+): Nullable<string> {
+  return details?.descriptions?.get(item.id) ?? item.description;
+}
 
 /** A lot's searchable fields, with brand, model and description from the newest detail cache. */
 function docOf(lot: Lot, details?: ItemDetails): PreparedDoc {

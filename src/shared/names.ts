@@ -14,26 +14,3 @@ export interface ItemDetails {
   models: ReadonlyMap<number, string | null>;
   descriptions?: ReadonlyMap<number, string | null>;
 }
-
-/** Detail caches can be newer than the price-versioned catalog entry. */
-export function itemIdentity(
-  item: ItemIdentity & { id: number },
-  details?: ItemDetails,
-): ItemIdentity {
-  const brand = details?.brands.get(item.id);
-  const model = details?.models.get(item.id);
-  return {
-    title: item.title,
-    brand: brand === undefined ? item.brand : brand,
-    model: model === undefined ? item.model : model,
-  };
-}
-
-/** A lot's description, preferring the newest client detail cache when present. */
-export function itemDescription(
-  item: { id: number; description?: Nullable<string> },
-  details?: ItemDetails,
-): Nullable<string> {
-  const desc = details?.descriptions?.get(item.id);
-  return desc === undefined ? item.description : desc;
-}

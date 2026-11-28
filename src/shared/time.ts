@@ -5,7 +5,7 @@
 export const ms = (d: Duration): number => d.total('milliseconds');
 
 /** Time elapsed since `at`. */
-export const since = (at: Instant): Duration => Temporal.Now.instant().since(at);
+const since = (at: Instant): Duration => Temporal.Now.instant().since(at);
 
 /** Whether `at` was less than `age` ago. */
 export const within = (at: Instant, age: Duration): boolean => Duration.compare(since(at), age) < 0;
