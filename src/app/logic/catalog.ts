@@ -144,8 +144,7 @@ export function itemTypeError(name: string): string | null {
 export function itemTypeSuggestions(lots: Iterable<Lot>): string[] {
   return Iterator.from(lots)
     .flatMap(l => (l.itemType ? [l.itemType] : []))
-    .toSet()
-    .toArray()
+    .toUnique()
     .toSorted(collator.compare);
 }
 
