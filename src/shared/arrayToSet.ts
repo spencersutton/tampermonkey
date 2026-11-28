@@ -10,11 +10,11 @@ declare global {
     sortBy<U>(key: (value: T) => U, compareFn?: (a: U, b: U) => number): T[];
   }
   interface ReadonlyArray<T> {
-    toSet(): Set<T>;
-    toUnique(): T[];
+    toSet(): ReadonlySet<T>;
+    toUnique(): readonly T[];
     sum(this: readonly number[]): number;
     sumBy(fn: (value: T, index: number) => number): number;
-    sortBy<U>(key: (value: T) => U, compareFn?: (a: U, b: U) => number): T[];
+    sortBy<U>(key: (value: T) => U, compareFn?: (a: U, b: U) => number): readonly T[];
   }
   interface Set<T> {
     toArray(): T[];
