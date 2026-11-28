@@ -30,7 +30,7 @@ const GROUP_TITLES: Record<SearchOption['kind'], string | null> = {
 };
 
 const SEARCH_TIP =
-  'Search titles, item types, brands, models and lot numbers (plus descriptions when enabled). Every word must match; plurals and common synonyms count. Use "quotes" for a phrase, -word to exclude, and brand:, model:, type: or desc: to search one field. Press / to jump here.';
+  'Search titles, item types, brands, models and lot numbers (plus descriptions when enabled). Every word must match, with prefix and typo tolerance. Press / to jump here.';
 
 export function SearchBox() {
   const view = storedView.value;

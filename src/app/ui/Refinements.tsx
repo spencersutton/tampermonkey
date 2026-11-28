@@ -1,5 +1,4 @@
-// Above the grid, as on a shop's results page: the spelling correction used
-// for a search that matched nothing, a removable chip per active filter,
+// Above the grid, as on a shop's results page: a removable chip per active filter,
 // contextual attribute dropdowns, and the item types among the results.
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -117,25 +116,11 @@ export function Refinements() {
   const types = view.types.length ? [] : facets.types.slice(0, MAX_TYPE_PILLS);
   const showTypes = result.rows.length > 0 && types.length > 1;
   const showAttrs = facets.attrs.length > 0;
-  if (!result.correctedSearch && !totalChips && !showTypes && !showAttrs) {
+  if (!totalChips && !showTypes && !showAttrs) {
     return null;
   }
   return (
     <div class="refinements">
-      {result.correctedSearch && (
-        <p class="did-you-mean" role="status">
-          No lots match <strong>“{view.search.trim()}”</strong>. Showing results for{' '}
-          <button
-            type="button"
-            class="btn-text"
-            title="Search for this instead"
-            onClick={() => setView({ search: result.correctedSearch ?? '' })}
-          >
-            “{result.correctedSearch}”
-          </button>
-          .
-        </p>
-      )}
       {catChips.length > 0 && (
         // Hiding categories can select dozens, so they share one row that scrolls sideways.
         <div class="chips chips-scroll" aria-label="Category filters">

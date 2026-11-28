@@ -278,10 +278,7 @@ test('brand and model names link to the catalog and a separate Google icon retai
     assert.deepEqual(catalog.map(text), [brand, model].filter(Boolean));
     assert.deepEqual(
       catalog.map(node => new URLSearchParams(node.props.href.slice(1)).get('search')),
-      [
-        brand && `brand:"${brand}"`,
-        model && [brand && `brand:"${brand}"`, `model:"${model}"`].filter(Boolean).join(' '),
-      ].filter(Boolean),
+      [brand, model && [brand, model].filter(Boolean).join(' ')].filter(Boolean),
     );
     assert.deepEqual(
       nodes(tree)

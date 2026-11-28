@@ -1,15 +1,9 @@
-const quotedTerm = (field: string, value: string) =>
-  `${field}:"${value.replace(/["\\]/g, '\\$&')}"`;
-
 export function brandSearchQuery(brand: string): string {
-  return quotedTerm('brand', brand);
+  return brand;
 }
 
 export function modelSearchQuery(brand: string | null, model: string): string {
-  const parts = [brand ? quotedTerm('brand', brand) : '', quotedTerm('model', model)].filter(
-    Boolean,
-  );
-  return parts.join(' ');
+  return [brand, model].filter(Boolean).join(' ');
 }
 
 export function googleSearchUrl(

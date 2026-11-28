@@ -22,6 +22,7 @@
     "centrifuge": "^5.7.4",
     "dequal": "^2.0.3",
     "hono": "^4.13.19",
+    "minisearch": "^7.2.0",
     "preact": "^10.29.8",
     "temporal-polyfill": "^1.0.8"
   },

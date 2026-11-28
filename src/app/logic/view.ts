@@ -7,13 +7,7 @@ import { buildRegexes, filterMatches } from '../../shared/filters';
 import { type CustomCategory, type HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { ItemIdentity, type ItemDetails } from '../../shared/names';
-import {
-  buildVocabulary,
-  compileQuery,
-  correctQuery,
-  prepareDoc,
-  type PreparedDoc,
-} from '../../shared/search';
+import { SearchIndex, type SearchDoc } from '../../shared/search';
 import { byCode, collator } from '../../shared/sortKey';
 import { ms } from '../../shared/time';
 import { hasBidOn } from './bid';
@@ -465,8 +459,8 @@ const bump = <K>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
 function itemIdentity(item: ItemIdentity & { id: number }, details?: ItemDetails): ItemIdentity {
   return {
     title: item.title,
-    brand: details?.brands.get(item.id) ?? item.brand,
-    model: details?.models.get(item.id) ?? item.model,
+    brand: details?.brands.has(item.id) ? details.brands.get(item.id) : item.brand,
+    model: details?.models.has(item.id) ? details.models.get(item.id) : item.model,
   };
 }
 
@@ -545,7 +539,6 @@ export interface ViewResult {
   combined: number; // listings folded into another card as duplicates
   groups: Map<number, Row[]>; // lot id -> every listing in its group (cheapest first)
   facetCounts: FacetCounts;
-  correctedSearch: string | null; // the search actually run when the typed one matched nothing
 }
 
 /** Filter, combine and sort the catalog for the grid, with counts for the status line and sidebar. */
@@ -607,47 +600,36 @@ export function computeView(
   }
 
   const hiddenCats = filteredOnly ? undefined : ex.hiddenCategories;
-  const run = (v: ViewState) => {
-    const p = makePredicates(v, now, details, hiddenCats, ex.customCategories);
-    const counts = emptyCounts();
-    const rows: Row[] = [];
-    for (const row of candidates) {
-      const score = p.search(row.lot);
-      if (score == null || !p.base(row)) {
-        continue;
-      }
-      let failed: Dim | null = null;
-      let nFailed = 0;
-      for (const [dim, test] of p.dims) {
-        if (!test(row)) {
-          failed = dim;
-          if (++nFailed > 1) {
-            break;
-          }
+  const p = makePredicates(
+    view,
+    now,
+    details,
+    hiddenCats,
+    ex.customCategories,
+    candidates.map(r => r.lot),
+  );
+  const counts = emptyCounts();
+  const rows: Row[] = [];
+  for (const row of candidates) {
+    const score = p.search(row.lot);
+    if (score == null || !p.base(row)) {
+      continue;
+    }
+    let failed: Dim | null = null;
+    let nFailed = 0;
+    for (const [dim, test] of p.dims) {
+      if (!test(row)) {
+        failed = dim;
+        if (++nFailed > 1) {
+          break;
         }
       }
-      if (nFailed === 0) {
-        rows.push({ ...row, score });
-        tallyRow(counts, row, null, details);
-      } else if (nFailed === 1) {
-        tallyRow(counts, row, failed, details);
-      }
     }
-    return { rows, counts };
-  };
-
-  let correctedSearch: string | null = null;
-  let { rows, counts } = run(view);
-  if (!rows.length && !view.searchRegex && view.search.trim() && candidates.length) {
-    const docs = candidates.map(r => docOf(r.lot, details));
-    const searchOpts = { includeDescription: view.searchDescriptions };
-    const fixed = correctQuery(view.search, docs, buildVocabulary(docs, searchOpts), searchOpts);
-    if (fixed) {
-      const retry = run({ ...view, search: fixed });
-      if (retry.rows.length) {
-        ({ rows, counts } = retry);
-        correctedSearch = fixed;
-      }
+    if (nFailed === 0) {
+      rows.push({ ...row, score });
+      tallyRow(counts, row, null, details);
+    } else if (nFailed === 1) {
+      tallyRow(counts, row, failed, details);
     }
   }
 
@@ -681,7 +663,6 @@ export function computeView(
     combined: rows.length - cards.length,
     groups,
     facetCounts: counts,
-    correctedSearch,
   };
 }
 
@@ -770,43 +751,38 @@ export function searchRegexOf(v: ViewState): RegExp | null {
   }
 }
 
-/** Prepared search text per lot, reused until the lot or its cached details change. */
-const docCache = new WeakMap<
-  Lot,
-  {
-    brand: Nullable<string>;
-    model: Nullable<string>;
-    description: Nullable<string>;
-    doc: PreparedDoc;
-  }
->();
+/** Shared MiniSearch index, synced incrementally against the active catalog. */
+const catalogIndex = new SearchIndex();
 
 /** A lot's description, preferring the newest client detail cache when present. */
 export function itemDescription(
   item: { id: number; description?: Nullable<string> },
   details?: ItemDetails,
 ): Nullable<string> {
-  return details?.descriptions?.get(item.id) ?? item.description;
+  return details?.descriptions?.has(item.id) ? details.descriptions.get(item.id) : item.description;
 }
 
 /** A lot's searchable fields, with brand, model and description from the newest detail cache. */
-function docOf(lot: Lot, details?: ItemDetails): PreparedDoc {
+function docOf(lot: Lot, details?: ItemDetails): SearchDoc {
   const { brand, model } = itemIdentity(lot, details);
-  const description = itemDescription(lot, details);
-  const hit = docCache.get(lot);
-  if (hit && hit.brand === brand && hit.model === model && hit.description === description) {
-    return hit.doc;
-  }
-  const doc = prepareDoc({
+  return {
+    id: lot.id,
     title: lot.title,
     lotNumber: lot.lot_number,
     brand,
     model,
     itemType: lot.itemType,
-    description,
-  });
-  docCache.set(lot, { brand, model, description, doc });
-  return doc;
+    description: itemDescription(lot, details),
+  };
+}
+
+function syncIndex(lots: Iterable<Lot>, details?: ItemDetails): SearchIndex {
+  const docs: SearchDoc[] = [];
+  for (const lot of lots) {
+    docs.push(docOf(lot, details));
+  }
+  catalogIndex.sync(docs);
+  return catalogIndex;
 }
 
 /**
@@ -816,6 +792,7 @@ function docOf(lot: Lot, details?: ItemDetails): PreparedDoc {
 export function makeSearch(
   v: Pick<ViewState, 'search' | 'searchRegex'> & { searchDescriptions?: boolean },
   details?: ItemDetails,
+  source?: SearchIndex | Iterable<Lot>,
 ): (lot: Lot) => number | null {
   const includeDescription = Boolean(v.searchDescriptions);
   if (v.searchRegex) {
@@ -838,11 +815,20 @@ export function makeSearch(
       return re.test(hay) ? 1 : null;
     };
   }
-  const query = compileQuery(v.search, { includeDescription });
-  if (query.empty) {
+  const query = v.search.trim();
+  if (!query) {
     return () => 0;
   }
-  return lot => query.score(docOf(lot, details));
+  if (source) {
+    const index = source instanceof SearchIndex ? source : syncIndex(source, details);
+    const scores = index.search(query, { includeDescription });
+    return lot => scores.get(lot.id) ?? null;
+  }
+  const single = new SearchIndex();
+  return lot => {
+    single.sync([docOf(lot, details)]);
+    return single.search(query, { includeDescription }).get(lot.id) ?? null;
+  };
 }
 
 interface Predicates {
@@ -858,6 +844,7 @@ function makePredicates(
   details?: ItemDetails,
   hiddenCategories?: string[],
   customCategories?: CustomCategory[],
+  source?: SearchIndex | Iterable<Lot>,
 ): Predicates {
   const win = ENDING[v.ending].window?.(now);
   const newSince = v.newSince;
@@ -925,7 +912,7 @@ function makePredicates(
     }
   }
   return {
-    search: makeSearch(v, details),
+    search: makeSearch(v, details, source),
     dims,
     base: ({ lot, total, pickupOnly }) =>
       (!excludedTypes.size || lot.itemType == null || !excludedTypes.has(lot.itemType)) &&
@@ -945,8 +932,9 @@ export function makeMatcher(
   details?: ItemDetails,
   hiddenCategories?: string[],
   customCategories?: CustomCategory[],
+  source?: SearchIndex | Iterable<Lot>,
 ): (row: Row) => boolean {
-  const p = makePredicates(v, now, details, hiddenCategories, customCategories);
+  const p = makePredicates(v, now, details, hiddenCategories, customCategories, source);
   return row => p.search(row.lot) != null && p.base(row) && p.dims.every(([, test]) => test(row));
 }
 
@@ -1244,30 +1232,35 @@ export function savedSearchStats(
   now: number,
   details?: ItemDetails,
 ): Map<string, SavedSearchStats> {
-  const matchers = searches.map(s => ({
-    s,
-    since: s.lastViewedAt,
-    matches: makeMatcher(
-      normalizeView(s.view),
-      now,
-      details,
-      ex.hiddenCategories,
-      ex.customCategories,
-    ),
-    stats: { total: 0, fresh: 0 },
-  }));
+  const rows: Row[] = [];
   for (const lot of lots) {
     if (endsAtMs(lot) <= now) {
       continue;
     }
     const row = makeRow(lot, pickup, ex);
-    if (row.hidden || row.matched) {
-      continue;
+    if (!row.hidden && !row.matched) {
+      rows.push(row);
     }
+  }
+  const normalized = searches.map(s => ({ s, view: normalizeView(s.view) }));
+  const needsIndex = normalized.some(({ view }) => !view.searchRegex && view.search.trim());
+  const index = needsIndex
+    ? syncIndex(
+        rows.map(r => r.lot),
+        details,
+      )
+    : undefined;
+  const matchers = normalized.map(({ s, view }) => ({
+    s,
+    since: s.lastViewedAt,
+    matches: makeMatcher(view, now, details, ex.hiddenCategories, ex.customCategories, index),
+    stats: { total: 0, fresh: 0 },
+  }));
+  for (const row of rows) {
     for (const { since, matches, stats } of matchers) {
       if (matches(row)) {
         stats.total++;
-        if (firstSeenAfter(lot, since)) {
+        if (firstSeenAfter(row.lot, since)) {
           stats.fresh++;
         }
       }

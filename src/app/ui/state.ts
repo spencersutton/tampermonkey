@@ -279,9 +279,9 @@ export const filterFacets = computed(() =>
 export const sidebarFacets = computed(() =>
   contextualFacets(filterFacets.value, gridView.value.facetCounts, storedView.value),
 );
-/** The search that produced the grid: the typed one, or its spelling correction. */
+/** The search that produced the grid (blank in regex mode). */
 export const effectiveSearch = computed(() =>
-  storedView.value.searchRegex ? '' : (gridView.value.correctedSearch ?? storedView.value.search),
+  storedView.value.searchRegex ? '' : storedView.value.search,
 );
 /** Typeahead suggestions for the text in the search box. */
 export const suggestions = computed(() =>

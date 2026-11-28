@@ -4,7 +4,6 @@
 import type { CustomCategory, HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
-import { matchQuality, stem } from '../../shared/search';
 import {
   categoryOf,
   compileCategories,
@@ -55,13 +54,23 @@ const MAX_LOTS = 4;
 /** How well a facet name answers the query: every word must start a word in it. 0 = not at all. */
 function nameScore(label: string, words: string[], query: string): number {
   const name = label.toLowerCase();
+  const tokens = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   let score = 0;
   for (const w of words) {
-    const q = Math.max(matchQuality(name, w), matchQuality(name, stem(w)));
-    if (q < 0.7) {
+    let best = 0;
+    for (const token of tokens) {
+      if (token === w) {
+        best = 1;
+        break;
+      }
+      if (token.startsWith(w)) {
+        best = Math.max(best, 0.7);
+      }
+    }
+    if (!best) {
       return 0;
     }
-    score += q;
+    score += best;
   }
   if (name === query) {
     score += 3;
@@ -100,17 +109,15 @@ export function suggest(
   customCategories: CustomCategory[] = [],
 ): Suggestions {
   const query = text.trim().toLowerCase().replace(/\s+/g, ' ');
-  const none = { query, types: [], brands: [], tags: [], categories: [], lots: [] };
-  // Qualifiers and phrases are precise searches already; suggest only for plain words.
-  if (!query || /[":]/.test(query) || /(?:^|\s)-/.test(query)) {
+  const none = { query, types: [], brands: [], categories: [], lots: [] };
+  if (!query) {
     return none;
   }
   const words = query.split(' ');
   const hiddenCatSet = hiddenCategories.toSet();
   const byValue = hiddenCatSet.size ? compileCategories(customCategories).byValue : null;
 
-  const score = makeSearch({ search: query, searchRegex: false, searchDescriptions }, details);
-  const top: { lot: Lot; s: number }[] = [];
+  const eligible: Lot[] = [];
   for (const lot of lots) {
     if (endsAtMs(lot) <= now || hidden[lot.id]) {
       continue;
@@ -121,6 +128,15 @@ export function suggest(
     ) {
       continue;
     }
+    eligible.push(lot);
+  }
+  const score = makeSearch(
+    { search: query, searchRegex: false, searchDescriptions },
+    details,
+    eligible,
+  );
+  const top: { lot: Lot; s: number }[] = [];
+  for (const lot of eligible) {
     const s = score(lot);
     if (s == null) {
       continue;

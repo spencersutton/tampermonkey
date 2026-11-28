@@ -79,18 +79,6 @@
   margin-bottom: 10px;
 }
 
-.did-you-mean {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--primary-soft);
-}
-
-.did-you-mean .btn-text {
-  padding: 0;
-  font-weight: 700;
-}
-
 .chips,
 .type-pills {
   display: flex;
