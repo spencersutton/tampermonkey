@@ -85,16 +85,16 @@ describe('extractAttrs', () => {
 
   it('preserves abbreviations, thousands commas, and parenthesized commas in values', () => {
     const desc =
-      'Dimensions: 12 in. x 10 in. Manufacturer: Mr. Heater. Length (ft.): 1,000 ft. Finish: Steel (Galvanized, Coated).';
+      'Dimensions: 12 in. H x 10 in. W. Manufacturer: Mr. Heater. Length (ft.): 1,000 ft. Finish: Steel (Galvanized, Coated).';
     assert.deepEqual(extractDescriptionAttrs(desc), {
-      Dimensions: ['12 in. x 10 in'],
+      Dimensions: ['12 in. H x 10 in. W'],
       Manufacturer: ['Mr. Heater'],
       'Length (ft.)': ['1,000 ft'],
       Finish: ['Steel (Galvanized, Coated)'],
     });
   });
 
-  it('parses keys containing pipes and rejects leaked Key: Value pairs in values', () => {
+  it('parses keys containing pipes and rejects leaked trailing text in values', () => {
     const withPipeKey =
       'Great drill. Product Weight (lb.): 5.7 lb. Tool Only| Kit: Kit. Voltage (volts): 18.';
     assert.deepEqual(extractDescriptionAttrs(withPipeKey), {
@@ -106,12 +106,21 @@ describe('extractAttrs', () => {
     // If an unrecognized key prevents splitting, the preceding value must not swallow it.
     const withUnrecognizedKey =
       'Product Weight (lb.): 5.7 lb. Weird [Key]: Foo. Voltage (volts): 18. Color: Red. Pack Size: 1.';
-    const attrs = extractDescriptionAttrs(withUnrecognizedKey);
-    assert.equal(attrs['Product Weight (lb.)'], undefined);
-    assert.deepEqual(attrs, {
+    assert.deepEqual(extractDescriptionAttrs(withUnrecognizedKey), {
       'Voltage (volts)': ['18'],
       Color: ['Red'],
       'Pack Size': ['1'],
+    });
+
+    // Stray section headers or words after a unit period (e.g. "42.5 lb. Pump") must not leak in.
+    const withSectionHeader =
+      'Product Weight (lb.): 42.5 lb. Pump. Pump Brand: Honda. Max PSI: 3100. Color: Red.';
+    const attrs = extractDescriptionAttrs(withSectionHeader);
+    assert.equal(attrs['Product Weight (lb.)'], undefined);
+    assert.deepEqual(attrs, {
+      'Pump Brand': ['Honda'],
+      'Max PSI': ['3100'],
+      Color: ['Red'],
     });
   });
 

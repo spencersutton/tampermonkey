@@ -339,10 +339,11 @@ const IGNORED_DESC_KEY_RE =
 
 /**
  * Detects a prose sentence boundary or an unparsed `Key: Value` pair inside a candidate value
- * (excludes short abbreviations like `in.` or `Mr.`).
+ * (excludes Title-Case abbreviations like `Mr.`/`St.` and single-letter dimension labels like `12
+ * in. H x 10 in. W`).
  */
 const PROSE_SENTENCE_BREAK_RE =
-  /(?:[a-z]{3,}|[\d"')\]])\.\s+[A-Z]|\.\s+[A-Z][a-z]+\s+[a-z]|\.\s+[^:]+:\s+/;
+  /(?:\b[a-z]{2,}|[a-z]{3,}|[\d"')\]])\.\s+[A-Z][a-z]|\.\s+[A-Z][a-z]+\s+[a-z]|\.\s+[^:]+:\s+/;
 
 /**
  * Split comma-separated attribute values on `,\s+` outside parentheses (preserving numbers like
