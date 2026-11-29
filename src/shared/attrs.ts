@@ -2,7 +2,8 @@
  * Deterministic, code-only item attribute extractors.
  *
  * Parses normalized specifications (hose length, rug/item dimensions, battery platform, finish,
- * PSI, etc.) directly from auction lot titles without database tables or rule editors.
+ * PSI, etc.) from auction lot titles and trailing `Key: Value.` specification blocks in lot
+ * descriptions without database tables or rule editors.
  *
  * How extraction works:
  *
@@ -13,8 +14,10 @@
  *    source: Battery`; `Engine (cc)` implies `Power source: Gas`).
  * 3. Multi-dimensional sizes (`L × W` / `L × W × H`, plus rug sizes) are extracted separately via
  *    {@link extractSize}.
- * 4. Values within each attribute group are deduplicated case-insensitively while preserving
- *    first-seen display casing.
+ * 4. Trailing `Key: Value.` specification blocks appended to lot descriptions are extracted via
+ *    {@link extractDescriptionAttrs}.
+ * 5. Attribute names and values are deduplicated case-insensitively while preserving first-seen
+ *    display casing.
  *
  * Consumed by facet filtering (`src/app/logic/view.ts`) and active-filter chips
  * (`src/app/logic/refinements.ts`), which identify selections using canonical lowercase keys
@@ -82,7 +85,7 @@ function numericPrefix(s: string): number | null {
     const den = Number(frac[2]);
     return den ? Number(frac[1]) / den : null;
   }
-  const num = /^(\d+(?:\.\d+)?)/.exec(s);
+  const num = /^(\d+(?:\.\d+)?|\.\d+)/.exec(s);
   return num ? Number(num[1]) : null;
 }
 
@@ -294,17 +297,132 @@ const DIM2_RE = new RegExp(`${DIM_PART}\\s*x\\s*${DIM_PART}\\b`, 'i');
 const RUG_DIM_RE = /(?<![/\d.])(\d+)\s*'?\s*x\s*(\d+)\s*'?\b/i;
 
 /**
- * Append one or more trimmed, non-empty values to `out[name]`, skipping case-insensitive duplicates
- * while preserving the first-seen casing.
+ * Append one or more trimmed, non-empty values to `out[name]`, matching existing attribute names
+ * and values case-insensitively while preserving the first-seen casing.
  */
 function add(out: Attrs, name: string, value: string | string[]) {
-  const list = (out[name] ??= []);
-  for (const raw of Array.isArray(value) ? value : [value]) {
-    const v = raw.trim();
-    if (v && !list.some(x => x.toLowerCase() === v.toLowerCase())) {
+  const items = (Array.isArray(value) ? value : [value]).map(v => v.trim()).filter(Boolean);
+  if (!items.length) {
+    return;
+  }
+  const lower = name.toLowerCase();
+  const key = Object.keys(out).find(k => k.toLowerCase() === lower) ?? name;
+  const list = (out[key] ??= []);
+  for (const v of items) {
+    if (!list.some(x => x.toLowerCase() === v.toLowerCase())) {
       list.push(v);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Trailing specification block extraction from descriptions
+// ---------------------------------------------------------------------------
+
+/** Minimum consecutive trailing `Key: Value.` fields required to treat a suffix as a spec block. */
+const MIN_DESC_SPEC_FIELDS = 3;
+const MAX_DESC_KEY_LEN = 65;
+const MAX_DESC_VAL_LEN = 100;
+
+/**
+ * Matches a candidate `Key: ` field header at the start of the text or after a sentence/line
+ * boundary. Periods inside keys are allowed inside parentheses (e.g. `(in.)`, `(lb.)`, `(sq. ft.)`)
+ * or when not starting a new capitalized word (e.g. `No. of Pieces`), preventing multi-sentence
+ * text from being misread as a single key.
+ */
+const DESC_FIELD_HEADER_RE =
+  /(?:^|[.!?]\s+|\r?\n\s*)([A-Z](?:[A-Za-z0-9 /&',#%+-]|\.(?!\s+[A-Z])|\([^():\r\n]{1,30}\)){1,64}):\s+/g;
+
+/** Keys that introduce prose notes or auction boilerplate rather than product attributes. */
+const IGNORED_DESC_KEY_RE =
+  /^(?:note|notes|warning|caution|tip|important|attention|disclaimer|notice|lot number|quantity)$/i;
+
+/**
+ * Detects a prose sentence boundary inside a candidate value (excludes short abbreviations like
+ * `in.` or `Mr.`).
+ */
+const PROSE_SENTENCE_BREAK_RE = /(?:[a-z]{3,}|[\d"')\]])\.\s+[A-Z]|\.\s+[A-Z][a-z]+\s+[a-z]/;
+
+/**
+ * Split comma-separated attribute values on `,\s+` outside parentheses (preserving numbers like
+ * `1,000`).
+ */
+function splitDescValues(raw: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '(') {
+      depth++;
+    } else if (ch === ')' && depth > 0) {
+      depth--;
+    } else if (ch === ',' && depth === 0 && /\s/.test(raw[i + 1] ?? '')) {
+      const part = raw.slice(start, i).trim();
+      if (part) {
+        parts.push(part);
+      }
+      start = i + 1;
+    }
+  }
+  const tail = raw.slice(start).trim();
+  if (tail) {
+    parts.push(tail);
+  }
+  return parts;
+}
+
+/**
+ * Extract trailing `Key: Value.` specification pairs from a product description.
+ *
+ * Retailer descriptions (e.g. Home Depot) frequently append a flattened specification list at the
+ * end of the prose (`Application: Potable Water. Color Family: Orange. ...`). This scans backward
+ * from the end of the description to collect the contiguous trailing run of valid fields, requiring
+ * at least {@link MIN_DESC_SPEC_FIELDS} entries so isolated prose colons are ignored.
+ */
+export function extractDescriptionAttrs(description: Nullable<string>): Attrs {
+  const out: Attrs = {};
+  const text = description?.trim();
+  if (!text) {
+    return out;
+  }
+
+  const headers: { key: string; start: number; valStart: number }[] = [];
+  for (const m of text.matchAll(DESC_FIELD_HEADER_RE)) {
+    const key = m[1]!.trim();
+    if (key.length <= MAX_DESC_KEY_LEN) {
+      headers.push({ key, start: m.index, valStart: m.index + m[0].length });
+    }
+  }
+  if (headers.length < MIN_DESC_SPEC_FIELDS) {
+    return out;
+  }
+
+  // Walk backward from the last header to collect only the contiguous trailing spec block.
+  const entries: [string, string[]][] = [];
+  for (let i = headers.length - 1; i >= 0; i--) {
+    const { key, valStart } = headers[i]!;
+    const valEnd = i + 1 < headers.length ? headers[i + 1]!.start : text.length;
+    const rawVal = text.slice(valStart, valEnd).trim().replace(/\.$/, '').trim();
+    if (
+      !rawVal ||
+      rawVal.length > MAX_DESC_VAL_LEN ||
+      /[\r\n]/.test(rawVal) ||
+      IGNORED_DESC_KEY_RE.test(key) ||
+      PROSE_SENTENCE_BREAK_RE.test(rawVal)
+    ) {
+      break;
+    }
+    entries.push([key, splitDescValues(rawVal)]);
+  }
+
+  if (entries.length < MIN_DESC_SPEC_FIELDS) {
+    return out;
+  }
+  for (const [key, values] of entries.toReversed()) {
+    add(out, key, values);
+  }
+  return out;
 }
 
 /**
@@ -333,13 +451,14 @@ function extractSize(title: string): string | null {
 }
 
 /**
- * Extract normalized item attributes from a lot title.
+ * Extract normalized item attributes from a lot title and any trailing specification block in its
+ * description.
  *
  * Runs all declarative {@link RULES}, adds inferred `Power source` values when `Battery system` or
- * `Engine (cc)` is present, and attaches a normalized `Size` attribute if {@link extractSize}
- * matches.
+ * `Engine (cc)` is present, attaches a normalized `Size` attribute if {@link extractSize} matches,
+ * and merges trailing `Key: Value.` fields from the description via {@link extractDescriptionAttrs}.
  */
-export function extractAttrs(lot: Lot): Attrs {
+export function extractAttrs(lot: Lot, description: Nullable<string> = lot.description): Attrs {
   const out: Attrs = {};
   for (const [name, re, value, when] of RULES) {
     if (when && !when.test(lot.title)) {
@@ -366,6 +485,9 @@ export function extractAttrs(lot: Lot): Attrs {
   const size = extractSize(lot.title);
   if (size) {
     add(out, 'Size', size);
+  }
+  for (const [name, values] of Object.entries(extractDescriptionAttrs(description))) {
+    add(out, name, values);
   }
   return out;
 }

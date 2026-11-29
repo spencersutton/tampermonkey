@@ -1,6 +1,12 @@
 import { dequal } from 'dequal';
 
-import { attrKey, compareAttrValues, extractAttrs, parseAttrKey } from '../../shared/attrs';
+import {
+  attrKey,
+  compareAttrValues,
+  extractAttrs,
+  parseAttrKey,
+  type Attrs,
+} from '../../shared/attrs';
 import { preTaxCost, totalCost } from '../../shared/cost';
 // Catalog view: filters and sorting applied locally to the cached catalog.
 import { buildRegexes, filterMatches } from '../../shared/filters';
@@ -229,7 +235,20 @@ export interface Exclusions {
 }
 
 const titleKey = memoizeWeak((lot: Lot) => `${lot.itemType ?? ''}\u0000${lot.title}`);
-const lotAttrs = memoizeWeak(extractAttrs);
+
+const attrsCache = new WeakMap<Lot, { description: Nullable<string>; attrs: Attrs }>();
+
+/** Extracted attributes for a lot, using the newest cached description when present. */
+function lotAttrs(lot: Lot, details?: ItemDetails): Attrs {
+  const description = itemDescription(lot, details);
+  const hit = attrsCache.get(lot);
+  if (hit && hit.description === description) {
+    return hit.attrs;
+  }
+  const attrs = extractAttrs(lot, description);
+  attrsCache.set(lot, { description, attrs });
+  return attrs;
+}
 
 /**
  * The filter words whose regex matches a lot's title (in filter order), cached by title until the
@@ -522,12 +541,12 @@ function tallyRow(counts: FacetCounts, row: Row, only: Dim | null, details?: Ite
     });
   }
   if (only == null) {
-    for (const [label, values] of Object.entries(lotAttrs(lot))) {
+    for (const [label, values] of Object.entries(lotAttrs(lot, details))) {
       tallyAttrGroup(counts, label.toLowerCase(), label, values);
     }
   } else if (only.startsWith('attr:')) {
     const target = only.slice(5);
-    for (const [label, values] of Object.entries(lotAttrs(lot))) {
+    for (const [label, values] of Object.entries(lotAttrs(lot, details))) {
       if (label.toLowerCase() === target) {
         tallyAttrGroup(counts, target, label, values);
       }
@@ -914,7 +933,7 @@ function makePredicates(
       dims.push([
         `attr:${groupKey}`,
         r => {
-          for (const [label, values] of Object.entries(lotAttrs(r.lot))) {
+          for (const [label, values] of Object.entries(lotAttrs(r.lot, details))) {
             if (label.toLowerCase() === groupKey) {
               return values.some(val => wanted.has(attrKey(label, val)));
             }
