@@ -9,6 +9,8 @@ types = [
     "Shower (Diverter|Head|Arm)",
     "Towel Bar",
     "Door Knob",
+    "Deadbolt",
+    "Drawer Pull",
 ]
 finishes = ["Matte (Black|White)", "Gold", "Chrome", "Brass", "Bronze"]
 descriptors = [
