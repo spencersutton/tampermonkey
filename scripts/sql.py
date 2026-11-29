@@ -11,6 +11,7 @@ types = [
     "Door Knob",
     "Deadbolt",
     "Drawer Pull",
+    "Wall Sconces",
 ]
 finishes = ["Matte (Black|White)", "Gold", "Chrome", "Brass", "Bronze"]
 descriptors = [
