@@ -286,6 +286,77 @@ describe('settings and sessions', () => {
     expect(await store.setting('missing')).toBeUndefined();
   });
 
+  test('filterWords is stored in its own filter_words table with revision tracking', async () => {
+    const store = await db.openStore();
+    expect(await store.setting(KEYS.words)).toBeUndefined();
+    expect(await store.settings()).toEqual({ rev: 0, values: {} });
+    expect(await store.filterWords()).toEqual([]);
+
+    expect(
+      await store.putSetting(KEYS.words, [' batter(y|ies) ', 'iPhone\\S+', 'iPhone\\S+', '']),
+    ).toBe(1);
+    expect(await store.filterWords()).toEqual(['batter(y|ies)', 'iPhone\\S+']);
+    expect(await store.setting(KEYS.words)).toEqual(['batter(y|ies)', 'iPhone\\S+']);
+    expect(await store.settings(0)).toEqual({
+      rev: 1,
+      values: { filterWords: ['batter(y|ies)', 'iPhone\\S+'] },
+    });
+    expect(await store.settings(1)).toEqual({ rev: 1, values: {} });
+    expect(await store.settings(99)).toEqual({
+      rev: 1,
+      values: { filterWords: ['batter(y|ies)', 'iPhone\\S+'] },
+    });
+    // Must live in filter_words, not in the settings blob table.
+    expect(
+      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.words]),
+    ).toHaveLength(0);
+    expect([...(await store.sql.unsafe('SELECT word FROM filter_words ORDER BY word'))]).toEqual([
+      { word: 'batter(y|ies)' },
+      { word: 'iPhone\\S+' },
+    ]);
+
+    expect(await store.putSetting(KEYS.words, [])).toBe(2);
+    expect(await store.setting(KEYS.words)).toEqual([]);
+    expect(await store.settings(1)).toEqual({ rev: 2, values: { filterWords: [] } });
+  });
+
+  test('existing settings.filterWords rows migrate into filter_words on open', async () => {
+    const schema = db.nextSchema();
+    const raw = new SQL({ url: db.url, max: 1 });
+    try {
+      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
+      await raw.unsafe(`SET search_path TO "${schema}"`);
+      await raw.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      await raw.unsafe(
+        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
+      );
+      await raw.unsafe("INSERT INTO meta (key, value) VALUES ('settingsRev', '10')");
+      await raw.unsafe('INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)', [
+        KEYS.words,
+        JSON.stringify(['phone case', 'iPhone\\S+', 'phone case', ' ']),
+        7,
+      ]);
+    } finally {
+      await raw.close();
+    }
+
+    const store = await db.openStore(schema);
+    expect(await store.filterWords()).toEqual(['iPhone\\S+', 'phone case']);
+    expect(await store.setting(KEYS.words)).toEqual(['iPhone\\S+', 'phone case']);
+    expect(await store.settings(6)).toEqual({
+      rev: 10,
+      values: { filterWords: ['iPhone\\S+', 'phone case'] },
+    });
+    expect(await store.settings(7)).toEqual({ rev: 10, values: {} });
+    expect(
+      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.words]),
+    ).toHaveLength(0);
+
+    // Reopening is idempotent and keeps migrated rows.
+    const reopened = await db.openStore(schema);
+    expect(await reopened.filterWords()).toEqual(['iPhone\\S+', 'phone case']);
+  });
+
   test('filterTypes is stored in its own filter_types table with revision tracking', async () => {
     const store = await db.openStore();
     expect(await store.setting(KEYS.filterTypes)).toBeUndefined();

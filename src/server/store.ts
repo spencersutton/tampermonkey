@@ -58,6 +58,7 @@ const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS lot_past_closes_closed ON lot_past_closes (closed_id)',
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS filter_words (word TEXT PRIMARY KEY)',
   'CREATE TABLE IF NOT EXISTS filter_types (type TEXT PRIMARY KEY)',
   `CREATE TABLE IF NOT EXISTS hidden_lots (
     lot_id BIGINT PRIMARY KEY, ts BIGINT NOT NULL
@@ -343,6 +344,7 @@ export class Store {
       for (const stmt of SCHEMA_STATEMENTS) {
         await sql.unsafe(stmt);
       }
+      await store.migrateFilterWords();
       await store.migrateFilterTypes();
       await store.migrateHiddenLots();
       return store;
@@ -1109,6 +1111,50 @@ export class Store {
   }
 
   // -- settings ------------------------------------------------------------------------------------
+  private async filterWordsRev(q: Queryable = this.sql): Promise<number | null> {
+    const v = await this.getMeta('filterWordsRev', q);
+    return typeof v === 'number' ? Math.trunc(v) : null;
+  }
+
+  /** All regex title filter patterns, sorted. */
+  async filterWords(q: Queryable = this.sql): Promise<string[]> {
+    return (
+      await this.all<{ word: string }>('SELECT word FROM filter_words ORDER BY word', [], q)
+    ).map(r => r.word);
+  }
+
+  private async writeFilterWords(words: Iterable<string>, q: Queryable): Promise<void> {
+    await this.run('DELETE FROM filter_words', [], q);
+    const cleaned = [...new Set([...words].map(raw => raw.trim()).filter(Boolean))];
+    for (let i = 0; i < cleaned.length; i += BATCH_SIZE) {
+      const batch = cleaned.slice(i, i + BATCH_SIZE);
+      await this.run(
+        `INSERT INTO filter_words (word) VALUES ${valuePlaceholders(batch.length, 1)} ON CONFLICT DO NOTHING`,
+        batch,
+        q,
+      );
+    }
+  }
+
+  private async migrateFilterWords(): Promise<void> {
+    const row = await this.get<{ value: string; rev: number }>(
+      'SELECT value, rev FROM settings WHERE key = $1',
+      [KEYS.words],
+    );
+    if (!row) {
+      return;
+    }
+    const parsed: unknown = JSON.parse(row.value);
+    const words = Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === 'string')
+      : [];
+    await this.tx(async tx => {
+      await this.writeFilterWords(words, tx);
+      await this.setMeta('filterWordsRev', row.rev, tx);
+      await this.run('DELETE FROM settings WHERE key = $1', [KEYS.words], tx);
+    });
+  }
+
   private async filterTypesRev(q: Queryable = this.sql): Promise<number | null> {
     const v = await this.getMeta('filterTypesRev', q);
     return typeof v === 'number' ? Math.trunc(v) : null;
@@ -1210,6 +1256,10 @@ export class Store {
     const values: Record<string, unknown> = Object.fromEntries(
       rows.map(r => [r.key, JSON.parse(r.value)]),
     );
+    const fwRev = await this.filterWordsRev();
+    if (fwRev !== null && fwRev > from) {
+      values[KEYS.words] = await this.filterWords();
+    }
     const ftRev = await this.filterTypesRev();
     if (ftRev !== null && ftRev > from) {
       values[KEYS.filterTypes] = await this.filterTypes();
@@ -1222,6 +1272,9 @@ export class Store {
   }
 
   async setting(key: string): Promise<unknown> {
+    if (key === KEYS.words) {
+      return (await this.filterWordsRev()) === null ? undefined : this.filterWords();
+    }
     if (key === KEYS.filterTypes) {
       return (await this.filterTypesRev()) === null ? undefined : this.filterTypes();
     }
@@ -1236,6 +1289,18 @@ export class Store {
 
   /** Save a setting (last write wins) and return the new settings revision. */
   async putSetting(key: string, value: unknown): Promise<number> {
+    if (key === KEYS.words) {
+      const words = Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === 'string')
+        : [];
+      return this.tx(async tx => {
+        const rev = (await this.int('settingsRev', tx)) + 1;
+        await this.writeFilterWords(words, tx);
+        await this.setMeta('filterWordsRev', rev, tx);
+        await this.setMeta('settingsRev', rev, tx);
+        return rev;
+      });
+    }
     if (key === KEYS.filterTypes) {
       const types = Array.isArray(value)
         ? value.filter((v): v is string => typeof v === 'string')

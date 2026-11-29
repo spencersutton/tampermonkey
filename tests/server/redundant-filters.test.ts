@@ -100,7 +100,7 @@ describe('loadFromDb', () => {
     await store.replaceAll([rawLot({ id: 2, title: 'Laptop Stand' })]);
 
     const loaded = await loadFromDb(db.url, { schema });
-    expect(loaded.patterns).toEqual(['phone', 'case']);
+    expect(loaded.patterns).toEqual(['case', 'phone']);
     expect(loaded.titles).toEqual(['Laptop Stand']);
   });
 

@@ -556,10 +556,7 @@ export async function loadFromDb(
 ): Promise<{ patterns: string[]; titles: string[] }> {
   const store = await Store.open(dbUrl, options);
   try {
-    const raw = await store.setting(KEYS.words);
-    const patterns = Array.isArray(raw)
-      ? raw.filter((v): v is string => typeof v === 'string')
-      : [];
+    const patterns = await store.filterWords();
     const rows: unknown = await store.sql.unsafe('SELECT title FROM lots');
     const titles: string[] = [];
     if (Array.isArray(rows)) {
@@ -582,10 +579,7 @@ export async function loadTypesFromDb(
 ): Promise<{ patterns: string[]; filterTypes: string[]; lots: TypeCheckLot[] }> {
   const store = await Store.open(dbUrl, options);
   try {
-    const raw = await store.setting(KEYS.words);
-    const patterns = Array.isArray(raw)
-      ? raw.filter((v): v is string => typeof v === 'string')
-      : [];
+    const patterns = await store.filterWords();
     const filterTypes = await store.filterTypes();
     const rows: unknown = await store.sql.unsafe('SELECT id, title FROM lots');
     const items: Item[] = [];
