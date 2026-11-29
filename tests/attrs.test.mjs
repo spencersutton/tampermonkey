@@ -94,6 +94,27 @@ describe('extractAttrs', () => {
     });
   });
 
+  it('parses keys containing pipes and rejects leaked Key: Value pairs in values', () => {
+    const withPipeKey =
+      'Great drill. Product Weight (lb.): 5.7 lb. Tool Only| Kit: Kit. Voltage (volts): 18.';
+    assert.deepEqual(extractDescriptionAttrs(withPipeKey), {
+      'Product Weight (lb.)': ['5.7 lb'],
+      'Tool Only| Kit': ['Kit'],
+      'Voltage (volts)': ['18'],
+    });
+
+    // If an unrecognized key prevents splitting, the preceding value must not swallow it.
+    const withUnrecognizedKey =
+      'Product Weight (lb.): 5.7 lb. Weird [Key]: Foo. Voltage (volts): 18. Color: Red. Pack Size: 1.';
+    const attrs = extractDescriptionAttrs(withUnrecognizedKey);
+    assert.equal(attrs['Product Weight (lb.)'], undefined);
+    assert.deepEqual(attrs, {
+      'Voltage (volts)': ['18'],
+      Color: ['Red'],
+      'Pack Size': ['1'],
+    });
+  });
+
   it('sorts leading-dot decimals numerically', () => {
     assert.deepEqual(['1.2', '.625', '.485', '1/2"'].toSorted(compareAttrValues), [
       '.485',

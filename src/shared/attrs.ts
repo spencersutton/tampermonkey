@@ -331,17 +331,18 @@ const MAX_DESC_VAL_LEN = 100;
  * text from being misread as a single key.
  */
 const DESC_FIELD_HEADER_RE =
-  /(?:^|[.!?]\s+|\r?\n\s*)([A-Z](?:[A-Za-z0-9 /&',#%+-]|\.(?!\s+[A-Z])|\([^():\r\n]{1,30}\)){1,64}):\s+/g;
+  /(?:^|[.!?]\s+|\r?\n\s*)([A-Z0-9](?:[A-Za-z0-9 /&',#%+|°@–—-]|\.(?!\s+[A-Z])|\([^():\r\n]{1,30}\)){1,64}):\s+/g;
 
 /** Keys that introduce prose notes or auction boilerplate rather than product attributes. */
 const IGNORED_DESC_KEY_RE =
   /^(?:note|notes|warning|caution|tip|important|attention|disclaimer|notice|lot number|quantity)$/i;
 
 /**
- * Detects a prose sentence boundary inside a candidate value (excludes short abbreviations like
- * `in.` or `Mr.`).
+ * Detects a prose sentence boundary or an unparsed `Key: Value` pair inside a candidate value
+ * (excludes short abbreviations like `in.` or `Mr.`).
  */
-const PROSE_SENTENCE_BREAK_RE = /(?:[a-z]{3,}|[\d"')\]])\.\s+[A-Z]|\.\s+[A-Z][a-z]+\s+[a-z]/;
+const PROSE_SENTENCE_BREAK_RE =
+  /(?:[a-z]{3,}|[\d"')\]])\.\s+[A-Z]|\.\s+[A-Z][a-z]+\s+[a-z]|\.\s+[^:]+:\s+/;
 
 /**
  * Split comma-separated attribute values on `,\s+` outside parentheses (preserving numbers like
@@ -390,7 +391,7 @@ export function extractDescriptionAttrs(description: Nullable<string>): Attrs {
   const headers: { key: string; start: number; valStart: number }[] = [];
   for (const m of text.matchAll(DESC_FIELD_HEADER_RE)) {
     const key = m[1]!.trim();
-    if (key.length <= MAX_DESC_KEY_LEN) {
+    if (key.length <= MAX_DESC_KEY_LEN && /[A-Za-z]/.test(key)) {
       headers.push({ key, start: m.index, valStart: m.index + m[0].length });
     }
   }
