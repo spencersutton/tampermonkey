@@ -148,7 +148,7 @@
   cursor: pointer;
 }
 
-.filter-types-list {
+.filter-list-scroll {
   max-height: 240px;
   overflow-y: auto;
   overscroll-behavior-y: contain;

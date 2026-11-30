@@ -206,7 +206,7 @@ export function HideFilterSection({
         <p class="muted small">
           Case-insensitive, whole words: \b(?:pattern)\b. Commas add several.
         </p>
-        <ul class="filter-list">
+        <ul class="filter-list filter-list-scroll">
           {words.toSorted().map(w => (
             <FilterRow
               key={w}
@@ -246,7 +246,7 @@ export function HideFilterSection({
             Add
           </button>
         </div>
-        <ul class="filter-list filter-types-list">
+        <ul class="filter-list filter-list-scroll">
           {filterTypes.toSorted().map(t => (
             <li key={t} class="filter-row">
               <button
