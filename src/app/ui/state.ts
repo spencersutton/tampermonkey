@@ -40,6 +40,8 @@ export const openId = signal<number | null>(null);
 export const closed = signal<ClosedSection | null>(null);
 export const filteredOnly = signal(false);
 export const filteredPattern = signal<string | null>(null);
+/** Temporarily include filtered/hidden lots that match the active search. */
+export const includeExcluded = signal(false);
 export const sidebarOpen = signal(false);
 
 export const openLot = (lot: Lot) => void (openId.value = lot.id);
@@ -50,6 +52,7 @@ export function openClosed(section: ClosedSection | null) {
     closed.value = section;
     filteredOnly.value = false;
     filteredPattern.value = null;
+    includeExcluded.value = false;
     sidebarOpen.value = false;
   });
   window.scrollTo(0, 0);
@@ -59,6 +62,7 @@ export function openFiltered(show = true) {
   batch(() => {
     filteredOnly.value = show;
     filteredPattern.value = null;
+    includeExcluded.value = false;
     closed.value = null;
     page.value = 1;
     sidebarOpen.value = false;
@@ -74,6 +78,7 @@ export function openFilteredType(type: string) {
     setSetting(KEYS.view, { ...DEFAULT_VIEW, sort: storedView.value.sort, types: [key] });
     filteredOnly.value = true;
     filteredPattern.value = null;
+    includeExcluded.value = false;
     closed.value = null;
     page.value = 1;
     sidebarOpen.value = false;
@@ -88,6 +93,7 @@ export function openFilteredPattern(pattern: string) {
     setSetting(KEYS.view, { ...DEFAULT_VIEW, sort: storedView.value.sort });
     filteredOnly.value = true;
     filteredPattern.value = pattern;
+    includeExcluded.value = false;
     closed.value = null;
     page.value = 1;
     sidebarOpen.value = false;
@@ -169,6 +175,9 @@ export function resetSearch(text: string) {
 export function setView(patch: Partial<ViewState>) {
   batch(() => {
     if (patch.search != null) {
+      if (patch.search.trim() !== storedView.peek().search.trim()) {
+        includeExcluded.value = false;
+      }
       resetSearch(patch.search);
     }
     setSetting(KEYS.view, { ...storedView.value, ...patch });
@@ -264,6 +273,7 @@ export const gridView = computed(() => {
     searchDetails.value,
     filteredOnly.value,
     filteredPattern.value,
+    includeExcluded.value,
   );
 });
 /** Every filter option among open lots, with catalog-wide counts; these don't follow live prices. */

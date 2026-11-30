@@ -555,10 +555,17 @@ function tallyRow(counts: FacetCounts, row: Row, only: Dim | null, details?: Ite
   }
 }
 
+export interface ExcludedMatches {
+  total: number; // unique excluded (filtered/hidden) lots matching the current search and filters
+  filtered: number; // of those, how many matched a filter rule (regex or item type)
+  hidden: number; // of those, how many were manually hidden
+}
+
 export interface ViewResult {
   rows: Row[]; // after all filters, sorted
   open: number; // lots still open
   removed: number; // open lots dropped by hide / remove-filtered
+  excludedMatches: ExcludedMatches;
   filteredOut: number; // open lots dropped by the view's own filters
   matchCounts: Map<string, number>; // open lots each regex filter matches
   typeMatchCounts: Map<string, number>; // open lots each item type filter matches
@@ -578,6 +585,7 @@ export function computeView(
   details?: ItemDetails,
   filteredOnly = false,
   filteredPattern: string | null = null,
+  includeExcluded = false,
 ): ViewResult {
   const matchCounts = new Map(ex.words.map(w => [w, 0]));
   const filterTypes = ex.filterTypes ?? [];
@@ -585,9 +593,16 @@ export function computeView(
   const typeKeyMap = new Map(filterTypes.map(t => [t.trim().toLowerCase(), t]));
   const lotMatches = lotMatcher(ex.words);
   const rowRules = filteredOnly ? { ...ex, filterOn: true } : ex;
+  const hasSearch = Boolean(view.search.trim());
+  const showExcluded = includeExcluded && hasSearch && !filteredOnly && !view.mine;
+  const isHiddenExcluded = (row: Row) => row.hidden && !ex.showHidden;
+  const isFilteredExcluded = (row: Row) => Boolean(row.matched) && ex.removeFiltered;
+  const isExcluded = (row: Row) =>
+    !filteredOnly && !view.mine && (isHiddenExcluded(row) || isFilteredExcluded(row));
 
   // Rows that the hide / regex rules leave in, before the view's own filters.
   const candidates: Row[] = [];
+  const excludedRows: Row[] = [];
   let open = 0;
   let removed = 0;
   for (const lot of lots) {
@@ -615,12 +630,15 @@ export function computeView(
       row.matched = filteredPattern;
     }
     // My lots views show every lot of mine, hidden or regex-filtered included.
-    if (
-      !filteredOnly &&
-      !view.mine &&
-      ((row.hidden && !ex.showHidden) || (row.matched && ex.removeFiltered))
-    ) {
-      removed++;
+    if (isExcluded(row)) {
+      if (showExcluded) {
+        candidates.push(row);
+      } else {
+        removed++;
+        if (hasSearch) {
+          excludedRows.push(row);
+        }
+      }
     } else {
       candidates.push(row);
     }
@@ -631,6 +649,9 @@ export function computeView(
     const p = makePredicates(v, now, details, hiddenCats, ex.customCategories);
     const counts = emptyCounts();
     const rows: Row[] = [];
+    let excludedTotal = 0;
+    let excludedFiltered = 0;
+    let excludedHidden = 0;
     for (const row of candidates) {
       const score = p.search(row.lot);
       if (score == null || !p.base(row)) {
@@ -649,23 +670,55 @@ export function computeView(
       if (nFailed === 0) {
         rows.push({ ...row, score });
         tallyRow(counts, row, null, details);
+        if (showExcluded && isExcluded(row)) {
+          excludedTotal++;
+          if (isFilteredExcluded(row)) {
+            excludedFiltered++;
+          }
+          if (isHiddenExcluded(row)) {
+            excludedHidden++;
+          }
+        }
       } else if (nFailed === 1) {
         tallyRow(counts, row, failed, details);
       }
     }
-    return { rows, counts };
+    if (!showExcluded && excludedRows.length) {
+      for (const row of excludedRows) {
+        if (p.search(row.lot) != null && p.base(row) && p.dims.every(([, test]) => test(row))) {
+          excludedTotal++;
+          if (isFilteredExcluded(row)) {
+            excludedFiltered++;
+          }
+          if (isHiddenExcluded(row)) {
+            excludedHidden++;
+          }
+        }
+      }
+    }
+    return {
+      rows,
+      counts,
+      excludedMatches: { total: excludedTotal, filtered: excludedFiltered, hidden: excludedHidden },
+    };
   };
 
   let correctedSearch: string | null = null;
-  let { rows, counts } = run(view);
-  if (!rows.length && !view.searchRegex && view.search.trim() && candidates.length) {
+  let { rows, counts, excludedMatches } = run(view);
+  if (
+    !rows.length &&
+    !excludedMatches.total &&
+    !view.searchRegex &&
+    hasSearch &&
+    candidates.length
+  ) {
     const docs = candidates.map(r => docOf(r.lot, details));
     const searchOpts = { includeDescription: view.searchDescriptions };
     const fixed = correctQuery(view.search, docs, buildVocabulary(docs, searchOpts), searchOpts);
     if (fixed) {
       const retry = run({ ...view, search: fixed });
       if (retry.rows.length) {
-        ({ rows, counts } = retry);
+        ({ rows, counts, excludedMatches } = retry);
         correctedSearch = fixed;
       }
     }
@@ -695,6 +748,7 @@ export function computeView(
     rows: cards,
     open,
     removed,
+    excludedMatches,
     filteredOut: candidates.length - rows.length,
     matchCounts,
     typeMatchCounts,

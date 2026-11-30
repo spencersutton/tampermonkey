@@ -15,7 +15,15 @@ import {
 } from '../logic/history';
 import { normalizeView } from '../logic/view';
 import { setSetting } from '../server/settings';
-import { closed, filteredOnly, filteredPattern, openId, page, storedView } from './state';
+import {
+  closed,
+  filteredOnly,
+  filteredPattern,
+  includeExcluded,
+  openId,
+  page,
+  storedView,
+} from './state';
 
 /** The state a /tlx URL describes, or null when it has no parameters. */
 export const navFromUrl = (search = location.search) => parseNavUrl(search);
@@ -44,7 +52,11 @@ const current = computed((): NavState => ({
 
 function restore(nav: Omit<NavState, 'view'> & { view: unknown }) {
   batch(() => {
-    setSetting(KEYS.view, normalizeView(nav.view));
+    const next = normalizeView(nav.view);
+    if (next.search.trim() !== storedView.peek().search.trim()) {
+      includeExcluded.value = false;
+    }
+    setSetting(KEYS.view, next);
     page.value = nav.page;
     openId.value = nav.openId;
     closed.value = nav.closed;

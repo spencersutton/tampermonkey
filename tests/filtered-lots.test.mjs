@@ -17,6 +17,7 @@ const {
   filteredOnly,
   filteredPattern,
   gridView,
+  includeExcluded,
   openFiltered,
   openFilteredPattern,
   openClosed,
@@ -50,6 +51,7 @@ const ids = () => gridView.value.rows.map(row => row.lot.id);
 beforeEach(() => {
   filteredOnly.value = false;
   filteredPattern.value = null;
+  includeExcluded.value = false;
   closed.value = null;
   applySetting(KEYS.view, DEFAULT_VIEW);
   applySetting(KEYS.words, ['drill', 'saw']);
@@ -392,4 +394,66 @@ test('filtered page round-trips through URLs and browser back/forward', () => {
   assert.equal(filteredOnly.value, true);
   assert.equal(filteredPattern.value, 'saw');
   assert.deepEqual(ids(), [3]);
+});
+
+test('search reports matching filtered and hidden lots and lets the user temporarily show them', () => {
+  lots.value = new Map([
+    [1, lot(1, 'Cordless drill', { itemType: 'drill', current_price: 20 })],
+    [2, lot(2, 'Cordless vacuum', { itemType: 'vacuum', current_price: 30 })],
+    [3, lot(3, 'Cordless saw', { itemType: 'saw', current_price: 40 })],
+    [4, lot(4, 'Cordless sander', { itemType: 'sander', current_price: 50 })],
+    [5, lot(5, 'Cordless grill', { itemType: 'grill', current_price: 15 })],
+  ]);
+  applySetting(KEYS.words, ['drill']);
+  applySetting(KEYS.filterTypes, ['saw']);
+  applySetting(KEYS.hidden, { 3: { ts: 1 }, 4: { ts: 2 } });
+
+  // No search -> no excludedMatches reported.
+  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+  assert.deepEqual(ids(), [2, 5]);
+
+  // Search matching visible, filtered (1, 3), and hidden (3, 4) lots; lot 3 is counted once.
+  setView({ search: 'cordless' });
+  assert.deepEqual(ids(), [2, 5]);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 3, filtered: 2, hidden: 2 });
+
+  // Active view filters also constrain excludedMatches so the count matches what Show will add.
+  setView({ priceMax: 35 });
+  assert.deepEqual(ids(), [2, 5]);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+
+  // Showing excluded lots includes the matching filtered lot while keeping other view filters.
+  includeExcluded.value = true;
+  assert.deepEqual(ids().toSorted(), [1, 2, 5]);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+
+  // Changing a non-search filter preserves includeExcluded.
+  setView({ priceMax: null });
+  assert.equal(includeExcluded.value, true);
+  assert.deepEqual(ids().toSorted(), [1, 2, 3, 4, 5]);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 3, filtered: 2, hidden: 2 });
+
+  // Changing the search query resets includeExcluded; exact matches in excluded lots prevent false spell-correction (e.g. "drill" -> "grill").
+  setView({ search: 'drill' });
+  assert.equal(includeExcluded.value, false);
+  assert.deepEqual(ids(), []);
+  assert.equal(gridView.value.correctedSearch, null);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+
+  // Showing reveals the filtered drill.
+  includeExcluded.value = true;
+  assert.deepEqual(ids(), [1]);
+
+  // Clearing the search resets includeExcluded.
+  setView({ search: '' });
+  assert.equal(includeExcluded.value, false);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+
+  // Filtered-only and My lots views do not report excludedMatches.
+  setView({ search: 'drill' });
+  openFiltered();
+  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+  openFiltered(false);
+  setView({ mine: 'bid' });
+  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
 });

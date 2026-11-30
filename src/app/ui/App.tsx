@@ -14,6 +14,7 @@ import {
   savedFilters,
   SORTS,
   suggestName,
+  type ExcludedMatches,
   type SavedSearch,
   type ViewState,
 } from '../logic/view';
@@ -40,6 +41,7 @@ import {
   closed,
   filteredOnly,
   filteredPattern,
+  includeExcluded,
   openFiltered,
   modalActions,
   sidebarFacets,
@@ -144,6 +146,7 @@ function AppSidebar({
         closed.value = null;
         filteredOnly.value = false;
         filteredPattern.value = null;
+        includeExcluded.value = false;
         highlight.value = { id: s.id, since: s.lastViewedAt };
         updateSaved(l => l.map(x => (x.id === s.id ? { ...x, lastViewedAt: Date.now() } : x)));
         sidebarOpen.value = false;
@@ -210,6 +213,16 @@ function AppHeader() {
   );
 }
 
+function excludedMatchLabel({ total, filtered, hidden }: ExcludedMatches): string {
+  if (hidden === 0) {
+    return format.plural(total, 'filtered lot');
+  }
+  if (filtered === 0) {
+    return format.plural(total, 'hidden lot');
+  }
+  return format.plural(total, 'filtered/hidden lot');
+}
+
 function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null } }) {
   const view = storedView.value;
   const result = gridView.value;
@@ -224,6 +237,10 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
   const isNew = (lot: Lot) => newSince != null && firstSeenAfter(lot, newSince);
   const freshMatches =
     view.newSince == null && newSince != null ? result.rows.filter(r => isNew(r.lot)).length : 0;
+  const showingExcluded =
+    includeExcluded.value && Boolean(view.search.trim()) && !curFiltered && !view.mine;
+  const hasExcludedMatches = result.excludedMatches.total > 0;
+  const excludedLabel = hasExcludedMatches ? excludedMatchLabel(result.excludedMatches) : '';
   const pages = Math.max(1, Math.ceil(result.rows.length / PAGE_SIZE));
   const curPage = Math.min(page.value, pages);
 
@@ -262,21 +279,40 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
             <span class="muted"> · {format.num(result.combined)} duplicates combined</span>
           )}
         </span>
-        {view.newSince != null && (
-          <span class="new-line">
-            Only lots listed since {format.shortTime(view.newSince)}
-            <button type="button" class="btn-text" onClick={() => setView({ newSince: null })}>
-              Show all
-            </button>
-          </span>
-        )}
-        {freshMatches > 0 && (
-          <span class="new-line">
-            {format.num(freshMatches)} new since your last{' '}
-            {sinceSaved ? `look at “${activeSaved.name}”` : 'visit'}
-            <button type="button" class="btn-text" onClick={() => setView({ newSince })}>
-              Show only new
-            </button>
+        {(hasExcludedMatches || view.newSince != null || freshMatches > 0) && (
+          <span class="results-actions">
+            {hasExcludedMatches && (
+              <span class="excluded-line">
+                {showingExcluded ? `Showing ${excludedLabel}` : `${excludedLabel} matched`}
+                <button
+                  type="button"
+                  class="btn-text"
+                  onClick={() => {
+                    includeExcluded.value = !showingExcluded;
+                    page.value = 1;
+                  }}
+                >
+                  {showingExcluded ? 'Hide' : 'Show'}
+                </button>
+              </span>
+            )}
+            {view.newSince != null && (
+              <span class="new-line">
+                Only lots listed since {format.shortTime(view.newSince)}
+                <button type="button" class="btn-text" onClick={() => setView({ newSince: null })}>
+                  Show all
+                </button>
+              </span>
+            )}
+            {freshMatches > 0 && (
+              <span class="new-line">
+                {format.num(freshMatches)} new since your last{' '}
+                {sinceSaved ? `look at “${activeSaved.name}”` : 'visit'}
+                <button type="button" class="btn-text" onClick={() => setView({ newSince })}>
+                  Show only new
+                </button>
+              </span>
+            )}
           </span>
         )}
       </div>

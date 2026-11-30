@@ -63,6 +63,21 @@
   font-weight: 400;
 }
 
+.results-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.excluded-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .new-line {
   display: inline-flex;
   align-items: center;
