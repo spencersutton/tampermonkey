@@ -545,7 +545,7 @@
   margin-left: auto;
 }
 
-.cat-row {
+.cat-editor .cat-row {
   display: grid;
   grid-template-columns: minmax(130px, 1fr) minmax(130px, 1fr) minmax(220px, 2fr) auto auto auto;
   align-items: center;
@@ -589,12 +589,12 @@
   color: var(--primary);
 }
 
-.cat-row.selected {
+.cat-editor .cat-row.selected {
   border-color: var(--primary);
   box-shadow: 0 0 0 1px var(--primary);
 }
 
-.cat-row.has-error {
+.cat-editor .cat-row.has-error {
   border-color: var(--bad);
 }
 
