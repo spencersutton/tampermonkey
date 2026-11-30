@@ -115,18 +115,23 @@ function Switch({
   label,
   checked,
   onChange,
+  title,
+  keyShortcuts,
 }: {
   label: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  title?: string;
+  keyShortcuts?: string;
 }) {
   return (
-    <label class="switch-row">
+    <label class="switch-row" title={title}>
       <span>{label}</span>
       <input
         type="checkbox"
         role="switch"
         checked={checked}
+        aria-keyshortcuts={keyShortcuts}
         onChange={e => onChange(e.currentTarget.checked)}
       />
     </label>
@@ -272,7 +277,13 @@ export function HideFilterSection({
         </ul>
       </Collapsible>
 
-      <Switch label="Apply filters" checked={filterOn} onChange={setFilterOn} />
+      <Switch
+        label="Apply filters"
+        checked={filterOn}
+        onChange={setFilterOn}
+        title="Toggle applying filters (Alt+Shift+F)"
+        keyShortcuts="Alt+Shift+F"
+      />
       <Switch label="Remove filtered lots" checked={removeFiltered} onChange={setRemoveFiltered} />
       <Switch label="Show hidden lots" checked={showHidden} onChange={setShowHidden} />
 

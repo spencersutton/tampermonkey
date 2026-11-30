@@ -107,6 +107,26 @@ const CATEGORY_COLLAPSE_PREFIX = 'cat:';
 
 export const categoryCollapseId = (value: string) => `${CATEGORY_COLLAPSE_PREFIX}${value}`;
 
+/** Collapse ids of a group and all its expandable descendants. */
+export const expandableCategories = (g: CategoryGroup): string[] =>
+  g.subs.length ? [categoryCollapseId(g.facet.value), ...g.subs.flatMap(expandableCategories)] : [];
+
+/** Return `current` with every expandable category collapsed (`value = true`) or expanded (`false`). */
+export function collapsedCategoriesUpdate(
+  current: Record<string, boolean>,
+  facets: Facets,
+  value: boolean,
+): Record<string, boolean> {
+  const next = { ...current };
+  for (const id of groupCategories(facets).flatMap(expandableCategories)) {
+    next[id] = value;
+  }
+  if (!value) {
+    next['f-category'] = false;
+  }
+  return next;
+}
+
 /** Collapse ids of categories that are currently focused (active, or ancestors of an active one). */
 export function focusedCategoryCollapseIds(
   groups: readonly CategoryGroup[],

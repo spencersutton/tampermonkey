@@ -361,13 +361,9 @@ function AppDialogs() {
                 </dt>
                 <dd>Jump to the search box (outside text fields)</dd>
                 <dt>
-                  <kbd>Alt+D</kbd>
+                  <kbd>Alt+Shift+F</kbd>
                 </dt>
-                <dd>Switch to default filters (outside text fields)</dd>
-                <dt>
-                  <kbd>Alt+Shift+D</kbd>
-                </dt>
-                <dd>Save default filters</dd>
+                <dd>Toggle “Apply filters”</dd>
                 <dt>
                   <kbd>Alt+Shift+E</kbd>
                 </dt>

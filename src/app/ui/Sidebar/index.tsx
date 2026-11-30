@@ -4,6 +4,7 @@ import { FiltersSection } from './FiltersSection';
 import { HideFilterSection } from './HideFilterSection';
 import { SavedSearchesSection, type SavedSearchesProps } from './SavedSearchesSection';
 import { SettingsSection } from './SettingsSection';
+import { catalogShortcuts } from './shortcuts';
 
 interface Props {
   view: ViewState;
@@ -18,7 +19,7 @@ interface Props {
 /** Left sidebar: saved searches, filters, hide/regex filters and settings. */
 export function Sidebar(props: Props) {
   return (
-    <div class="sidebar-inner">
+    <div class="sidebar-inner" ref={catalogShortcuts}>
       <SavedSearchesSection {...props.saved} />
       <FiltersSection {...props} />
       <HideFilterSection matchCounts={props.matchCounts} typeMatchCounts={props.typeMatchCounts} />
