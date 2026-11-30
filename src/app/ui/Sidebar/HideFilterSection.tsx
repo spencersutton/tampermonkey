@@ -273,11 +273,7 @@ export function HideFilterSection({
       </Collapsible>
 
       <Switch label="Apply filters" checked={filterOn} onChange={setFilterOn} />
-      <Switch
-        label="Remove filtered lots instead of graying out"
-        checked={removeFiltered}
-        onChange={setRemoveFiltered}
-      />
+      <Switch label="Remove filtered lots" checked={removeFiltered} onChange={setRemoveFiltered} />
       <Switch label="Show hidden lots" checked={showHidden} onChange={setShowHidden} />
 
       <Collapsible id="hidden" title={`Hidden lots (${hidden.length})`}>
