@@ -148,12 +148,14 @@ export function nextHistoryAction(
     // More lots scrolled into the grid: still the same entry.
     return { mode: 'replace', entry: { ...entry, kind: prev.kind, scrollY: prev.scrollY } };
   }
-  if (sameView(prev, nav) && prev.page === nav.page && nav.openId != null) {
+  if (sameView(prev, nav) && nav.openId != null) {
     if (prev.openId != null) {
       // Moving between listings inside the popup: one entry for the whole visit.
       return { mode: 'replace', entry: { ...entry, kind: prev.kind, scrollY: prev.scrollY } };
     }
-    entry.kind = 'lot';
+    if (prev.page === nav.page) {
+      entry.kind = 'lot';
+    }
   } else if (
     prev.openId === nav.openId &&
     prev.view.search !== nav.view.search &&

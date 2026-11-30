@@ -457,3 +457,123 @@ test('search reports matching filtered and hidden lots and lets the user tempora
   setView({ mine: 'bid' });
   assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
 });
+
+test('LotModal navigates prev/next lots via buttons and ArrowLeft/ArrowRight, and Shift+arrows step images', async () => {
+  const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+  const { nextHistoryAction } = await vite.ssrLoadModule('/src/app/logic/history.ts');
+  const { rowOf } = await vite.ssrLoadModule('/src/app/ui/state.ts');
+  globalThis.HTMLInputElement = class {};
+  globalThis.HTMLTextAreaElement = class {};
+  globalThis.HTMLSelectElement = class {};
+
+  const nodes = node => {
+    if (node == null || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    return [node, ...nodes(node.props?.children)];
+  };
+  const renderModal = props => {
+    const dialogTree = LotModal(props);
+    const content = dialogTree.props.children;
+    content.__c = new Component(content.props);
+    content.__c.__h = [];
+    options.__r(content);
+    const tree = content.type(content.props);
+    options.diffed(content);
+    options.unmount?.(content);
+    return tree;
+  };
+
+  const item = lot(2, 'Garden rake', {
+    images: [
+      { image_large: 'a.jpg', image_thumb: 'a-t.jpg' },
+      { image_large: 'b.jpg', image_thumb: 'b-t.jpg' },
+    ],
+  });
+  let prevCalls = 0;
+  let nextCalls = 0;
+  const tree = renderModal({
+    row: rowOf(item),
+    onClose() {},
+    onPrev: undefined,
+    onNext: () => nextCalls++,
+    position: { index: 0, total: 3 },
+  });
+
+  const all = nodes(tree);
+  const prevBtn = all.find(n => n.type === 'button' && n.props?.['aria-label'] === 'Previous lot');
+  const nextBtn = all.find(n => n.type === 'button' && n.props?.['aria-label'] === 'Next lot');
+  const pos = all.find(n => n.props?.class === 'modal-pos muted small');
+  assert.ok(prevBtn);
+  assert.ok(nextBtn);
+  assert.ok(pos);
+  assert.equal(prevBtn.props.disabled, true);
+  assert.equal(nextBtn.props.disabled, false);
+  assert.deepEqual(pos.props.children, ['1', ' / ', '3']);
+
+  nextBtn.props.onClick();
+  assert.equal(nextCalls, 1);
+
+  const keyEvent = (key, extra = {}) => ({
+    key,
+    target: {},
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    preventDefault() {
+      this.prevented = true;
+    },
+    ...extra,
+  });
+
+  // ArrowRight advances lot; Shift+ArrowRight steps images instead of lots; Alt+ArrowRight is ignored.
+  const right = keyEvent('ArrowRight');
+  tree.props.onKeyDown(right);
+  assert.equal(nextCalls, 2);
+  assert.equal(right.prevented, true);
+
+  const shiftRight = keyEvent('ArrowRight', { shiftKey: true });
+  tree.props.onKeyDown(shiftRight);
+  assert.equal(nextCalls, 2);
+  assert.equal(shiftRight.prevented, true);
+
+  const altRight = keyEvent('ArrowRight', { altKey: true });
+  tree.props.onKeyDown(altRight);
+  assert.equal(nextCalls, 2);
+  assert.equal(altRight.prevented, undefined);
+
+  const withPrev = renderModal({
+    row: rowOf(item),
+    onClose() {},
+    onPrev: () => prevCalls++,
+    onNext: undefined,
+    position: { index: 2, total: 3 },
+  });
+  const left = keyEvent('ArrowLeft');
+  withPrev.props.onKeyDown(left);
+  assert.equal(prevCalls, 1);
+
+  // Stepping between lots inside the modal replaces history even if pagination advances.
+  const prevEntry = {
+    tlx: true,
+    kind: 'lot',
+    view: DEFAULT_VIEW,
+    page: 1,
+    openId: 60,
+    closed: null,
+    filteredOnly: false,
+    filteredPattern: null,
+    scrollY: 420,
+  };
+  const action = nextHistoryAction(prevEntry, {
+    view: DEFAULT_VIEW,
+    page: 2,
+    openId: 61,
+    closed: null,
+    filteredOnly: false,
+    filteredPattern: null,
+  });
+  assert.equal(action.mode, 'replace');
+  assert.equal(action.entry.kind, 'lot');
+  assert.equal(action.entry.scrollY, 420);
+});

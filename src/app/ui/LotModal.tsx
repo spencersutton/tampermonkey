@@ -37,16 +37,19 @@ import { ItemTypeActions } from './ItemType';
 import { ListingRow } from './ListingRow';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
 import { CollapseRail } from './Sidebar/Collapsible';
-import { gridView, modal, modalActions, openLot, setView, storedView, toggleHide } from './state';
+import { modal, modalActions, openLot, setView, storedView, toggleHide } from './state';
 
 interface Props {
   row: Row;
   onClose: () => void;
   group?: Row[] | undefined; // listings of the same item, best condition then cheapest total first
   onOpenLot?: (lot: Lot) => void; // a lot in the catalog
+  onPrev?: (() => void) | undefined;
+  onNext?: (() => void) | undefined;
+  position?: { index: number; total: number } | undefined;
 }
 
-const focusContent = (element: HTMLDivElement | null) => element?.focus();
+const focusContent = (element: HTMLDivElement | null) => element?.focus({ preventScroll: true });
 
 /** Popup with full lot details, images, bid history and bidding. */
 export function LotModal(props: Props) {
@@ -57,7 +60,7 @@ export function LotModal(props: Props) {
   );
 }
 
-function LotContent({ row, onClose, group, onOpenLot = openLot }: Props) {
+function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, position }: Props) {
   const { lot } = row;
   const [detail, setDetail] = useState<LotDetail | null>(() => cachedDetail(lot.id) ?? null);
   const [metadata, setMetadata] = useState<LotMetadata | null>(
@@ -141,24 +144,32 @@ function LotContent({ row, onClose, group, onOpenLot = openLot }: Props) {
       return;
     }
     if (e.key === 'ArrowLeft') {
-      step(-1);
+      e.preventDefault();
+      if (e.shiftKey) {
+        step(-1);
+      } else {
+        onPrev?.();
+      }
       return;
     }
     if (e.key === 'ArrowRight') {
-      step(1);
+      e.preventDefault();
+      if (e.shiftKey) {
+        step(1);
+      } else {
+        onNext?.();
+      }
       return;
     }
     if (e.repeat) {
       return;
     }
-    if (e.key === 'j' || e.key === 'k') {
-      const rows = gridView.peek().rows;
-      const idx = rows.findIndex(r => r.lot.id === lot.id);
-      const next = idx >= 0 ? rows[idx + (e.key === 'j' ? 1 : -1)] : undefined;
-      if (next) {
-        e.preventDefault();
-        onOpenLot(next.lot);
-      }
+    if (e.key === 'j' && onNext) {
+      e.preventDefault();
+      onNext();
+    } else if (e.key === 'k' && onPrev) {
+      e.preventDefault();
+      onPrev();
     } else if (e.key === 'w' && canWatch(lot)) {
       e.preventDefault();
       void toggleWatch(lot.id);
@@ -177,11 +188,43 @@ function LotContent({ row, onClose, group, onOpenLot = openLot }: Props) {
   if (img) {
     mainImage = <img src={`${CDN}/${img.image_large}`} alt="" />;
   }
+  const hasNav = Boolean(onPrev || onNext || position);
   return (
     <div class="modal" tabIndex={-1} ref={focusContent} onKeyDown={onKeyDown}>
-      <button type="button" class="icon-btn modal-close" aria-label="Close" onClick={onClose}>
-        <Icon name="close" size={22} />
-      </button>
+      <div class="modal-bar">
+        {hasNav && (
+          <div class="modal-nav" role="group" aria-label="Browse lots">
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="Previous lot"
+              title="Previous lot (←)"
+              disabled={!onPrev}
+              onClick={onPrev}
+            >
+              <Icon name="chevronLeft" size={22} />
+            </button>
+            {position && (
+              <span class="modal-pos muted small">
+                {format.num(position.index + 1)} / {format.num(position.total)}
+              </span>
+            )}
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="Next lot"
+              title="Next lot (→)"
+              disabled={!onNext}
+              onClick={onNext}
+            >
+              <Icon name="chevronRight" size={22} />
+            </button>
+          </div>
+        )}
+        <button type="button" class="icon-btn modal-close" aria-label="Close" onClick={onClose}>
+          <Icon name="close" size={22} />
+        </button>
+      </div>
       <div class="modal-grid">
         <div class="gallery">
           <div class="gallery-main">
@@ -192,6 +235,7 @@ function LotContent({ row, onClose, group, onOpenLot = openLot }: Props) {
                   type="button"
                   class="icon-btn gal-prev"
                   aria-label="Previous image"
+                  title="Previous image (Shift+←)"
                   onClick={() => step(-1)}
                 >
                   <Icon name="chevronLeft" size={24} />
@@ -200,6 +244,7 @@ function LotContent({ row, onClose, group, onOpenLot = openLot }: Props) {
                   type="button"
                   class="icon-btn gal-next"
                   aria-label="Next image"
+                  title="Next image (Shift+→)"
                   onClick={() => step(1)}
                 >
                   <Icon name="chevronRight" size={24} />

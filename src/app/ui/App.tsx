@@ -49,6 +49,7 @@ import {
   highlight,
   modal,
   openId,
+  openLot,
   page,
   pickupName,
   rowOf,
@@ -340,6 +341,33 @@ function AppDialogs() {
   const now30 = clock(EVERY_30_SECONDS);
   const openLotObj = curOpenId != null ? getLot(curOpenId) : undefined;
   const bidLot = curModal?.kind === 'bid' ? getLot(curModal.req.lotId) : undefined;
+  const openIndex = openLotObj
+    ? result.rows.findIndex(
+        r => r.lot.id === openLotObj.id || r.others.some(o => o.lot.id === openLotObj.id),
+      )
+    : -1;
+  const openAdjacent = (index: number) => {
+    const target = result.rows[index];
+    if (!target) {
+      return;
+    }
+    batch(() => {
+      const neededPage = Math.ceil((index + 1) / PAGE_SIZE);
+      if (neededPage > page.peek()) {
+        page.value = neededPage;
+      }
+      openLot(target.lot);
+    });
+  };
+  const onPrev = openIndex > 0 ? () => openAdjacent(openIndex - 1) : undefined;
+  const onNext =
+    openIndex >= 0 && openIndex < result.rows.length - 1
+      ? () => openAdjacent(openIndex + 1)
+      : undefined;
+  const position =
+    openIndex >= 0 && result.rows.length > 1
+      ? { index: openIndex, total: result.rows.length }
+      : undefined;
 
   const openLots = () =>
     lots.value
@@ -354,6 +382,9 @@ function AppDialogs() {
           row={rowOf(openLotObj)}
           onClose={closeLot}
           group={result.groups.get(openLotObj.id)}
+          onPrev={onPrev}
+          onNext={onNext}
+          position={position}
         />
       )}
       {curModal?.kind === 'bid' && bidLot && (
@@ -456,6 +487,14 @@ function AppDialogs() {
                   <kbd>o</kbd>
                 </dt>
                 <dd>Open lot on Triangle Liquidators</dd>
+                <dt>
+                  <kbd>←</kbd> / <kbd>→</kbd>
+                </dt>
+                <dd>Previous / next lot (in lot details)</dd>
+                <dt>
+                  <kbd>Shift+←</kbd> / <kbd>Shift+→</kbd>
+                </dt>
+                <dd>Previous / next image (in lot details)</dd>
                 <dt>
                   <kbd>Esc</kbd>
                 </dt>
