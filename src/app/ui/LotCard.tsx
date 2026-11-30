@@ -1,5 +1,5 @@
 import { memo } from 'preact/compat';
-import { useCallback } from 'preact/hooks';
+import { useCallback, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
 import { costBreakdown } from '../../shared/cost';
@@ -122,7 +122,12 @@ export const LotCard = memo(function LotCard({ row, isNew }: Props) {
   const { lot, matched, hidden, category } = row;
   const href = lotHref(lot.auction_period, lot.id);
   const dim = !filteredOnly.value && (Boolean(matched) || hidden);
-  const img = lot.images[0];
+  const [imgIdx, setImgIdx] = useState(0);
+  const images = lot.images;
+  const idx = images.length ? ((imgIdx % images.length) + images.length) % images.length : 0;
+  const img = images[idx];
+  const stepImg = (delta: number) =>
+    setImgIdx(i => (i + delta + images.length) % Math.max(images.length, 1));
   const open = openHandler(() => openLot(lot));
   const conditions = siteConditions();
   // Preact stores ref cleanup on the callback, so each card needs its own.
@@ -151,6 +156,31 @@ export const LotCard = memo(function LotCard({ row, isNew }: Props) {
         <a href={href} onClick={open} tabIndex={-1} aria-hidden="true">
           {media}
         </a>
+        {images.length > 1 && (
+          <>
+            <button
+              type="button"
+              class="icon-btn card-img-prev"
+              aria-label="Previous image"
+              title="Previous image"
+              onClick={() => stepImg(-1)}
+            >
+              <Icon name="chevronLeft" size={20} />
+            </button>
+            <button
+              type="button"
+              class="icon-btn card-img-next"
+              aria-label="Next image"
+              title="Next image"
+              onClick={() => stepImg(1)}
+            >
+              <Icon name="chevronRight" size={20} />
+            </button>
+            <span class="card-img-count" aria-hidden="true">
+              {idx + 1} / {images.length}
+            </span>
+          </>
+        )}
         <button
           type="button"
           class="icon-btn hide-btn"

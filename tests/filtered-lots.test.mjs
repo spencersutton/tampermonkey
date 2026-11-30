@@ -577,3 +577,79 @@ test('LotModal navigates prev/next lots via buttons and ArrowLeft/ArrowRight, an
   assert.equal(action.entry.kind, 'lot');
   assert.equal(action.entry.scrollY, 420);
 });
+
+test('LotCard flips through multiple images with wrap-around and omits controls for single-image lots', async () => {
+  const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
+  const { rowOf } = await vite.ssrLoadModule('/src/app/ui/state.ts');
+  const nodes = node => {
+    if (node == null || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    return [node, ...nodes(node.props?.children)];
+  };
+  const mountCard = row => {
+    const vnode = h(LotCard.type, { row });
+    const comp = new Component(vnode.props);
+    comp.__h = [];
+    const renderTree = () => {
+      vnode.__c = comp;
+      options.__r(vnode);
+      const tree = vnode.type(vnode.props);
+      options.diffed(vnode);
+      return tree;
+    };
+    return { renderTree, unmount: () => options.unmount?.(vnode) };
+  };
+
+  // Single-image lot has no image navigation controls.
+  const single = mountCard(rowOf(lot(10, 'Single', { images: [{ image_card: 'only.jpg' }] })));
+  const singleAll = nodes(single.renderTree());
+  assert.equal(
+    singleAll.find(n => n.props?.class?.includes('card-img-next')),
+    undefined,
+  );
+  assert.equal(
+    singleAll.find(n => n.props?.class === 'card-img-count'),
+    undefined,
+  );
+  single.unmount();
+
+  // Multi-image lot flips forward and wraps backward.
+  const multi = mountCard(
+    rowOf(
+      lot(11, 'Multi', {
+        images: [{ image_card: 'one.jpg' }, { image_card: 'two.jpg' }, { image_card: 'three.jpg' }],
+      }),
+    ),
+  );
+  let tree = multi.renderTree();
+  let all = nodes(tree);
+  assert.ok(all.find(n => n.type === 'img').props.src.endsWith('/one.jpg'));
+  assert.deepEqual(all.find(n => n.props?.class === 'card-img-count').props.children, [
+    1,
+    ' / ',
+    3,
+  ]);
+
+  all.find(n => n.props?.['aria-label'] === 'Next image').props.onClick();
+  all = nodes(multi.renderTree());
+  assert.ok(all.find(n => n.type === 'img').props.src.endsWith('/two.jpg'));
+  assert.deepEqual(all.find(n => n.props?.class === 'card-img-count').props.children, [
+    2,
+    ' / ',
+    3,
+  ]);
+
+  all.find(n => n.props?.['aria-label'] === 'Previous image').props.onClick();
+  all = nodes(multi.renderTree());
+  assert.ok(all.find(n => n.type === 'img').props.src.endsWith('/one.jpg'));
+
+  all.find(n => n.props?.['aria-label'] === 'Previous image').props.onClick();
+  all = nodes(multi.renderTree());
+  assert.ok(all.find(n => n.type === 'img').props.src.endsWith('/three.jpg'));
+  assert.deepEqual(all.find(n => n.props?.class === 'card-img-count').props.children, [
+    3,
+    ' / ',
+    3,
+  ]);
+  multi.unmount();
+});
