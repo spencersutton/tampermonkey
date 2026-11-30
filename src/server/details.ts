@@ -11,6 +11,7 @@ import type { Store } from './store';
 
 export const DETAIL_PAUSE = Duration.from({ milliseconds: 500 }); // between detail requests
 export const RETRY = Duration.from({ minutes: 15 }); // retry after a failure, with no pull to wake it
+const PROGRESS_EVERY = 10; // log progress every N detail requests during a pass
 
 export type DetailsStore = Pick<Store, 'pendingDetails' | 'hasLotDetail' | 'saveLotDetail'>;
 
@@ -86,43 +87,94 @@ export class Details {
         this.missing.delete(id);
       }
     }
-    const pending = allPending.filter(row => !this.missing.has(row.id));
+    const pending = allPending.filter(row => !this.missing.has(row.id) && !this.queued.has(row.id));
     let pendingIdx = 0;
-    const total = this.queued.size + pending.filter(row => !this.queued.has(row.id)).length;
+    const total = this.queued.size + pending.length;
     if (!total) {
+      const skipped = this.missing.size ? `, ${this.missing.size} skipped 404` : '';
+      log.info(`lot details: up to date (0 pending${skipped})`);
       return 0;
     }
     log.info(`fetching details of ${total} lots`);
     let done = 0;
+    let attempted = 0;
+    let notFound = 0;
+    let invalid = 0;
+    let alreadySaved = 0;
+    const fetched = new Set<number>();
+    const remaining = () => this.queued.size + Math.max(0, pending.length - pendingIdx);
+    const extras = () => {
+      const parts: string[] = [];
+      if (notFound) {
+        parts.push(`${notFound} 404`);
+      }
+      if (invalid) {
+        parts.push(`${invalid} invalid`);
+      }
+      if (alreadySaved) {
+        parts.push(`${alreadySaved} already saved`);
+      }
+      return parts.length ? `, ${parts.join(', ')}` : '';
+    };
     try {
       for (;;) {
         const row = this.nextFromQueue() ?? pending[pendingIdx++] ?? null;
         if (!row) {
           break;
         }
-        if (this.missing.has(row.id) || (await this.store.hasLotDetail(row.id))) {
+        if (this.missing.has(row.id) || fetched.has(row.id)) {
           continue;
         }
+        if (await this.store.hasLotDetail(row.id)) {
+          alreadySaved += 1;
+          continue;
+        }
+        const path = `/v1/auctions/lots/${row.auctionPeriod}/${row.id}/`;
         let raw: Record<string, unknown>;
         try {
-          raw = await this.site.get(`/v1/auctions/lots/${row.auctionPeriod}/${row.id}/`);
+          raw = await this.site.get(path);
         } catch (e) {
           if (e instanceof ApiError && e.status === 404) {
             this.missing.add(row.id);
+            notFound += 1;
+            attempted += 1;
+            if (notFound === 1) {
+              log.warn(`lot detail 404 for ${path}`);
+            } else {
+              log.debug(`lot detail 404 for ${path}`);
+            }
+            if (attempted % PROGRESS_EVERY === 0 && remaining() > 0) {
+              log.info(`lot details: ${done} fetched, ${remaining()} remaining${extras()}`);
+            }
             await this.sleep(DETAIL_PAUSE);
             continue;
           }
-          log.warn(`lot details stopped after ${done} of ${total}: ${String(e)}`);
+          log.warn(
+            `lot details stopped after ${done} fetched (${remaining()} remaining${extras()}): ${String(e)}`,
+          );
           return done;
         }
+        attempted += 1;
         if (isRecord(raw) && typeof raw['id'] === 'number') {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
           await this.store.saveLotDetail(raw as unknown as RawLotDetail);
+          fetched.add(row.id);
           done += 1;
+          log.debug(`fetched lot detail ${row.auctionPeriod}/${row.id}`);
+        } else {
+          invalid += 1;
+          if (invalid === 1) {
+            log.warn(`lot detail for ${path} missing numeric id`);
+          } else {
+            log.debug(`lot detail for ${path} missing numeric id`);
+          }
+        }
+        if (attempted % PROGRESS_EVERY === 0 && remaining() > 0) {
+          log.info(`lot details: ${done} fetched, ${remaining()} remaining${extras()}`);
         }
         await this.sleep(DETAIL_PAUSE);
       }
-      log.info(`fetched ${done} lot details`);
+      log.info(`fetched ${done} lot details${extras()}`);
       return done;
     } finally {
       if (done > 0) {

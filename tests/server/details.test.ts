@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { DETAIL_PAUSE, Details } from '../../src/server/details';
 import { SiteApi } from '../../src/server/site';
@@ -158,5 +158,54 @@ describe('Details', () => {
     expect(await store.hasLotDetail(10)).toBe(true);
     expect(await store.hasLotDetail(11)).toBe(true);
     expect(await store.hasLotDetail(1)).toBe(true);
+  });
+
+  test('logs progress, 404s, invalid payloads, and up-to-date status', async () => {
+    const store = await db.openStore();
+    const lots = Array.from({ length: 12 }, (_, i) =>
+      lot(i + 1, { ends_at: `2030-01-${String(i + 1).padStart(2, '0')}T00:00:00Z` }),
+    );
+    await store.replaceAll(lots);
+
+    const site = new SiteApi((async (input: string | URL | Request) => {
+      const id = Number(new URL(String(input)).pathname.split('/').at(-2));
+      if (id === 1 || id === 2) {
+        return new Response('Not found', { status: 404 });
+      }
+      if (id === 3) {
+        return Response.json({ auction_period: 'p1', title: 'Missing id' });
+      }
+      return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
+    }) as typeof fetch);
+
+    const lines: string[] = [];
+    const spy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    });
+    try {
+      const details = new Details(store, site, () => Promise.resolve());
+      expect(await details.fetchMissing()).toBe(9);
+      expect(lines.some(l => l.includes('INFO fetching details of 12 lots'))).toBe(true);
+      expect(lines.filter(l => l.includes('WARNING lot detail 404 for')).length).toBe(1);
+      expect(
+        lines.some(l => l.includes('WARNING lot detail for') && l.includes('missing numeric id')),
+      ).toBe(true);
+      expect(
+        lines.some(l => l.includes('INFO lot details: 7 fetched, 2 remaining, 2 404, 1 invalid')),
+      ).toBe(true);
+      expect(lines.some(l => l.includes('INFO fetched 9 lot details, 2 404, 1 invalid'))).toBe(
+        true,
+      );
+
+      // Save the invalid lot so nothing remains pending, then verify up-to-date log mentions skipped 404s.
+      await store.saveLotDetail({ id: 3, auction_period: 'p1', title: 'Item 3' });
+      lines.length = 0;
+      expect(await details.fetchMissing()).toBe(0);
+      expect(
+        lines.some(l => l.includes('INFO lot details: up to date (0 pending, 2 skipped 404)')),
+      ).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
