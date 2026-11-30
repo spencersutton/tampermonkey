@@ -80,52 +80,6 @@ export function stem(word: string): string {
   return word;
 }
 
-/**
- * Words shoppers use interchangeably. A query word in a group also matches the other entries as
- * whole words; entries may be several words long.
- */
-const SYNONYM_GROUPS = [
-  ['fridge', 'refrigerator'],
-  ['tv', 'television'],
-  ['couch', 'sofa'],
-  ['rug', 'carpet'],
-  ['cabinet', 'cupboard'],
-  ['vacuum', 'vac'],
-  ['grill', 'bbq', 'barbecue'],
-  ['chainsaw', 'chain saw'],
-  ['lawnmower', 'lawn mower', 'mower'],
-  ['weedeater', 'weed eater', 'weedwacker', 'weed wacker', 'string trimmer'],
-  ['ac', 'air conditioner'],
-  ['bulb', 'lightbulb', 'light bulb'],
-  ['phone', 'cellphone', 'smartphone'],
-  ['wrench', 'spanner'],
-  ['nightstand', 'night stand', 'bedside table'],
-  ['dishwasher', 'dish washer'],
-  ['washer', 'washing machine'],
-  ['dryer', 'clothes dryer'],
-  ['bike', 'bicycle'],
-  ['stroller', 'pram'],
-  ['heater', 'space heater'],
-  ['powerwasher', 'power washer', 'pressure washer'],
-] as const;
-
-const SYNONYMS = new Map<string, string[]>();
-for (const group of SYNONYM_GROUPS) {
-  for (const word of group) {
-    if (!word.includes(' ')) {
-      SYNONYMS.set(
-        word,
-        group.filter(w => w !== word),
-      );
-    }
-  }
-}
-
-/** Other words that should match `word` (a lowercased query word). */
-export function synonymsOf(word: string): readonly string[] {
-  return SYNONYMS.get(word) ?? SYNONYMS.get(stem(word)) ?? [];
-}
-
 const isWordChar = (c: string | undefined) => c != null && /[\p{L}\p{N}]/u.test(c);
 
 /**
@@ -238,12 +192,7 @@ function termFieldScore(term: Term, text: string, stems: string | undefined, wei
   if (stems != null && best < 1) {
     best = Math.max(best, termQuality(stems, singular) * 0.9);
   }
-  for (const syn of synonymsOf(term.value)) {
-    // Synonyms count only as whole words, so a short one like "ac" can't match inside "back".
-    if (matchQuality(text, syn) === 1) {
-      best = Math.max(best, 0.8);
-    }
-  }
+
   return best * weight;
 }
 
