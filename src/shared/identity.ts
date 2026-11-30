@@ -9,13 +9,13 @@
 import { isLotItemType } from './itemtype';
 import { byCode } from './sortKey';
 
-export interface Item {
+interface Item {
   title: string;
   brand?: Nullable<string>;
   model?: Nullable<string>;
 }
 
-export interface Listing extends Item {
+interface Listing extends Item {
   id: number;
   condition?: { value: number } | null | undefined;
   groupId?: number | undefined;
@@ -35,7 +35,7 @@ export function brandModelKey(item: Item): string | null {
   return brand && model ? `${brand}\n${model}` : null;
 }
 
-export interface ItemTypeRecord extends Item {
+interface ItemTypeRecord extends Item {
   type: string;
   manual: boolean;
   at: number;
@@ -104,7 +104,7 @@ const TOKEN = /qty[0-9]+|[0-9]+(?:[./][0-9]+)*|[a-z]+/g;
  * The words of a title for matching: lowercase letter runs and numbers ("4.0", "1/2"), with "Qty 3"
  * as one word.
  */
-export function nameTokens(title: string): Set<string> {
+function nameTokens(title: string): Set<string> {
   return new Set(title.toLowerCase().replace(QTY, ' qty$1 ').match(TOKEN));
 }
 
@@ -119,7 +119,7 @@ const HAS_DIGIT = /[0-9]/;
  * Whether two titles' words are close enough: the same words and no number that only one has (so
  * "10 oz." never matches "29 oz.", nor "Qty 4" "Qty 6").
  */
-export function namesMatch(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+function namesMatch(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   let common = 0;
   for (const t of a) {
     if (b.has(t)) {
@@ -159,7 +159,7 @@ export function itemsMatch(a: Item, b: Item): boolean {
  * Only those prefixes are indexed and probed; candidates are then checked in full. Sets are
  * identified by their key (`tokensKey`), which `matches` returns.
  */
-export class NameIndex {
+class NameIndex {
   private readonly keys: string[] = [];
   private readonly sets: Set<string>[] = [];
   private readonly freq = new Map<string, number>();
@@ -228,7 +228,7 @@ interface Entry {
  * lot" item type are never combined. Processed in id order, so the result doesn't depend on the
  * order lots are given in.
  */
-export function groupLots(lots: Iterable<Listing>): Map<number, number> {
+function groupLots(lots: Iterable<Listing>): Map<number, number> {
   // Lots with the same identity and the same words (or, without words, the same title) always
   // match: one entry each.
   const entries = new Map<string, Entry>();
@@ -336,7 +336,7 @@ export function setGroups(lots: Iterable<Listing>): void {
   }
 }
 
-export interface Row extends Item {
+interface Row extends Item {
   id: number;
   endsAt?: Nullable<number>;
 }
