@@ -6,6 +6,7 @@
 // in common, ignoring case, punctuation and word order, and no number that only
 // one title has.
 
+import { isLotItemType } from './itemtype';
 import { byCode } from './sortKey';
 
 export const DEFAULT_NAME_MATCH = 90;
@@ -20,6 +21,7 @@ export interface Listing extends Item {
   id: number;
   condition?: { value: number } | null | undefined;
   groupId?: number | undefined;
+  itemType?: Nullable<string>;
 }
 
 const collapse = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -234,8 +236,9 @@ interface Entry {
  * Each lot's group, as the smallest lot id in it: lots whose items match, directly or through
  * another lot in the group. The same known brand and model is the same item in any condition;
  * matching by title (when a lot has no brand/model) stays within one condition. A group never joins
- * two different known brand/models, even when a title without one matches both. Processed in id
- * order, so the result doesn't depend on the order lots are given in.
+ * two different known brand/models, even when a title without one matches both. Lots with an "[x]
+ * lot" item type are never combined. Processed in id order, so the result doesn't depend on the
+ * order lots are given in.
  */
 export function groupLots(
   lots: Iterable<Listing>,
@@ -244,7 +247,12 @@ export function groupLots(
   // Lots with the same identity and the same words (or, without words, the same title) always
   // match: one entry each.
   const entries = new Map<string, Entry>();
+  const groups = new Map<number, number>();
   for (const lot of [...lots].sortBy(l => l.id)) {
+    if (isLotItemType(lot.itemType)) {
+      groups.set(lot.id, lot.id);
+      continue;
+    }
     const tokens = nameTokens(lot.title);
     const words = tokens.size ? tokens : lot.title.trim().toLowerCase();
     const condition = lot.condition?.value ?? null;
@@ -317,7 +325,6 @@ export function groupLots(
     const root = find(i);
     smallest.set(root, Math.min(smallest.get(root) ?? entry.ids[0]!, entry.ids[0]!));
   });
-  const groups = new Map<number, number>();
   keys.forEach((entry, i) => {
     for (const id of entry.ids) {
       groups.set(id, smallest.get(find(i))!);

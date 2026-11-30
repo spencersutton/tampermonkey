@@ -342,6 +342,9 @@ export function createApp(deps: Deps) {
       return error(404, 'No such catalog lot');
     }
     const changed = await store.saveLotTypes([[lot, itemType]], { manual: true });
+    if (changed.size) {
+      history.wake();
+    }
     const ids = [
       id,
       ...changed

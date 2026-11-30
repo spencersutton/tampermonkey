@@ -59,6 +59,8 @@ export function parseReply(reply: string, n: number): Map<number, string> {
 }
 
 export class Labeller {
+  /** Called after a pass saves one or more labels (e.g. to refresh duplicate groups). */
+  afterLabel: () => void = () => {};
   private readonly url: string;
   private readonly waker = new Waker();
 
@@ -131,6 +133,10 @@ export class Labeller {
       }
       log.warn(`item type labelling stopped after ${done} of ${total} titles: ${e.message}`);
       return;
+    } finally {
+      if (done) {
+        this.afterLabel();
+      }
     }
     log.info(`labelled ${done} of ${total} titles`);
   }

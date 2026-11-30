@@ -66,6 +66,23 @@ test('lots the server grouped fold into one card; ungrouped lots keep their own'
   );
 });
 
+test('dedupe keeps "[x] lot" item types on their own cards even with a shared groupId', () => {
+  const items = [
+    lot(1, { itemType: 'tool lot', groupId: 1 }),
+    lot(2, { itemType: 'tool lot', groupId: 1 }),
+    lot(3, { itemType: 'drill', groupId: 3 }),
+    lot(4, { itemType: 'drill', groupId: 3 }),
+  ];
+  const result = view(items);
+  assert.equal(result.combined, 1);
+  assert.deepEqual(
+    result.rows.map(row => row.lot.id),
+    [1, 2, 3],
+  );
+  assert.equal(result.groups.has(1), false);
+  assert.equal(result.groups.has(2), false);
+});
+
 test('dedupe preserves condition, cost ordering, and independent bid/hidden/filtered cards', () => {
   const items = [
     lot(1, { title: 'Expensive kit', current_price: 30, groupId: 1 }),

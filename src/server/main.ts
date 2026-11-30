@@ -111,6 +111,7 @@ async function main() {
       args['llm-url'] ?? env('TLX_LLM_URL') ?? DEFAULT_URL,
       args['llm-model'] ?? env('TLX_LLM_MODEL') ?? DEFAULT_MODEL,
     );
+    labeller.afterLabel = () => history.wake();
     void labeller.runForever();
   }
   catalog.onLotsSeen = lots => void details.enqueue(lots);

@@ -10,6 +10,7 @@ import {
 import { preTaxCost, totalCost } from '../../shared/cost';
 // Catalog view: filters and sorting applied locally to the cached catalog.
 import { buildRegexes, filterMatches } from '../../shared/filters';
+import { isLotItemType } from '../../shared/itemtype';
 import { type CustomCategory, type HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { ItemIdentity, type ItemDetails } from '../../shared/names';
@@ -732,11 +733,12 @@ const byConditionThenCost = (a: Row, b: Row) =>
  * Fold the shown lots the server grouped as the same item (at any location; any condition when the
  * brand and model match) into one card showing the best condition, cheapest by total cost within it
  * (ties: ending soonest). The card notes the cheapest listing in a worse condition that costs less.
- * Lots you've bid on, hidden lots and regex-filtered lots keep their own card. The card keeps the
- * best search score in its group.
+ * Lots you've bid on, hidden lots, regex-filtered lots and "[x] lot" item types keep their own
+ * card. The card keeps the best search score in its group.
  */
 function combineDuplicates(rows: Row[]): { cards: Row[]; groups: Map<number, Row[]> } {
-  const ownCard = (row: Row) => hasBidOn(row.lot) || row.hidden || Boolean(row.matched);
+  const ownCard = (row: Row) =>
+    hasBidOn(row.lot) || row.hidden || Boolean(row.matched) || isLotItemType(row.lot.itemType);
   const cards = rows.filter(ownCard);
   const groups = new Map<number, Row[]>();
   const candidates = rows.filter(row => !ownCard(row));

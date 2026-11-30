@@ -81,6 +81,16 @@ describe('stored matching', () => {
     expect(await Promise.all([1, 2, 3].map(groupOf))).toEqual([1, 1, undefined]);
   });
 
+  test('"[x] lot" item types ungroup on refresh', async () => {
+    const { store, history, addOpen, groupOf } = await stores();
+    await addOpen(item(1), item(2, 'Different title'));
+    await history.refresh();
+    expect(await Promise.all([1, 2].map(groupOf))).toEqual([1, 1]);
+    await store.saveLotTypes([[(await store.lot(1))!, 'tool lot']], { manual: true });
+    await history.refresh();
+    expect(await Promise.all([1, 2].map(groupOf))).toEqual([undefined, undefined]);
+  });
+
   test('closed lots list matching open lots that have not ended: never themselves, ended lots or other models', async () => {
     const { history, addOpen } = await stores();
     await addOpen(

@@ -139,6 +139,27 @@ test('title matches without a brand and model stay within one condition', () => 
   assert.notEqual(groups.get(1), groups.get(2));
 });
 
+test('"[x] lot" item types are never combined, while non-matching types still group', () => {
+  const lots = [
+    item(1, 'Assorted tools', { itemType: 'tool lot' }),
+    item(2, 'Assorted tools', { itemType: 'tool lot' }),
+    item(3, 'Assorted tools', { itemType: 'Power Tool Lot', brand: null }),
+    item(4, 'Assorted tools', { itemType: 'tool set' }),
+    item(5, 'Assorted tools', { itemType: 'tool set' }),
+    item(6, 'Pilot light', { model: 'P-1', itemType: 'pilot' }),
+    item(7, 'Pilot light', { model: 'P-1', itemType: 'pilot' }),
+    item(8, 'Light', { model: 'L-1', itemType: 'parking lot light' }),
+    item(9, 'Light', { model: 'L-1', itemType: 'parking lot light' }),
+    item(10, 'Bare lot', { model: 'B-1', itemType: 'lot' }),
+    item(11, 'Bare lot', { model: 'B-1', itemType: 'lot' }),
+  ];
+  setGroups(lots);
+  assert.deepEqual(
+    lots.map(lot => lot.groupId),
+    [undefined, undefined, undefined, 4, 4, 6, 6, 8, 8, 10, 10],
+  );
+});
+
 test('titles without words group only with the same title', () => {
   const noBrand = { brand: null };
   const groups = groupLots([
