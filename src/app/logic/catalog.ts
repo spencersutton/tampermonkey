@@ -1,6 +1,6 @@
 import * as format from '../../shared/format';
 import { MAX_TYPE_LENGTH } from '../../shared/itemtype';
-import type { HiddenLot } from '../../shared/keys';
+import type { HiddenLot, LastVisit } from '../../shared/keys';
 import { endsAtMs, type PastClose } from '../../shared/lot';
 import { collator } from '../../shared/sortKey';
 import { ms } from '../../shared/time';
@@ -164,6 +164,36 @@ export function firstVisitSince(lots: Iterable<Lot>, now: number): number {
     return now;
   }
   return Math.max(0, first - 1);
+}
+
+function parseVisit(stored: LastVisit | number | null): LastVisit | null {
+  if (typeof stored === 'number') {
+    return { since: stored, at: stored };
+  }
+  if (stored && typeof stored.since === 'number' && typeof stored.at === 'number') {
+    return stored;
+  }
+  return null;
+}
+
+/**
+ * Resolve the current visit window: keep `since` across reloads and short gaps within `gap` so
+ * "New" badges don't vanish when refreshing, and advance `since` only after a real gap away.
+ */
+export function resolveVisit(
+  stored: LastVisit | number | null,
+  lots: Iterable<Lot>,
+  now: number,
+  gap: Duration,
+): LastVisit {
+  const prev = parseVisit(stored);
+  if (!prev) {
+    return { since: firstVisitSince(lots, now), at: now };
+  }
+  if (now - prev.at < ms(gap)) {
+    return { since: prev.since, at: now };
+  }
+  return { since: prev.at, at: now };
 }
 
 /** Next view state after excluding an item type from the grid. */

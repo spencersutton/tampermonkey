@@ -7,9 +7,9 @@ import { ms, within } from '../../shared/time';
 // state and callbacks down.
 import {
   addFilterType,
-  firstVisitSince,
   hideItemTypeView,
   rememberSearchList,
+  resolveVisit,
   toggleHiddenLot,
 } from '../logic/catalog';
 import type { ClosedSection } from '../logic/history';
@@ -327,36 +327,55 @@ export const searchStats = computed(() => {
 /** New lots across all saved searches. */
 export const totalNew = computed(() => searchStats.value.values().sumBy(s => s.fresh));
 
-/** Coming back to the tab after it was hidden this long counts as a new visit. */
+/** Coming back after being away this long starts a new visit (and clears previous "New" badges). */
 const VISIT_GAP = Duration.from({ minutes: 30 });
+/**
+ * While the tab stays visible, refresh `at` this often so a reload after long browsing stays in the
+ * same visit.
+ */
+const VISIT_HEARTBEAT = Duration.from({ minutes: 10 });
 
 /** How long the account's pickup location is reused before asking the site again. */
 const PICKUP_TTL = Duration.from({ days: 1 });
 
 /**
- * Lots first seen after this count as new: the start of the previous visit (a page load, or the tab
- * coming back after VISIT_GAP hidden), shared by all devices. null until the synced settings have
- * arrived.
+ * Lots first seen after this count as new: preserved across reloads and short gaps within
+ * VISIT_GAP, advancing only after VISIT_GAP away (shared across devices). null until the synced
+ * settings have arrived.
  */
 export const visitSince = signal<number | null>(null);
 
 function trackVisits() {
   const visit = () => {
-    const now = Date.now();
-    const lastVisit = getSetting(KEYS.lastVisit);
-    visitSince.value = lastVisit ?? firstVisitSince(lots.peek().values(), now);
-    setSetting(KEYS.lastVisit, now);
+    const next = resolveVisit(
+      getSetting(KEYS.lastVisit),
+      lots.peek().values(),
+      Date.now(),
+      VISIT_GAP,
+    );
+    visitSince.value = next.since;
+    setSetting(KEYS.lastVisit, next);
   };
-  let hiddenAt: Instant | null = null;
+  const touch = () => {
+    const since = visitSince.peek();
+    if (since != null) {
+      setSetting(KEYS.lastVisit, { since, at: Date.now() });
+    }
+  };
   void settingsReady.then(() => {
     visit();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        hiddenAt = Temporal.Now.instant();
-      } else if (hiddenAt && !within(hiddenAt, VISIT_GAP)) {
+        touch();
+      } else {
         visit();
       }
     });
+    setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        touch();
+      }
+    }, ms(VISIT_HEARTBEAT));
   });
 }
 

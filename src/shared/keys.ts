@@ -18,7 +18,7 @@ export const KEYS = {
   hiddenCategories: 'tlxHiddenCategories', // string[] – top-level category values hidden from "All categories"
   lastCategory: 'tlxLastCategory', // last category used or created in this browser
   titleLines: 'tlxTitleLines', // number – lines of a lot title shown in the grid before it's cut off; 0 = no limit
-  lastVisit: 'tlxLastVisit', // epoch ms | null – when the catalog was last opened; lots first seen since the visit before get a "New" badge
+  lastVisit: 'tlxLastVisit', // LastVisit | number | null – current visit window; lots first seen since `since` get a "New" badge
   recentSearches: 'tlxRecentSearches', // string[] – searches typed in this browser, most recent first
 } as const;
 
@@ -39,6 +39,11 @@ export const SERVER_KEYS = [
   KEYS.hiddenCategories,
   KEYS.lastVisit,
 ] as const;
+
+export interface LastVisit {
+  since: number; // epoch ms – lots first seen after this count as new during the current visit
+  at: number; // epoch ms – when the current visit was last active
+}
 
 export interface HiddenLot {
   ts: number;
@@ -74,7 +79,7 @@ export const DEFAULTS = {
   [KEYS.hiddenCategories]: [] as string[],
   [KEYS.lastCategory]: null as string | null,
   [KEYS.titleLines]: DEFAULT_TITLE_LINES,
-  [KEYS.lastVisit]: null as number | null,
+  [KEYS.lastVisit]: null as LastVisit | number | null,
   [KEYS.recentSearches]: [] as string[],
 };
 
