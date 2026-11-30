@@ -14,7 +14,7 @@
 // the same item get a shared `groupId`, which the app folds into one card, and
 // the site's Won/Lost pages get `relisted`: open lots matching each closed one.
 
-import { DEFAULT_NAME_MATCH, ItemIndex, setGroups } from '../shared/identity';
+import { ItemIndex, setGroups } from '../shared/identity';
 import { endsAtMs, type PastClose, type RawLotDetail } from '../shared/lot';
 import { sleep as pause } from '../shared/time';
 import { field, isRecord } from './json';
@@ -60,7 +60,7 @@ export class History {
     if (this.cache?.version !== version) {
       this.cache = {
         version,
-        index: new ItemIndex(await this.store.closedLots(), DEFAULT_NAME_MATCH),
+        index: new ItemIndex(await this.store.closedLots()),
       };
     }
     return this.cache.index;
@@ -101,7 +101,6 @@ export class History {
         seq,
         index: new ItemIndex(
           (await this.store.allLots()).values().map(lot => ({ ...lot, endsAt: endsAtMs(lot) })),
-          DEFAULT_NAME_MATCH,
         ),
       };
     }

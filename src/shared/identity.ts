@@ -9,8 +9,6 @@
 import { isLotItemType } from './itemtype';
 import { byCode } from './sortKey';
 
-export const DEFAULT_NAME_MATCH = 90;
-
 export interface Item {
   title: string;
   brand?: Nullable<string>;
@@ -118,15 +116,10 @@ const titleKey = (title: string) => `\0${title}`;
 const HAS_DIGIT = /[0-9]/;
 
 /**
- * Whether two titles' words are close enough: the same words, or (below 100%) at least `minPct`% of
- * all their words in common and no number that only one has (so "10 oz." never matches "29 oz.",
- * nor "Qty 4" "Qty 6").
+ * Whether two titles' words are close enough: the same words and no number that only one has (so
+ * "10 oz." never matches "29 oz.", nor "Qty 4" "Qty 6").
  */
-export function namesMatch(
-  a: ReadonlySet<string>,
-  b: ReadonlySet<string>,
-  minPct: number,
-): boolean {
+export function namesMatch(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   let common = 0;
   for (const t of a) {
     if (b.has(t)) {
@@ -138,7 +131,7 @@ export function namesMatch(
   if (common === a.size && common === b.size) {
     return a.size > 0;
   }
-  if (minPct >= 100 || !a.size || !b.size) {
+  if (!a.size || !b.size) {
     return false;
   }
   for (const t of b) {
@@ -146,16 +139,16 @@ export function namesMatch(
       return false;
     }
   }
-  return common * 100 >= minPct * (a.size + b.size - common);
+  return common >= a.size + b.size - common;
 }
 
 /** Same brand and model when both have both; otherwise matching names. */
-export function itemsMatch(a: Item, b: Item, minPct = DEFAULT_NAME_MATCH): boolean {
+export function itemsMatch(a: Item, b: Item): boolean {
   const [left, right] = [brandModelKey(a), brandModelKey(b)];
   if (left && right) {
     return left === right;
   }
-  return namesMatch(nameTokens(a.title), nameTokens(b.title), minPct);
+  return namesMatch(nameTokens(a.title), nameTokens(b.title));
 }
 
 /**
@@ -171,10 +164,8 @@ export class NameIndex {
   private readonly sets: Set<string>[] = [];
   private readonly freq = new Map<string, number>();
   private readonly postings = new Map<string, number[]>();
-  private readonly minPct: number;
 
-  constructor(sets: Iterable<ReadonlySet<string>>, minPct: number) {
-    this.minPct = minPct;
+  constructor(sets: Iterable<ReadonlySet<string>>) {
     for (const set of sets) {
       if (set.size) {
         this.keys.push(tokensKey(set));
@@ -199,10 +190,7 @@ export class NameIndex {
       .values()
       .toArray()
       .toSorted((a, b) => freq(a) - freq(b) || byCode(a, b));
-    return ordered.slice(
-      0,
-      set.size - Math.ceil((set.size * Math.min(this.minPct, 100)) / 100) + 1,
-    );
+    return ordered.slice(0, set.size - Math.ceil(set.size) + 1);
   }
 
   matches(set: ReadonlySet<string>): string[] {
@@ -215,7 +203,7 @@ export class NameIndex {
       for (const i of this.postings.get(t) ?? []) {
         if (!seen.has(i)) {
           seen.add(i);
-          if (namesMatch(set, this.sets[i]!, this.minPct)) {
+          if (namesMatch(set, this.sets[i]!)) {
             out.push(this.keys[i]!);
           }
         }
@@ -240,10 +228,7 @@ interface Entry {
  * lot" item type are never combined. Processed in id order, so the result doesn't depend on the
  * order lots are given in.
  */
-export function groupLots(
-  lots: Iterable<Listing>,
-  minPct = DEFAULT_NAME_MATCH,
-): Map<number, number> {
+export function groupLots(lots: Iterable<Listing>): Map<number, number> {
   // Lots with the same identity and the same words (or, without words, the same title) always
   // match: one entry each.
   const entries = new Map<string, Entry>();
@@ -305,7 +290,7 @@ export function groupLots(
       }
       byWords.getOrInsertComputed(key, () => []).push(i);
     }
-    const names = new NameIndex(sets, minPct);
+    const names = new NameIndex(sets);
     for (const i of members) {
       const { identity: ident, words } = keys[i]!;
       const similar = typeof words === 'string' ? [titleKey(words)] : names.matches(words);
@@ -362,7 +347,7 @@ export class ItemIndex<R extends Row = Row> {
   private readonly byIdentity = new Map<string, R[]>();
   private readonly names: NameIndex;
 
-  constructor(rows: Iterable<R>, minPct: number) {
+  constructor(rows: Iterable<R>) {
     const sets: Set<string>[] = [];
     for (const row of rows) {
       const tokens = nameTokens(row.title);
@@ -376,7 +361,7 @@ export class ItemIndex<R extends Row = Row> {
         this.byIdentity.getOrInsertComputed(identity, () => []).push(row);
       }
     }
-    this.names = new NameIndex(sets, minPct);
+    this.names = new NameIndex(sets);
   }
 
   /** Rows of the same item as `item` (never itself), most recently ended first. */
