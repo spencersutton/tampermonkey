@@ -23,7 +23,7 @@ paste lacks a title or description, look it up (Postgres is local; `psql` is
 keg-only):
 
 ```bash
-/opt/homebrew/opt/postgresql@18/bin/psql tlx -Atc "
+/opt/homebrew/opt/postgresql@19/bin/psql tlx -Atc "
   SELECT l.title, coalesce(c.label, l.category), d.brand, d.model, left(d.description, 1500),
          (SELECT string_agg(t.type || CASE WHEN t.manual THEN ' (manual)' ELSE '' END, ', ')
             FROM item_types t WHERE t.title = l.title
@@ -42,7 +42,7 @@ Find types already in use for this kind of item, so the same kind of thing gets
 exactly the same name. Search on the item's key words:
 
 ```bash
-/opt/homebrew/opt/postgresql@18/bin/psql tlx -Atc "
+/opt/homebrew/opt/postgresql@19/bin/psql tlx -Atc "
   SELECT type, count(*) FROM item_types WHERE type ~* 'generator|parallel'
   GROUP BY type ORDER BY 2 DESC LIMIT 25"
 ```
