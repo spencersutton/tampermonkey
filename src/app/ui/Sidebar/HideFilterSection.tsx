@@ -187,24 +187,25 @@ export function HideFilterSection({
       >
         View filtered lots
       </button>
-      <div class="add-filter">
-        <input
-          type="text"
-          placeholder="Regex, e.g. batter(y|ies)"
-          aria-label="Add filter regex"
-          autocomplete="off"
-          spellcheck={false}
-          value={input}
-          onInput={e => setInput(e.currentTarget.value)}
-          onKeyDown={e => e.key === 'Enter' && add()}
-        />
-        <button type="button" class="btn-text" onClick={add}>
-          Add
-        </button>
-      </div>
-      <p class="muted small">Case-insensitive, whole words: \b(?:pattern)\b. Commas add several.</p>
-
       <Collapsible id="words" title={`Filter patterns (${words.length})`}>
+        <div class="add-filter">
+          <input
+            type="text"
+            placeholder="Regex, e.g. batter(y|ies)"
+            aria-label="Add filter regex"
+            autocomplete="off"
+            spellcheck={false}
+            value={input}
+            onInput={e => setInput(e.currentTarget.value)}
+            onKeyDown={e => e.key === 'Enter' && add()}
+          />
+          <button type="button" class="btn-text" onClick={add}>
+            Add
+          </button>
+        </div>
+        <p class="muted small">
+          Case-insensitive, whole words: \b(?:pattern)\b. Commas add several.
+        </p>
         <ul class="filter-list">
           {words.toSorted().map(w => (
             <FilterRow
