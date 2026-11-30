@@ -245,7 +245,7 @@ export function HideFilterSection({
             Add
           </button>
         </div>
-        <ul class="filter-list">
+        <ul class="filter-list filter-types-list">
           {filterTypes.toSorted().map(t => (
             <li key={t} class="filter-row">
               <button
