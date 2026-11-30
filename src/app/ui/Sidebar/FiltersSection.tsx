@@ -36,7 +36,7 @@ import {
   unhideAllCategories,
   unhideCategory,
 } from '../state';
-import { Collapsible } from './Collapsible';
+import { CollapseRail, Collapsible } from './Collapsible';
 import { NumberInput } from './NumberInput';
 
 /** A checkbox per facet value with its lot count; checking none means no filter. */
@@ -182,7 +182,10 @@ function ExcludedTypeList(props: {
         </button>
       </div>
       {open && (
-        <>
+        <CollapseRail
+          label="hidden item types"
+          onCollapse={() => setCollapsed({ ...collapsed, 'f-excluded-types': true })}
+        >
           {excludedTypes.length > 8 && (
             <input
               class="facet-find"
@@ -214,7 +217,7 @@ function ExcludedTypeList(props: {
           {shown.length === 0 && (
             <p class="muted small">No hidden item types match “{query.trim()}”.</p>
           )}
-        </>
+        </CollapseRail>
       )}
     </div>
   );
@@ -328,7 +331,12 @@ function CategoryTreeNode(props: {
         {hideButton}
       </div>
       {open && (
-        <div class="cat-subs">
+        <CollapseRail
+          label={group.facet.label}
+          onCollapse={() => setCollapsed({ ...collapsed, [cid]: true })}
+          class="cat-subs-frame"
+          bodyClass="cat-subs"
+        >
           {group.subs.map(sub => (
             <CategoryTreeNode
               key={sub.facet.value}
@@ -350,7 +358,7 @@ function CategoryTreeNode(props: {
               <span class="count">{format.num(group.facet.count)}</span>
             </button>
           )}
-        </div>
+        </CollapseRail>
       )}
     </div>
   );
@@ -443,7 +451,11 @@ function CategoryTree(props: {
             </button>
           </div>
           {hiddenOpen && (
-            <div class="cat-tree">
+            <CollapseRail
+              label="hidden categories"
+              onCollapse={() => setCollapsed({ ...collapsed, 'f-hidden-cats': true })}
+              bodyClass="cat-tree"
+            >
               {hiddenGroups.map(g => (
                 <CategoryTreeNode
                   key={g.facet.value}
@@ -456,7 +468,7 @@ function CategoryTree(props: {
                   onToggleHide={() => unhideCategory(g.facet.value)}
                 />
               ))}
-            </div>
+            </CollapseRail>
           )}
         </div>
       )}

@@ -35,6 +35,7 @@ import { Icon } from './icons';
 import { ItemTypeActions } from './ItemType';
 import { ListingRow } from './ListingRow';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
+import { CollapseRail } from './Sidebar/Collapsible';
 import { modalActions, openLot, setView, storedView, toggleHide } from './state';
 
 interface Props {
@@ -468,7 +469,7 @@ function PastCloses({ lot }: { lot: Lot }) {
         </button>
       </h3>
       {open && (
-        <>
+        <CollapseRail label="past closes" onCollapse={() => setOpen(false)}>
           {error && <p class="error">Couldn’t load past closes: {error}</p>}
           {!closes && !error && <p class="muted small">Loading…</p>}
           {closes && (
@@ -513,7 +514,7 @@ function PastCloses({ lot }: { lot: Lot }) {
               })}
             </ol>
           )}
-        </>
+        </CollapseRail>
       )}
     </div>
   );
