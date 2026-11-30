@@ -103,7 +103,7 @@ export function toggleHide(lot: Lot) {
 
 export type Modal =
   | { kind: 'bid'; req: BidRequest }
-  | { kind: 'categories' }
+  | { kind: 'categories'; category?: string }
   | { kind: 'shortcuts' }
   | { kind: 'typeCategory'; lot: Lot } // making the lot's item type a category
   | { kind: 'itemType'; lot: Lot };
@@ -120,8 +120,8 @@ export const modalActions = {
   editType: (lot: Lot) => {
     modal.value = { kind: 'itemType', lot };
   },
-  editCategories: () => {
-    modal.value = { kind: 'categories' };
+  editCategories: (category?: string) => {
+    modal.value = category ? { kind: 'categories', category } : { kind: 'categories' };
   },
   showShortcuts: () => {
     modal.value = { kind: 'shortcuts' };

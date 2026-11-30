@@ -46,12 +46,26 @@ const toDraft = (c: CustomCategory): Draft => ({
 });
 
 /** Dialog for managing custom categories. Changes apply only on Save. */
-export function CategoryEditor({ lots, onClose }: { lots: Lot[]; onClose: () => void }) {
+export function CategoryEditor({
+  lots,
+  initialCategory,
+  onClose,
+}: {
+  lots: Lot[];
+  initialCategory?: string | undefined;
+  onClose: () => void;
+}) {
   const [initial] = useState(() => getSetting(KEYS.customCategories));
   const [drafts, setDrafts] = useState<Draft[]>(() => initial.map(toDraft));
   const [baseline] = useState(() => drafts.map(clean));
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(() => {
+    if (!initialCategory) {
+      return null;
+    }
+    return drafts.find(d => d.from === initialCategory)?.key ?? null;
+  });
   const focusKey = useRef<number | null>(null);
+  const scrollKey = useRef<number | null>(selected);
   const editedName = useRef<{
     input: HTMLInputElement;
     start: number | null;
@@ -201,6 +215,12 @@ export function CategoryEditor({ lots, onClose }: { lots: Lot[]; onClose: () => 
                 return (
                   <li
                     key={d.key}
+                    ref={el => {
+                      if (el && scrollKey.current === d.key) {
+                        scrollKey.current = null;
+                        el.scrollIntoView({ block: 'nearest' });
+                      }
+                    }}
                     data-key={d.key}
                     style={depth > 0 ? { '--depth': depth } : undefined}
                     class={[

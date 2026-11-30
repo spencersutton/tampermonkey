@@ -16,6 +16,7 @@ import {
   customCategoryValue,
   DEFAULT_VIEW,
   ENDING,
+  isCustomCategory,
   MINE,
   PRICE_BUCKETS,
   type Facet,
@@ -245,6 +246,18 @@ function CategoryTreeNode(props: {
   const active = isExact(values);
   const hasActive = !active && values.some(v => selected.includes(v));
 
+  const editButton = isCustomCategory(group.facet.value) && (
+    <button
+      type="button"
+      class="icon-btn facet-hide cat-edit"
+      title={`Edit custom category: ${group.facet.label}`}
+      aria-label={`Edit custom category: ${group.facet.label}`}
+      onClick={() => modalActions.editCategories(group.facet.value)}
+    >
+      <Icon name="edit" size={14} />
+    </button>
+  );
+
   const hideButton = onToggleHide && (
     <button
       type="button"
@@ -263,7 +276,7 @@ function CategoryTreeNode(props: {
     const item = (
       <button
         type="button"
-        class={`cat-item ${onToggleHide ? '' : 'cat-leaf'} ${active ? 'active' : ''} ${count || active ? '' : 'zero'}`}
+        class={`cat-item ${onToggleHide || editButton ? '' : 'cat-leaf'} ${active ? 'active' : ''} ${count || active ? '' : 'zero'}`}
         aria-current={active ? 'true' : undefined}
         onClick={() => onChange(active ? [] : values)}
       >
@@ -273,12 +286,13 @@ function CategoryTreeNode(props: {
         <span class="count">{format.num(count)}</span>
       </button>
     );
-    if (!onToggleHide) {
+    if (!onToggleHide && !editButton) {
       return item;
     }
     return (
       <div class="cat-row cat-leaf">
         {item}
+        {editButton}
         {hideButton}
       </div>
     );
@@ -328,6 +342,7 @@ function CategoryTreeNode(props: {
           <span class="cat-label">{group.facet.label}</span>
           <span class="count">{format.num(count)}</span>
         </button>
+        {editButton}
         {hideButton}
       </div>
       {open && (
@@ -573,7 +588,11 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
           selected={view.categories}
           onChange={categories => setView({ categories })}
         />
-        <button type="button" class="btn-text cat-edit-btn" onClick={modalActions.editCategories}>
+        <button
+          type="button"
+          class="btn-text cat-edit-btn"
+          onClick={() => modalActions.editCategories()}
+        >
           <Icon name="edit" size={16} />{' '}
           {customCount ? `Edit custom categories (${customCount})` : 'Add custom categories'}
         </button>

@@ -330,7 +330,11 @@ function AppDialogs() {
         />
       )}
       {curModal?.kind === 'categories' && (
-        <CategoryEditor lots={openLots()} onClose={() => modalActions.close(curModal)} />
+        <CategoryEditor
+          lots={openLots()}
+          initialCategory={curModal.category}
+          onClose={() => modalActions.close(curModal)}
+        />
       )}
       {curModal?.kind === 'typeCategory' && (
         <TypeCategory
