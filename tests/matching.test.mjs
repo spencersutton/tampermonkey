@@ -10,16 +10,17 @@ const { brandModelKey, groupLots, ItemIndex, ItemTypeIndex, itemsMatch, setGroup
   await vite.ssrLoadModule('/src/shared/identity.ts');
 
 const LATER = 4_000_000_000_000;
+const NEW = { value: 1, display_name: 'New' };
+const USED = { value: 2, display_name: 'Used' };
 const item = (id, title = 'Cordless drill', fields = {}) => ({
   id,
   title,
   brand: 'Acme',
   model: 'D-100',
-  condition: null,
+  condition: USED,
   endsAt: LATER,
   ...fields,
 });
-const NEW = { value: 1, label: 'New' };
 
 test('identity keys collapse case and whitespace, keep model punctuation, and need both fields', () => {
   assert.equal(

@@ -15,13 +15,6 @@ interface Item {
   model?: Nullable<string>;
 }
 
-interface Listing extends Item {
-  id: number;
-  condition?: { value: number } | null | undefined;
-  groupId?: number | undefined;
-  itemType?: Nullable<string>;
-}
-
 const collapse = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /**
@@ -214,7 +207,7 @@ class NameIndex {
 }
 
 interface Entry {
-  condition: number | null;
+  condition: number;
   identity: string | null;
   words: Set<string> | string; // the title's words, or its trimmed lowercase text when it has none
   ids: number[];
@@ -228,7 +221,7 @@ interface Entry {
  * lot" item type are never combined. Processed in id order, so the result doesn't depend on the
  * order lots are given in.
  */
-function groupLots(lots: Iterable<Listing>): Map<number, number> {
+function groupLots(lots: Iterable<Lot>): Map<number, number> {
   // Lots with the same identity and the same words (or, without words, the same title) always
   // match: one entry each.
   const entries = new Map<string, Entry>();
@@ -240,7 +233,7 @@ function groupLots(lots: Iterable<Listing>): Map<number, number> {
     }
     const tokens = nameTokens(lot.title);
     const words = tokens.size ? tokens : lot.title.trim().toLowerCase();
-    const condition = lot.condition?.value ?? null;
+    const condition = lot.condition.value;
     const identity = brandModelKey(lot);
     const wordsKey = typeof words === 'string' ? titleKey(words) : tokensKey(words);
     const key = JSON.stringify([condition, identity, wordsKey]);
@@ -277,7 +270,7 @@ function groupLots(lots: Iterable<Listing>): Map<number, number> {
       }
     }
   });
-  const byCondition = new Map<number | null, number[]>();
+  const byCondition = new Map<number, number[]>();
   keys.forEach((entry, i) => byCondition.getOrInsertComputed(entry.condition, () => []).push(i));
   for (const members of byCondition.values()) {
     const byWords = new Map<string, number[]>();
@@ -319,7 +312,7 @@ function groupLots(lots: Iterable<Listing>): Map<number, number> {
 }
 
 /** Set `groupId` on lots that share their group with another lot; drop it from the rest. */
-export function setGroups(lots: Iterable<Listing>): void {
+export function setGroups(lots: Iterable<Lot>): void {
   const all = [...lots];
   const groups = groupLots(all);
   const sizes = new Map<number, number>();
