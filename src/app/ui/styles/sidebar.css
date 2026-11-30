@@ -149,7 +149,7 @@
 }
 
 .filter-list-scroll {
-  max-height: 240px;
+  max-height: 80dvh;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
