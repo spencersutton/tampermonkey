@@ -8,8 +8,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import '../shared/arrayToSet';
-import '../shared/temporalGlobals';
+import '../shared/monkeypatch';
+import '../shared/globals';
 import { ms } from '../shared/time';
 import { createApp, LOCAL_HOSTS } from './app';
 import { Catalog } from './catalog';

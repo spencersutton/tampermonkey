@@ -11,7 +11,7 @@ export async function createTestServer() {
     server: { middlewareMode: true, watch: null },
     appType: 'custom',
   });
-  await vite.ssrLoadModule('/src/shared/arrayToSet.ts');
-  await vite.ssrLoadModule('/src/shared/temporalGlobals.ts');
+  await vite.ssrLoadModule('/src/shared/monkeypatch.ts');
+  await vite.ssrLoadModule('/src/shared/globals.ts');
   return vite;
 }

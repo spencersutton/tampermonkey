@@ -2,8 +2,8 @@
 // catalog UI behind the server's password prompt, with the site login form
 // available from anywhere.
 import 'temporal-polyfill/global';
-import './shared/arrayToSet';
-import './shared/temporalGlobals';
+import './shared/monkeypatch';
+import './shared/globals';
 import { render } from 'preact';
 
 import './app/ui/app.css';
