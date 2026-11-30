@@ -22,9 +22,10 @@ const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
 );
 const { lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/view.ts');
-const { modal, openId } = await vite.ssrLoadModule('/src/app/ui/state.ts');
+const { filteredOnly, modal, openId, rowOf } = await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
 const { App } = await vite.ssrLoadModule('/src/app/ui/App.tsx');
+const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
 
 const nodes = v => {
   if (!v || typeof v !== 'object') {
@@ -98,7 +99,11 @@ beforeEach(() => {
   applySetting(KEYS.collapsed, {});
   applySetting(KEYS.customCategories, []);
   applySetting(KEYS.filterOn, true);
+  applySetting(KEYS.removeFiltered, false);
+  applySetting(KEYS.showHidden, false);
+  applySetting(KEYS.hidden, {});
   lots.value = new Map();
+  filteredOnly.value = false;
   modal.value = null;
   openId.value = null;
 });
@@ -148,6 +153,32 @@ test('Alt+Shift+F toggles the Apply filters setting and is inactive while a popu
   openId.value = 99;
   assert.equal(keys.press({ code: 'KeyF' }), false);
   assert.equal(getSetting(KEYS.filterOn), true);
+});
+
+test('Alt+Shift+R, H, V, and X toggle filter settings, filtered view, and clear filters', t => {
+  const scrollCalls = [];
+  globalThis.window = { scrollTo: (...args) => scrollCalls.push(args) };
+  t.after(() => delete globalThis.window);
+  const view = { ...DEFAULT_VIEW, search: 'drill', categories: ['tools'], priceMax: 50 };
+  const keys = attachShortcuts(t, view);
+
+  assert.equal(keys.press({ code: 'KeyR' }), true);
+  assert.equal(getSetting(KEYS.removeFiltered), true);
+  assert.equal(keys.press({ code: 'KeyR' }), true);
+  assert.equal(getSetting(KEYS.removeFiltered), false);
+
+  assert.equal(keys.press({ code: 'KeyH' }), true);
+  assert.equal(getSetting(KEYS.showHidden), true);
+  assert.equal(keys.press({ code: 'KeyH' }), true);
+  assert.equal(getSetting(KEYS.showHidden), false);
+
+  assert.equal(keys.press({ code: 'KeyV' }), true);
+  assert.equal(filteredOnly.value, true);
+  assert.equal(keys.press({ code: 'KeyV' }), true);
+  assert.equal(filteredOnly.value, false);
+
+  assert.equal(keys.press({ code: 'KeyX' }), true);
+  assert.deepEqual(getSetting(KEYS.view), DEFAULT_VIEW);
 });
 
 test('default filter shortcuts Alt+D and Alt+Shift+D are removed', t => {
@@ -238,8 +269,107 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
   const labels = nodes(guide)
     .filter(n => n.type === 'kbd')
     .map(n => n.props.children);
-  assert.deepEqual(labels, ['/', 'Alt+Shift+F', 'Alt+Shift+E', 'Alt+Shift+C', '?', 'Esc']);
+  assert.deepEqual(labels, [
+    '/',
+    'Alt+Shift+F',
+    'Alt+Shift+R',
+    'Alt+Shift+H',
+    'Alt+Shift+V',
+    'Alt+Shift+X',
+    'Alt+Shift+E',
+    'Alt+Shift+C',
+    '?',
+    '←',
+    '→',
+    'j',
+    'k',
+    'w',
+    'h',
+    't',
+    'o',
+    'Esc',
+  ]);
   guide.props.onClose();
   assert.equal(modal.value, null);
   assert.equal(keys.press({ ...question, key: undefined }), true);
+});
+
+test('lot popup shortcuts navigate lots, hide, edit item type, and open on site', t => {
+  const lot1 = rawLot({
+    id: 1,
+    auction_period: 'p1',
+    ends_at: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  const lot2 = rawLot({
+    id: 2,
+    auction_period: 'p1',
+    ends_at: new Date(Date.now() + 7_200_000).toISOString(),
+  });
+  lots.value = new Map([
+    [1, lot1],
+    [2, lot2],
+  ]);
+  const openedUrls = [];
+  globalThis.window = { open: (...args) => openedUrls.push(args), setInterval: () => 0 };
+  t.after(() => delete globalThis.window);
+
+  const openedLots = [];
+  const dialog = LotModal({
+    row: rowOf(lot1),
+    onClose: () => {},
+    onOpenLot: l => openedLots.push(l.id),
+  });
+  const contentVnode = dialog.props.children;
+  contentVnode.__c = new Component(contentVnode.props);
+  contentVnode.__c.__h = [];
+  options.__r(contentVnode);
+  const tree = contentVnode.type(contentVnode.props);
+  options.diffed(contentVnode);
+  options.unmount?.(contentVnode);
+
+  const onKeyDown = tree.props.onKeyDown;
+  const press = (key, extra = {}) => {
+    let prevented = false;
+    onKeyDown({
+      key,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      repeat: false,
+      isComposing: false,
+      defaultPrevented: false,
+      target: null,
+      preventDefault: () => {
+        prevented = true;
+      },
+      ...extra,
+    });
+    return prevented;
+  };
+
+  // Ignored while typing in an input.
+  assert.equal(press('h', { target: { closest: () => ({}) } }), false);
+  assert.deepEqual(getSetting(KEYS.hidden), {});
+
+  // Next / previous lot.
+  assert.equal(press('k'), false);
+  assert.equal(press('j'), true);
+  assert.deepEqual(openedLots, [2]);
+
+  // Hide / unhide lot.
+  assert.equal(press('h'), true);
+  assert.ok(getSetting(KEYS.hidden)[1]);
+  assert.equal(press('h'), true);
+  assert.equal(getSetting(KEYS.hidden)[1], undefined);
+
+  // Open on Triangle Liquidators.
+  assert.equal(press('o'), true);
+  assert.equal(openedUrls.length, 1);
+  assert.match(openedUrls[0][0], /\/lots\/p1\/1$/);
+
+  // Edit item type opens nested modal, which then blocks further lot shortcuts.
+  assert.equal(press('t'), true);
+  assert.deepEqual(modal.value, { kind: 'itemType', lot: lot1 });
+  assert.equal(press('h'), false);
+  modal.value = null;
 });

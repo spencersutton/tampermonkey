@@ -355,6 +355,7 @@ function AppDialogs() {
           <div class="confirm" tabIndex={-1}>
             <h2 id="shortcuts-title">Keyboard shortcuts</h2>
             <div class="confirm-body">
+              <h3>Catalog</h3>
               <dl class="shortcut-guide">
                 <dt>
                   <kbd>/</kbd>
@@ -364,6 +365,22 @@ function AppDialogs() {
                   <kbd>Alt+Shift+F</kbd>
                 </dt>
                 <dd>Toggle “Apply filters”</dd>
+                <dt>
+                  <kbd>Alt+Shift+R</kbd>
+                </dt>
+                <dd>Toggle “Remove filtered lots”</dd>
+                <dt>
+                  <kbd>Alt+Shift+H</kbd>
+                </dt>
+                <dd>Toggle “Show hidden lots”</dd>
+                <dt>
+                  <kbd>Alt+Shift+V</kbd>
+                </dt>
+                <dd>Toggle “View filtered lots”</dd>
+                <dt>
+                  <kbd>Alt+Shift+X</kbd>
+                </dt>
+                <dd>Clear all filters</dd>
                 <dt>
                   <kbd>Alt+Shift+E</kbd>
                 </dt>
@@ -376,6 +393,33 @@ function AppDialogs() {
                   <kbd>?</kbd> (Shift+/)
                 </dt>
                 <dd>Show this guide (outside text fields)</dd>
+              </dl>
+              <h3>Lot popup</h3>
+              <dl class="shortcut-guide">
+                <dt>
+                  <kbd>←</kbd> / <kbd>→</kbd>
+                </dt>
+                <dd>Previous / next image</dd>
+                <dt>
+                  <kbd>j</kbd> / <kbd>k</kbd>
+                </dt>
+                <dd>Next / previous lot</dd>
+                <dt>
+                  <kbd>w</kbd>
+                </dt>
+                <dd>Watch / unwatch lot</dd>
+                <dt>
+                  <kbd>h</kbd>
+                </dt>
+                <dd>Hide / unhide lot</dd>
+                <dt>
+                  <kbd>t</kbd>
+                </dt>
+                <dd>Edit item type</dd>
+                <dt>
+                  <kbd>o</kbd>
+                </dt>
+                <dd>Open lot on Triangle Liquidators</dd>
                 <dt>
                   <kbd>Esc</kbd>
                 </dt>

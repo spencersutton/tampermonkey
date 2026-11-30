@@ -25,6 +25,7 @@ import {
 import { siteConditions } from '../server/conditions';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { fetchPastCloses } from '../server/source';
+import { canWatch, toggleWatch } from '../server/watch';
 import type { LotDetail, PastCloseDetail } from '../types';
 import { LoginLink } from './Auth';
 import { BrandModel } from './Brands';
@@ -36,7 +37,7 @@ import { ItemTypeActions } from './ItemType';
 import { ListingRow } from './ListingRow';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
 import { CollapseRail } from './Sidebar/Collapsible';
-import { modalActions, openLot, setView, storedView, toggleHide } from './state';
+import { gridView, modal, modalActions, openLot, setView, storedView, toggleHide } from './state';
 
 interface Props {
   row: Row;
@@ -128,11 +129,48 @@ function LotContent({ row, onClose, group, onOpenLot = openLot }: Props) {
     setImgIdx(i => (i + delta + images.length) % Math.max(images.length, 1));
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-    if (!typing && e.key === 'ArrowLeft') {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented || modal.peek()) {
+      return;
+    }
+    if (
+      e.target &&
+      'closest' in e.target &&
+      typeof e.target.closest === 'function' &&
+      e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+    ) {
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
       step(-1);
-    } else if (!typing && e.key === 'ArrowRight') {
+      return;
+    }
+    if (e.key === 'ArrowRight') {
       step(1);
+      return;
+    }
+    if (e.repeat) {
+      return;
+    }
+    if (e.key === 'j' || e.key === 'k') {
+      const rows = gridView.peek().rows;
+      const idx = rows.findIndex(r => r.lot.id === lot.id);
+      const next = idx >= 0 ? rows[idx + (e.key === 'j' ? 1 : -1)] : undefined;
+      if (next) {
+        e.preventDefault();
+        onOpenLot(next.lot);
+      }
+    } else if (e.key === 'w' && canWatch(lot)) {
+      e.preventDefault();
+      void toggleWatch(lot.id);
+    } else if (e.key === 'h') {
+      e.preventDefault();
+      toggleHide(lot);
+    } else if (e.key === 't' && getLot(lot.id)) {
+      e.preventDefault();
+      modalActions.editType(lot);
+    } else if (e.key === 'o') {
+      e.preventDefault();
+      window.open(lotHref(lot.auction_period, lot.id), '_blank', 'noopener');
     }
   };
   let mainImage = <span class="noimg">No image</span>;
@@ -245,11 +283,19 @@ function LotContent({ row, onClose, group, onOpenLot = openLot }: Props) {
               href={lotHref(lot.auction_period, lot.id)}
               target="_blank"
               rel="noopener"
+              title="Open on Triangle Liquidators (o)"
+              aria-keyshortcuts="o"
             >
               Open on Triangle Liquidators <Icon name="open" size={16} />
             </a>
             <WatchButton lot={lot} />
-            <button type="button" class="btn btn-text" onClick={() => toggleHide(lot)}>
+            <button
+              type="button"
+              class="btn btn-text"
+              title={row.hidden ? 'Unhide lot (h)' : 'Hide lot (h)'}
+              aria-keyshortcuts="h"
+              onClick={() => toggleHide(lot)}
+            >
               <Icon name={row.hidden ? 'visibility' : 'visibilityOff'} />{' '}
               {row.hidden ? 'Unhide' : 'Hide'}
             </button>

@@ -517,7 +517,13 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
     <section class="panel">
       <div class="panel-head">
         <h2>Filters</h2>
-        <button type="button" class="btn-text" onClick={() => setView(DEFAULT_VIEW)}>
+        <button
+          type="button"
+          class="btn-text"
+          title="Clear all filters (Alt+Shift+X)"
+          aria-keyshortcuts="Alt+Shift+X"
+          onClick={() => setView(DEFAULT_VIEW)}
+        >
           Clear
         </button>
       </div>

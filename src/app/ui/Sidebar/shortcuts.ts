@@ -1,7 +1,16 @@
 import { KEYS } from '../../../shared/keys';
 import { collapsedCategoriesUpdate } from '../../logic/categories';
+import { DEFAULT_VIEW } from '../../logic/view';
 import { getSetting, setSetting } from '../../server/settings';
-import { filterFacets, modal, modalActions, openId } from '../state';
+import {
+  filteredOnly,
+  filterFacets,
+  modal,
+  modalActions,
+  openFiltered,
+  openId,
+  setView,
+} from '../state';
 
 /** Global catalog keyboard shortcuts; attach as a ref on a mounted element. */
 export function catalogShortcuts(element: HTMLDivElement | null) {
@@ -46,19 +55,39 @@ export function catalogShortcuts(element: HTMLDivElement | null) {
     if (!event.altKey || !event.shiftKey) {
       return;
     }
-    if (event.code === 'KeyF') {
-      event.preventDefault();
-      setSetting(KEYS.filterOn, !getSetting(KEYS.filterOn));
-    } else if (event.code === 'KeyE' || event.code === 'KeyC') {
-      event.preventDefault();
-      setSetting(
-        KEYS.collapsed,
-        collapsedCategoriesUpdate(
-          getSetting(KEYS.collapsed),
-          filterFacets.value,
-          event.code === 'KeyC',
-        ),
-      );
+    switch (event.code) {
+      case 'KeyF':
+        event.preventDefault();
+        setSetting(KEYS.filterOn, !getSetting(KEYS.filterOn));
+        break;
+      case 'KeyR':
+        event.preventDefault();
+        setSetting(KEYS.removeFiltered, !getSetting(KEYS.removeFiltered));
+        break;
+      case 'KeyH':
+        event.preventDefault();
+        setSetting(KEYS.showHidden, !getSetting(KEYS.showHidden));
+        break;
+      case 'KeyV':
+        event.preventDefault();
+        openFiltered(!filteredOnly.peek());
+        break;
+      case 'KeyX':
+        event.preventDefault();
+        setView(DEFAULT_VIEW);
+        break;
+      case 'KeyE':
+      case 'KeyC':
+        event.preventDefault();
+        setSetting(
+          KEYS.collapsed,
+          collapsedCategoriesUpdate(
+            getSetting(KEYS.collapsed),
+            filterFacets.value,
+            event.code === 'KeyC',
+          ),
+        );
+        break;
     }
   };
   doc.addEventListener('keydown', onKeyDown);

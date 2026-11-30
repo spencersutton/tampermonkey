@@ -188,6 +188,8 @@ export function HideFilterSection({
         type="button"
         class={`btn-text ${filteredOnly.value ? 'on' : ''}`}
         aria-pressed={filteredOnly.value}
+        title="View filtered lots (Alt+Shift+V)"
+        aria-keyshortcuts="Alt+Shift+V"
         onClick={() => openFiltered()}
       >
         View filtered lots
@@ -284,8 +286,20 @@ export function HideFilterSection({
         title="Toggle applying filters (Alt+Shift+F)"
         keyShortcuts="Alt+Shift+F"
       />
-      <Switch label="Remove filtered lots" checked={removeFiltered} onChange={setRemoveFiltered} />
-      <Switch label="Show hidden lots" checked={showHidden} onChange={setShowHidden} />
+      <Switch
+        label="Remove filtered lots"
+        checked={removeFiltered}
+        onChange={setRemoveFiltered}
+        title="Toggle removing filtered lots (Alt+Shift+R)"
+        keyShortcuts="Alt+Shift+R"
+      />
+      <Switch
+        label="Show hidden lots"
+        checked={showHidden}
+        onChange={setShowHidden}
+        title="Toggle showing hidden lots (Alt+Shift+H)"
+        keyShortcuts="Alt+Shift+H"
+      />
 
       <Collapsible id="hidden" title={`Hidden lots (${hidden.length})`}>
         <ul class="hidden-list">
