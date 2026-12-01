@@ -1,4 +1,4 @@
-import type { PastClose, RawLotDetail } from '../shared/lot';
+import type { PastClose } from '../shared/lot';
 
 /** A past close in full, as GET /api/history lists them. */
 export interface PastCloseDetail extends PastClose {
@@ -8,10 +8,6 @@ export interface PastCloseDetail extends PastClose {
   location: string | null;
   category: string | null;
   retail: number | null;
-}
-
-export interface LotDetail extends RawLotDetail, Omit<Lot, keyof RawLotDetail> {
-  similar: Lot[]; // the site's "Similar Auctions" for this lot
 }
 
 /** A lot you won or lost, as the site's control panel (Closed Auctions) lists it. */

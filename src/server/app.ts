@@ -10,7 +10,7 @@ import { getCookie } from 'hono/cookie';
 import { SITE } from '../shared/constants';
 import { cleanType, MAX_TYPE_LENGTH } from '../shared/itemtype';
 import { KEYS } from '../shared/keys';
-import type { RawLotDetail } from '../shared/lot';
+import type { LotDetail } from '../shared/lot';
 // The HTTP side: serves the web app and everything it talks to. The app can't
 // talk to the site directly: the site's API sends no CORS headers and its
 // websocket only accepts its own Origin. So this server stands in for the site:
@@ -430,7 +430,7 @@ export function createApp(deps: Deps) {
         const raw: unknown = JSON.parse(new TextDecoder().decode(data));
         if (isRecord(raw) && typeof raw['id'] === 'number') {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
-          await store.saveLotDetail(raw as unknown as RawLotDetail);
+          await store.saveLotDetail(raw as unknown as LotDetail);
           history.wake();
         }
       } else if (CLOSED_PATH.test(path)) {

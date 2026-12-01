@@ -64,7 +64,7 @@ export interface Lot extends RawLot {
   groupId?: number | undefined; // set by the server on lots that list the same item as another open lot (any condition when brand and model match, else the same one): the smallest id among them
 }
 
-export interface RawLotDetail extends RawLot {
+export interface LotDetail extends RawLot {
   description: string;
   brand: string | null;
   model: string | null;

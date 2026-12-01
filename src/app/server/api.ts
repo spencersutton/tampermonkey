@@ -1,8 +1,8 @@
 // Thin HTTP client for both the tlx server's /api endpoints and the proxied
 // site JSON API under /backend (which adds the server's login token).
-import type { LotMetadata, RawLotDetail } from '../../shared/lot';
+import type { LotMetadata, LotDetail } from '../../shared/lot';
 import type { ClosedSection } from '../logic/history';
-import type { ClosedLot, LotDetail, PastCloseDetail } from '../types';
+import type { ClosedLot, PastCloseDetail } from '../types';
 import { authedFetch, isAuthenticated, refreshSession } from './auth';
 
 export type { ClosedSection };
@@ -153,7 +153,7 @@ export async function fetchLotDetail(
   id: number,
   signal?: AbortSignal,
 ): Promise<LotDetail> {
-  return await get<RawLotDetail>(`/v1/auctions/lots/${auctionPeriod}/${id}/`, signal);
+  return await get<LotDetail>(`/v1/auctions/lots/${auctionPeriod}/${id}/`, signal);
 }
 
 /**

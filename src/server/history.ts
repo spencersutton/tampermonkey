@@ -15,7 +15,7 @@
 // the site's Won/Lost pages get `relisted`: open lots matching each closed one.
 
 import { ItemIndex, setGroups } from '../shared/identity';
-import { endsAtMs, type PastClose, type RawLotDetail } from '../shared/lot';
+import { endsAtMs, type PastClose, type LotDetail } from '../shared/lot';
 import { sleep as pause } from '../shared/time';
 import { field, isRecord } from './json';
 import { log, Waker } from './log';
@@ -177,7 +177,7 @@ export class History {
         continue;
       }
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
-      const detail = raw as unknown as RawLotDetail;
+      const detail = raw as unknown as LotDetail;
       await this.store.saveLotDetail(detail);
       if (detail.status === 'live' && endsAtMs(detail) > Date.now()) {
         await this.store.dropClose(row.id); // back in the catalog: the next pull has it

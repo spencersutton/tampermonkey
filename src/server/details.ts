@@ -1,4 +1,4 @@
-import type { RawLotDetail } from '../shared/lot';
+import type { LotDetail } from '../shared/lot';
 // Background lot detail fetcher: pulls the detail page for every new lot as
 // soon as a catalog pull sees it (and backfills any open lots still missing
 // one, one request at a time with a short pause between), so brands, models
@@ -157,7 +157,7 @@ export class Details {
         attempted += 1;
         if (isRecord(raw) && typeof raw['id'] === 'number') {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
-          await this.store.saveLotDetail(raw as unknown as RawLotDetail);
+          await this.store.saveLotDetail(raw as unknown as LotDetail);
           fetched.add(row.id);
           done += 1;
           log.debug(`fetched lot detail ${row.auctionPeriod}/${row.id}`);

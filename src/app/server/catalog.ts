@@ -5,9 +5,8 @@
 // (cached for DETAIL_TTL).
 import { batch, signal } from '@preact/signals';
 
-import { parseLotDescription, type LotMetadata } from '../../shared/lot';
+import { LotDetail, parseLotDescription, type LotMetadata } from '../../shared/lot';
 import { within } from '../../shared/time';
-import type { LotDetail } from '../types';
 import { fetchLotDetail, fetchLotMetadata } from './api';
 import { onAuthChange } from './auth';
 
