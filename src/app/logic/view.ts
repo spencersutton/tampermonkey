@@ -556,7 +556,7 @@ function tallyRow(counts: FacetCounts, row: Row, only: Dim | null, details?: Ite
 }
 
 export interface ExcludedMatches {
-  total: number; // unique excluded (filtered/hidden) lots matching the current search and filters
+  total: number; // unique excluded (filtered/hidden) lots matching the current filters
   filtered: number; // of those, how many matched a filter rule (regex or item type)
   hidden: number; // of those, how many were manually hidden
 }
@@ -594,7 +594,8 @@ export function computeView(
   const lotMatches = lotMatcher(ex.words);
   const rowRules = filteredOnly ? { ...ex, filterOn: true } : ex;
   const hasSearch = Boolean(view.search.trim());
-  const showExcluded = includeExcluded && hasSearch && !filteredOnly && !view.mine;
+  const hasFilters = activeFilterCount(view) > 0;
+  const showExcluded = includeExcluded && hasFilters && !filteredOnly && !view.mine;
   const isHiddenExcluded = (row: Row) => row.hidden && !ex.showHidden;
   const isFilteredExcluded = (row: Row) => Boolean(row.matched) && ex.removeFiltered;
   const isExcluded = (row: Row) =>
@@ -635,7 +636,7 @@ export function computeView(
         candidates.push(row);
       } else {
         removed++;
-        if (hasSearch) {
+        if (hasFilters) {
           excludedRows.push(row);
         }
       }

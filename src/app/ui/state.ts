@@ -15,6 +15,7 @@ import {
 import type { ClosedSection } from '../logic/history';
 import { suggest } from '../logic/suggest';
 import {
+  activeFilterCount,
   computeFacets,
   computeView,
   contextualFacets,
@@ -40,7 +41,7 @@ export const openId = signal<number | null>(null);
 export const closed = signal<ClosedSection | null>(null);
 export const filteredOnly = signal(false);
 export const filteredPattern = signal<string | null>(null);
-/** Temporarily include filtered/hidden lots that match the active search. */
+/** Temporarily include filtered/hidden lots that match the active filters. */
 export const includeExcluded = signal(false);
 export const sidebarOpen = signal(false);
 
@@ -174,13 +175,18 @@ export function resetSearch(text: string) {
 
 export function setView(patch: Partial<ViewState>) {
   batch(() => {
+    const prev = storedView.peek();
+    const next = { ...prev, ...patch };
+    if (
+      (patch.search != null && patch.search.trim() !== prev.search.trim()) ||
+      activeFilterCount(next) === 0
+    ) {
+      includeExcluded.value = false;
+    }
     if (patch.search != null) {
-      if (patch.search.trim() !== storedView.peek().search.trim()) {
-        includeExcluded.value = false;
-      }
       resetSearch(patch.search);
     }
-    setSetting(KEYS.view, { ...storedView.value, ...patch });
+    setSetting(KEYS.view, next);
     page.value = 1;
     closed.value = null; // changing the filters goes back to the grid
   });

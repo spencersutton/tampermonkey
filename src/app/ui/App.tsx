@@ -239,7 +239,7 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
   const freshMatches =
     view.newSince == null && newSince != null ? result.rows.filter(r => isNew(r.lot)).length : 0;
   const showingExcluded =
-    includeExcluded.value && Boolean(view.search.trim()) && !curFiltered && !view.mine;
+    includeExcluded.value && activeFilterCount(view) > 0 && !curFiltered && !view.mine;
   const hasExcludedMatches = result.excludedMatches.total > 0;
   const excludedLabel = hasExcludedMatches ? excludedMatchLabel(result.excludedMatches) : '';
   const pages = Math.max(1, Math.ceil(result.rows.length / PAGE_SIZE));

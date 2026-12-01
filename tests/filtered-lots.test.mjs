@@ -408,9 +408,22 @@ test('search reports matching filtered and hidden lots and lets the user tempora
   applySetting(KEYS.filterTypes, ['saw']);
   applySetting(KEYS.hidden, { 3: { ts: 1 }, 4: { ts: 2 } });
 
-  // No search -> no excludedMatches reported.
+  // No filters -> no excludedMatches reported.
   assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
   assert.deepEqual(ids(), [2, 5]);
+
+  // Non-search filters also report excludedMatches and let the user show them.
+  setView({ priceMax: 35 });
+  assert.deepEqual(ids(), [2, 5]);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+  includeExcluded.value = true;
+  assert.deepEqual(ids().toSorted(), [1, 2, 5]);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+
+  // Clearing the last filter resets includeExcluded.
+  setView({ priceMax: null });
+  assert.equal(includeExcluded.value, false);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
 
   // Search matching visible, filtered (1, 3), and hidden (3, 4) lots; lot 3 is counted once.
   setView({ search: 'cordless' });

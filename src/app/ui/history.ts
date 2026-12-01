@@ -13,7 +13,7 @@ import {
   nextHistoryAction,
   type NavState,
 } from '../logic/history';
-import { normalizeView } from '../logic/view';
+import { activeFilterCount, normalizeView } from '../logic/view';
 import { setSetting } from '../server/settings';
 import {
   closed,
@@ -53,7 +53,7 @@ const current = computed((): NavState => ({
 function restore(nav: Omit<NavState, 'view'> & { view: unknown }) {
   batch(() => {
     const next = normalizeView(nav.view);
-    if (next.search.trim() !== storedView.peek().search.trim()) {
+    if (next.search.trim() !== storedView.peek().search.trim() || activeFilterCount(next) === 0) {
       includeExcluded.value = false;
     }
     setSetting(KEYS.view, next);
