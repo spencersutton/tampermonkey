@@ -179,18 +179,57 @@ test('item-type corrections apply to exactly the lots the server names', () => {
   assert.equal(lots.value.has(99), false);
 });
 
-test('item-type sort groups types case-insensitively, uses ending time for ties, and puts unassigned lots last', () => {
+test('item-type sort orders by type, brand, model (unassigned last) and uses ending time for ties', () => {
   const items = [
-    lot(1, { itemType: 'Saw' }),
-    lot(2, { itemType: 'drill', ends_at: new Date(now + 3 * 3_600_000).toISOString() }),
-    lot(3, { itemType: 'Drill', ends_at: new Date(now + 1 * 3_600_000).toISOString() }),
-    lot(4, { ends_at: new Date(now + 1 * 60_000).toISOString() }),
-    lot(5, { itemType: '', ends_at: new Date(now + 2 * 60_000).toISOString() }),
-  ].map(item => ({ ...item, model: `D-${item.id}` }));
+    lot(1, { itemType: 'Saw', brand: 'DeWalt', model: 'DCS570' }),
+    lot(2, {
+      itemType: 'drill',
+      brand: 'Milwaukee',
+      model: '2804',
+      ends_at: new Date(now + 1 * 3_600_000).toISOString(),
+    }),
+    lot(3, {
+      itemType: 'Drill',
+      brand: 'DeWalt',
+      model: 'DCD996',
+      ends_at: new Date(now + 1 * 3_600_000).toISOString(),
+    }),
+    lot(4, {
+      itemType: 'drill',
+      brand: 'DeWalt',
+      model: 'DCD771',
+      ends_at: new Date(now + 4 * 3_600_000).toISOString(),
+    }),
+    lot(5, {
+      itemType: 'drill',
+      brand: 'DeWalt',
+      model: null,
+      ends_at: new Date(now + 2 * 3_600_000).toISOString(),
+    }),
+    lot(6, {
+      itemType: 'drill',
+      brand: null,
+      model: null,
+      ends_at: new Date(now + 3 * 3_600_000).toISOString(),
+    }),
+    lot(7, {
+      itemType: 'drill',
+      brand: null,
+      model: null,
+      ends_at: new Date(now + 1 * 60_000).toISOString(),
+    }),
+    lot(8, { brand: 'Bosch', model: 'GSR18', ends_at: new Date(now + 1 * 60_000).toISOString() }),
+    lot(9, {
+      itemType: '',
+      brand: null,
+      model: null,
+      ends_at: new Date(now + 2 * 60_000).toISOString(),
+    }),
+  ];
   const settings = { sort: 'item-type-asc' };
   assert.deepEqual(
     view(items, settings).rows.map(row => row.lot.id),
-    [3, 2, 1, 4, 5],
+    [4, 3, 5, 2, 7, 6, 1, 8, 9],
   );
   assert.equal(normalizeView(savedFilters({ ...DEFAULT_VIEW, ...settings })).sort, settings.sort);
   assert.equal(navFromUrl('?sort=item-type-asc').view.sort, settings.sort);

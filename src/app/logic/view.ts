@@ -68,12 +68,7 @@ export const SORTS = {
     label: 'Title Z–A',
     compare: (a, b) => collator.compare(titleKey(b.lot), titleKey(a.lot)),
   },
-  'item-type-asc': {
-    label: 'Item type A–Z',
-    compare: (a, b) =>
-      +!a.lot.itemType - +!b.lot.itemType ||
-      collator.compare(a.lot.itemType ?? '', b.lot.itemType ?? ''),
-  },
+  'item-type-asc': { label: 'Item type A–Z', compare: () => 0 },
   'brand-model-asc': { label: 'Brand + model A–Z', compare: () => 0 },
   'total-asc': { label: 'Total cost: low to high', compare: (a, b) => a.total - b.total },
   'total-desc': { label: 'Total cost: high to low', compare: (a, b) => b.total - a.total },
@@ -728,18 +723,36 @@ export function computeView(
   const { cards, groups } = combineDuplicates(rows);
 
   let compare: Compare;
-  if (view.sort === 'brand-model-asc') {
-    const sortIdentity = (lot: Lot) => {
-      const { brand, model } = itemIdentity(lot, details);
-      const tidy = (s: Nullable<string>) => (s ?? '').trim().replace(/\s+/g, ' ');
-      return tidy(brand) && tidy(model) ? [tidy(brand), tidy(model)] : [lot.title, ''];
-    };
+  if (view.sort === 'brand-model-asc' || view.sort === 'item-type-asc') {
+    const tidy = (s: Nullable<string>) => (s ?? '').trim().replace(/\s+/g, ' ');
+    const compareOpt = (a: string, b: string) => +!a - +!b || collator.compare(a, b);
+    if (view.sort === 'brand-model-asc') {
+      const sortIdentity = (lot: Lot) => {
+        const { brand, model } = itemIdentity(lot, details);
+        return tidy(brand) && tidy(model) ? [tidy(brand), tidy(model)] : [lot.title, ''];
+      };
 
-    compare = (a, b) => {
-      const left = sortIdentity(a.lot);
-      const right = sortIdentity(b.lot);
-      return collator.compare(left[0]!, right[0]!) || collator.compare(left[1]!, right[1]!);
-    };
+      compare = (a, b) => {
+        const left = sortIdentity(a.lot);
+        const right = sortIdentity(b.lot);
+        return collator.compare(left[0]!, right[0]!) || collator.compare(left[1]!, right[1]!);
+      };
+    } else {
+      const sortItemType = (lot: Lot) => {
+        const { brand, model } = itemIdentity(lot, details);
+        return [tidy(lot.itemType), tidy(brand), tidy(model)] as const;
+      };
+
+      compare = (a, b) => {
+        const left = sortItemType(a.lot);
+        const right = sortItemType(b.lot);
+        return (
+          compareOpt(left[0], right[0]) ||
+          compareOpt(left[1], right[1]) ||
+          compareOpt(left[2], right[2])
+        );
+      };
+    }
   } else {
     compare = SORTS[view.sort].compare;
   }
