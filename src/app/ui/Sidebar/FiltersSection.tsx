@@ -528,23 +528,31 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
         </button>
       </div>
 
-      <label class="field">
+      <div class="field">
         <span>My lots</span>
         {/* Picking one of my lots clears the other filters so none of them hide it. */}
-        <select
-          value={view.mine}
-          onChange={e => {
-            const mine = e.currentTarget.value as ViewState['mine'];
-            setView(mine ? { ...DEFAULT_VIEW, sort: view.sort, mine } : { mine });
-          }}
-        >
-          {Object.entries(MINE).map(([k, { label }]) => (
-            <option value={k} disabled={Boolean(k) && !authed}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
+        <div class="mine-links" role="group" aria-label="My lots">
+          {(Object.entries(MINE) as [ViewState['mine'], (typeof MINE)[ViewState['mine']]][])
+            .filter(([k]) => k !== '')
+            .map(([k, { label }]) => {
+              const on = !closed.value && view.mine === k;
+              return (
+                <button
+                  type="button"
+                  key={k}
+                  class={`btn-text ${on ? 'on' : ''}`}
+                  aria-pressed={on}
+                  disabled={!authed}
+                  onClick={() =>
+                    setView(on ? { mine: '' } : { ...DEFAULT_VIEW, sort: view.sort, mine: k })
+                  }
+                >
+                  {label}
+                </button>
+              );
+            })}
+        </div>
+      </div>
       <div class="closed-links">
         <span class="muted">Closed:</span>
         {(['won', 'lost'] as const).map(s => (

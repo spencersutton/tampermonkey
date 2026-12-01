@@ -40,6 +40,19 @@
   justify-content: space-between;
 }
 
+.mine-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin-left: -8px;
+  font-size: 13px;
+}
+
+.mine-links .btn-text.on {
+  background: var(--primary-soft);
+  font-weight: 700;
+}
+
 .collapsible {
   display: flex;
   flex-direction: column;

@@ -666,3 +666,57 @@ test('LotCard flips through multiple images with wrap-around and omits controls 
   ]);
   multi.unmount();
 });
+
+test('FiltersSection renders My lots as toggleable buttons that clear other filters on select', async () => {
+  const { FiltersSection } = await vite.ssrLoadModule('/src/app/ui/Sidebar/FiltersSection.tsx');
+  const { sidebarFacets, storedView } = await vite.ssrLoadModule('/src/app/ui/state.ts');
+  const nodes = node => {
+    if (node == null || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    return [node, ...nodes(node.props?.children)];
+  };
+  const render = authed => {
+    const vnode = h(FiltersSection, {
+      view: storedView.value,
+      facets: sidebarFacets.value,
+      pickup: 'Raleigh',
+      authed,
+    });
+    vnode.__c = new Component(vnode.props);
+    vnode.__c.__h = [];
+    options.__r(vnode);
+    const tree = vnode.type(vnode.props);
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+    return tree;
+  };
+  const mineButtons = authed => {
+    const group = nodes(render(authed)).find(
+      n => n.type === 'div' && n.props?.['aria-label'] === 'My lots',
+    );
+    assert.ok(group);
+    return nodes(group).filter(n => n.type === 'button');
+  };
+
+  // Logged out: all My lots buttons are disabled.
+  const disabledBtns = mineButtons(false);
+  assert.deepEqual(
+    disabledBtns.map(b => b.props.children),
+    ['Lots I bid on', 'I’m winning', 'I’m outbid', 'Watchlist'],
+  );
+  assert.ok(disabledBtns.every(b => b.props.disabled));
+
+  // Selecting one clears other filters (preserving sort) and marks it pressed; clicking again clears mine.
+  setView({ sort: 'newly-listed', search: 'drill', priceMax: 50 });
+  const bidBtn = mineButtons(true).find(b => b.props.children === 'Lots I bid on');
+  bidBtn.props.onClick();
+  assert.equal(storedView.value.mine, 'bid');
+  assert.equal(storedView.value.search, '');
+  assert.equal(storedView.value.priceMax, null);
+  assert.equal(storedView.value.sort, 'newly-listed');
+
+  const activeBidBtn = mineButtons(true).find(b => b.props.children === 'Lots I bid on');
+  assert.equal(activeBidBtn.props['aria-pressed'], true);
+  activeBidBtn.props.onClick();
+  assert.equal(storedView.value.mine, '');
+});
