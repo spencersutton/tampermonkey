@@ -40,11 +40,13 @@ export const SERVER_KEYS = [
   KEYS.lastVisit,
 ] as const;
 
+/** @table settings (key `tlxLastVisit`) */
 export interface LastVisit {
   since: number; // epoch ms – lots first seen after this count as new during the current visit
   at: number; // epoch ms – when the current visit was last active
 }
 
+/** @table hidden_lots */
 export interface HiddenLot {
   ts: number;
 }
@@ -54,6 +56,8 @@ export interface HiddenLot {
  * category. Optional `parent` nests it under a site category (its value, e.g. `"tools"`) or another
  * custom category (`"custom:<id>"`). A category without matches can head a group of child
  * categories.
+ *
+ * @table settings (key `tlxCustomCategories`)
  */
 export interface CustomCategory {
   id?: string;

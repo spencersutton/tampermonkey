@@ -1,6 +1,10 @@
 import type { PastClose } from '../shared/lot';
 
-/** A past close in full, as GET /api/history lists them. */
+/**
+ * A past close in full, as GET /api/history lists them.
+ *
+ * @table closed_lots
+ */
 export interface PastCloseDetail extends PastClose {
   title: string;
   auctionPeriod: string;

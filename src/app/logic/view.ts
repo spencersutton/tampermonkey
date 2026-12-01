@@ -1198,6 +1198,7 @@ export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewSta
 // ---------------------------------------------------------------------------
 // Saved searches
 // ---------------------------------------------------------------------------
+/** @table settings (key `tlxSavedSearches`) */
 export interface SavedSearch {
   id: string;
   name: string;

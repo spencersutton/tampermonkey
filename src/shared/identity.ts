@@ -28,6 +28,7 @@ export function brandModelKey(item: Item): string | null {
   return brand && model ? `${brand}\n${model}` : null;
 }
 
+/** @table item_types */
 interface ItemTypeRecord extends Item {
   type: string;
   manual: boolean;

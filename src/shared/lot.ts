@@ -4,6 +4,7 @@
 // The types declare what the captured responses in tests/fixtures/site show:
 // every field present, and null only where a capture had one.
 
+/** @table lot_images */
 export interface LotImage {
   position: number;
   image_thumb: string;
@@ -39,7 +40,11 @@ export interface RawLot {
   images: LotImage[];
 }
 
-/** An earlier lot that closed, as the server records them (src/server/history.ts). */
+/**
+ * An earlier lot that closed, as the server records them (src/server/history.ts).
+ *
+ * @table closed_lots
+ */
 export interface PastClose {
   id: number;
   price: number;
@@ -52,6 +57,8 @@ export interface PastClose {
 /**
  * A lot as the tlx server stores it and sends it to the app: the site's fields (snake_case, see
  * RawLot) plus the server's own (camelCase).
+ *
+ * @table lots
  */
 export interface Lot extends RawLot {
   brand?: Nullable<string>; // server-cached detail; absent until fetched, null when no brand is provided
@@ -64,6 +71,7 @@ export interface Lot extends RawLot {
   groupId?: number | undefined; // set by the server on lots that list the same item as another open lot (any condition when brand and model match, else the same one): the smallest id among them
 }
 
+/** @table lot_details */
 export interface LotDetail extends RawLot {
   description: string;
   brand: string | null;
@@ -73,7 +81,11 @@ export interface LotDetail extends RawLot {
   similar: RawLot[]; // the site's "Similar Auctions"
 }
 
-/** Reusable item metadata, kept separately from prices, bids and account state. */
+/**
+ * Reusable item metadata, kept separately from prices, bids and account state.
+ *
+ * @table lot_details
+ */
 export interface LotMetadata {
   description: string;
   quantity?: number | null | undefined;

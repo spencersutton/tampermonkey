@@ -189,6 +189,8 @@ function valuePlaceholders(rows: number, cols: number): string {
 /**
  * A closed lot in full (`closedLots`, GET /api/history): a PastClose whose price and endsAt columns
  * are nullable.
+ *
+ * @table closed_lots
  */
 export interface ClosedLot extends Omit<PastClose, 'price' | 'endsAt'> {
   price: number | null;
@@ -215,7 +217,11 @@ export interface Item {
   itemType?: string | undefined;
 }
 
-/** A lot detail as saved (RawLotDetail in src/shared/lot.ts; tests may leave fields out). */
+/**
+ * A lot detail as saved (LotDetail in src/shared/lot.ts; tests may leave fields out).
+ *
+ * @table lot_details
+ */
 export interface Detail {
   id: number;
   auction_period?: string | null;
@@ -234,6 +240,7 @@ const endsAtColumn = (lot: Lot) => {
   return Number.isNaN(ms) ? null : ms;
 };
 
+/** @table meta (key `'catalog'`) */
 export interface CatalogMeta {
   fetchedAt: number | null; // when the last complete pull finished (epoch ms)
   pullStartedAt: number | null; // when the last pull (successful or not) started – rate limit anchor
@@ -436,6 +443,7 @@ export class Store {
     params: Param[] = [],
     q: Queryable = this.sql,
   ): Promise<Map<number, Lot>> {
+    /** @table lots */
     interface Row {
       id: string | number;
       period: string | null;

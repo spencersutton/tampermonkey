@@ -25,6 +25,7 @@ const LOGIN_ERRORS: Record<string, string> = {
   email_not_verified: 'Your email address isn’t verified yet. Finish signing up on the site first.',
 };
 
+/** @table meta (key `'siteCookies'`) */
 interface Cookie {
   name: string;
   value: string;
@@ -33,6 +34,7 @@ interface Cookie {
   expires?: Instant; // kept in memory only
 }
 
+/** @table meta (key `'siteUser'`) */
 export interface SiteUser {
   email: string | null;
   name: string | null;
