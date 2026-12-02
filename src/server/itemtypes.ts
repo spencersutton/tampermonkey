@@ -23,14 +23,11 @@ export const DEFAULT_URL = 'https://nano-gpt.com/api/v1';
 export const DEFAULT_MODEL = 'mistralai/ministral-14b-instruct-2512';
 const BATCH = 40; // titles per request
 const VOCAB = 100; // types already in use sent with each request
+const MAX_DESCRIPTION = 1500; // max description chars sent for single-lot regeneration
 const RETRY = Duration.from({ minutes: 15 }); // how often to try again after a failure, with no pull to wake it
 const TIMEOUT = Duration.from({ minutes: 1 });
 
-const PROMPT = `You name the kind of item in lot titles from a liquidation auction (customer returns and overstock from home improvement and big-box stores).
-
-For each numbered title, reply with the same number and its item type: the plain, generic name a shopper would use for what the item is, so that every lot of the same kind gets exactly the same name.
-
-Rules:
+const RULES = `Rules:
 - Lowercase, singular, usually 1 to 3 words: "pressure washer", "area rug", "garbage disposal", "ceiling fan", "mini fridge", "toilet seat".
 - Leave out brand, model, size, capacity, voltage, power source (cordless, electric, battery, gas), color, finish, material, style, quantity and pack count ("wall cabinet", not "plywood cabinet"; "lawn mower", not "electric lawn mower"). Keep a qualifier only when it makes a different kind of item ("mini fridge" is not a "refrigerator", "hammer drill" is not a "drill driver").
 - Use the usual store name, not slang or a variant: "string trimmer", not "weed wacker"; "battery", not "battery pack".
@@ -38,9 +35,25 @@ Rules:
 - A power tool sold with batteries, a charger or a bag is still that tool: "Drill/Driver Kit with 2 Batteries" is a "drill driver". Batteries sold with a charger ("Battery and Charger Starter Kit") are a "battery". Two or more different power tools sold together are a "power tool combo kit".
 - A set of bits, blades or hand tools is named for what's in it: "Drill & Drive Set (42-Pieces)" is a "drill bit set"; also "socket set", "screwdriver set".
 - No slashes: "drill driver", not "drill/driver".
-- Reuse a type from "Types already in use" whenever the item is that kind of thing; make up a new type only for a different kind of item.
+- Reuse a type from "Types already in use" whenever the item is that kind of thing; make up a new type only for a different kind of item.`;
+
+const PROMPT = `You name the kind of item in lot titles from a liquidation auction (customer returns and overstock from home improvement and big-box stores).
+
+For each numbered title, reply with the same number and its item type: the plain, generic name a shopper would use for what the item is, so that every lot of the same kind gets exactly the same name.
+
+${RULES}
 
 Reply with one line per title, like "3: area rug", and nothing else.`;
+
+const SINGLE_PROMPT = `You name the kind of item in a lot from a liquidation auction (customer returns and overstock from home improvement and big-box stores).
+
+Use the title together with the brand, model, and description (when provided) to determine what the item actually is—especially when the title is abbreviated, vague, or ambiguous. Trust the title and description over the site category, which can be coarse or wrong.
+
+Reply with its item type: the plain, generic name a shopper would use for what the item is, so that every lot of the same kind gets exactly the same name.
+
+${RULES}
+
+Reply with only the item type, like "area rug", and nothing else.`;
 
 export class LabelError extends Error {}
 
@@ -56,6 +69,22 @@ export function parseReply(reply: string, n: number): Map<number, string> {
     }
   }
   return out;
+}
+
+/** Tidy item type from a single-lot reply (plain text, or prefixed like "1: area rug"). */
+export function parseSingleReply(reply: string): string {
+  for (const raw of reply.split(/\r\n|\r|\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      continue;
+    }
+    const stripped = line.replace(/^(?:\d+\s*[:.)-]|item\s*type\s*:)\s*/i, '');
+    const t = cleanType(stripped);
+    if (t) {
+      return t;
+    }
+  }
+  return '';
 }
 
 export class Labeller {
@@ -141,14 +170,12 @@ export class Labeller {
     log.info(`labelled ${done} of ${total} titles`);
   }
 
-  /** Regenerate the item type for one lot, replacing any existing label. */
+  /** Regenerate the item type for one lot using its full details, replacing any existing label. */
   async labelLot(lot: Lot): Promise<{ itemType: string; changed: Map<number, string | null> }> {
-    const types = await this.ask(
-      lot.category.label || 'Other',
-      [lot.title],
+    const itemType = await this.askOne(
+      lot,
       await this.store.commonTypes(lot.category.value, VOCAB),
     );
-    const itemType = types.get(1);
     if (!itemType) {
       throw new LabelError('Model did not return an item type');
     }
@@ -157,6 +184,32 @@ export class Labeller {
       this.afterLabel();
     }
     return { itemType, changed };
+  }
+
+  /** Item type for one lot, using brand, model, and description when available. */
+  async askOne(lot: Lot, vocab: string[]): Promise<string> {
+    const brand = lot.brand?.trim();
+    const model = lot.model?.trim();
+    const description = lot.description?.trim().slice(0, MAX_DESCRIPTION);
+    const lines = [
+      `Site category: ${lot.category.label || 'Other'}`,
+      `Types already in use: ${vocab.length ? vocab.join(', ') : '(none yet)'}`,
+      '',
+      `Title: ${lot.title}`,
+      ...(brand ? [`Brand: ${brand}`] : []),
+      ...(model ? [`Model: ${model}`] : []),
+      ...(description ? [`Description: ${description}`] : []),
+    ];
+    const body = {
+      model: this.model,
+      messages: [
+        { role: 'system', content: SINGLE_PROMPT },
+        { role: 'user', content: lines.join('\n') },
+      ],
+      temperature: 0,
+      max_tokens: 64,
+    };
+    return parseSingleReply(await this.complete(body));
   }
 
   /** {1-based index into titles: type} from the model. */

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { Catalog, type CatalogStore } from '../../src/server/catalog';
 import { History } from '../../src/server/history';
-import { Labeller, parseReply } from '../../src/server/itemtypes';
+import { Labeller, parseReply, parseSingleReply } from '../../src/server/itemtypes';
 import { ApiError, type LotPage, SiteApi } from '../../src/server/site';
 import { cleanType } from '../../src/shared/itemtype';
 // Catalog pulls and their load rules (src/server/catalog.ts), and the item type
@@ -242,6 +242,10 @@ describe('item type labeller', () => {
     expect(cleanType(' `*Ceiling  Fan*`  ')).toBe('ceiling fan');
     expect(cleanType('Ceiling Fan.;')).toBe('ceiling fan');
     expect(cleanType('x'.repeat(80)).length).toBe(60);
+    expect(parseSingleReply('Drill Driver')).toBe('drill driver');
+    expect(parseSingleReply('\n  1: "Area Rug." \nextra')).toBe('area rug');
+    expect(parseSingleReply('Item type: mini   fridge')).toBe('mini fridge');
+    expect(parseSingleReply('   ')).toBe('');
   });
 
   test('labels batch titles by category with the types already in use, and save them', async () => {
@@ -283,27 +287,42 @@ describe('item type labeller', () => {
     expect((await store.untypedItems()).length).toBe(1);
   });
 
-  test('labelLot regenerates a single lot, replacing an existing manual type', async () => {
+  test('labelLot regenerates a single lot with brand, model, and description, replacing an existing manual type', async () => {
     const store = await db.openStore();
     await store.replaceAll([
       rawLot({ id: 1, title: 'Cordless Drill' }),
       rawLot({ id: 2, title: 'Table Saw' }),
     ]);
+    await store.saveLotDetail({
+      id: 1,
+      brand: 'DeWalt',
+      model: 'DCD771',
+      description: '20V MAX compact drill/driver kit with two batteries.',
+    });
     await store.saveLotTypes([[{ title: 'Cordless Drill', category: { value: 'tools' } }, 'old']], {
       manual: true,
     });
-    const bodies: { messages: { content: string }[] }[] = [];
+    const bodies: { messages: { role: string; content: string }[] }[] = [];
     const llm = (async (_url: string | URL | Request, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
-      return Response.json({ choices: [{ message: { content: '1: drill driver' } }] });
+      return Response.json({ choices: [{ message: { content: 'drill driver' } }] });
     }) as typeof fetch;
     const labeller = new Labeller(store, 'key', undefined, undefined, llm);
     const lot1 = (await store.lot(1))!;
     const result = await labeller.labelLot(lot1);
     expect(result.itemType).toBe('drill driver');
     expect(result.changed).toEqual(new Map([[1, 'drill driver']]));
+    expect(bodies[0]?.messages[0]?.content).toContain('brand, model, and description');
     expect(bodies.map(b => b.messages[1]!.content)).toEqual([
-      'Site category: Tools\nTypes already in use: old\n\nTitles:\n1: Cordless Drill',
+      [
+        'Site category: Tools',
+        'Types already in use: old',
+        '',
+        'Title: Cordless Drill',
+        'Brand: DeWalt',
+        'Model: DCD771',
+        'Description: 20V MAX compact drill/driver kit with two batteries.',
+      ].join('\n'),
     ]);
     expect((await store.lot(1))?.itemType).toBe('drill driver');
     expect((await store.lot(2))?.itemType).toBeUndefined();

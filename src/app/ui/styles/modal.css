@@ -518,6 +518,10 @@
   margin-top: 18px;
 }
 
+.confirm-actions-start {
+  margin-right: auto;
+}
+
 /* Custom category editor */
 .cat-editor {
   display: flex;

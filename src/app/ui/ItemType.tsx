@@ -101,16 +101,18 @@ export function ItemTypeEditor({ lot, onClose }: { lot: Lot; onClose: () => void
   const [name, setName] = useState(lot.itemType ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const regenerating = regeneratingItemType(lot.id);
+  const busy = saving || regenerating;
   const catalog = lots.value;
   const suggestions = useMemo(() => itemTypeSuggestions(catalog.values()), [catalog]);
   const validation = itemTypeError(name);
   const close = () => {
-    if (!saving) {
+    if (!busy) {
       onClose();
     }
   };
   const save = async () => {
-    if (saving || validation) {
+    if (busy || validation) {
       return;
     }
     setSaving(true);
@@ -122,6 +124,19 @@ export function ItemTypeEditor({ lot, onClose }: { lot: Lot; onClose: () => void
     } catch (err) {
       setError(errorMessage(err));
       setSaving(false);
+    }
+  };
+  const regenerate = async () => {
+    if (busy) {
+      return;
+    }
+    setError(null);
+    try {
+      const generated = await regenerateLotItemType(lot.id);
+      setName(generated);
+      toast('good', `Item type regenerated: ${generated}`);
+    } catch (err) {
+      setError(errorMessage(err));
     }
   };
   return (
@@ -146,7 +161,7 @@ export function ItemTypeEditor({ lot, onClose }: { lot: Lot; onClose: () => void
               required
               maxLength={MAX_TYPE_LENGTH}
               list="item-type-options"
-              disabled={saving}
+              disabled={busy}
               aria-describedby={`item-type-help${error || validation ? ' item-type-error' : ''}`}
               aria-invalid={Boolean(validation)}
               onInput={e => {
@@ -173,10 +188,18 @@ export function ItemTypeEditor({ lot, onClose }: { lot: Lot; onClose: () => void
           )}
         </div>
         <div class="confirm-actions">
-          <button type="button" class="btn btn-outline" disabled={saving} onClick={close}>
+          <button
+            type="button"
+            class="btn btn-outline confirm-actions-start"
+            disabled={busy}
+            onClick={() => void regenerate()}
+          >
+            <Icon name="refresh" size={16} /> {regenerating ? 'Regenerating…' : 'Regenerate'}
+          </button>
+          <button type="button" class="btn btn-outline" disabled={busy} onClick={close}>
             Cancel
           </button>
-          <button type="submit" class="btn" disabled={saving || Boolean(validation)}>
+          <button type="submit" class="btn" disabled={busy || Boolean(validation)}>
             {saving ? 'Saving...' : 'Save item type'}
           </button>
         </div>
