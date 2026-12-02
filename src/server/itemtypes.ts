@@ -227,7 +227,7 @@ export class Labeller {
         { role: 'user', content: lines.join('\n') },
       ],
       temperature: 0,
-      max_tokens: 64,
+      max_tokens: 2048,
     };
     return this.complete(body);
   }
@@ -248,7 +248,7 @@ export class Labeller {
         { role: 'user', content: user },
       ],
       temperature: 0,
-      max_tokens: 16 * titles.length + 50,
+      max_tokens: 16 * titles.length + 2048,
     };
     const { content, raw } = await this.complete(body);
     const types = parseReply(content, titles.length);
