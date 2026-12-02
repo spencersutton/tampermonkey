@@ -18,7 +18,7 @@ const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { DEFAULT_VIEW, computeFacets, suggestName } =
   await vite.ssrLoadModule('/src/app/logic/view.ts');
-const { collapseUnfocusedCategories, groupCategories } = await vite.ssrLoadModule(
+const { groupCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
   '/src/app/logic/categories.ts',
 );
 const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
@@ -277,7 +277,7 @@ test('saveCustomCategories updates hiddenCategories on rename, deletion, and rep
   assert.deepEqual(getSetting(KEYS.hiddenCategories), ['pets', 'custom:A2']);
 });
 
-test('collapseUnfocusedCategories collapses unfocused categories and preserves focused ancestors', () => {
+test('syncCategoryCollapse expands focused categories, collapses unfocused ones, and respects a collapsed Category menu', () => {
   const groups = groupCategories(
     facetsFor(
       [
@@ -299,18 +299,30 @@ test('collapseUnfocusedCategories collapses unfocused categories and preserves f
   };
 
   // Clearing selection collapses every category while keeping non-category keys.
-  assert.deepEqual(collapseUnfocusedCategories(allOpen, groups, []), { words: false });
+  assert.deepEqual(syncCategoryCollapse(allOpen, groups, []), { words: false });
 
-  // Selecting a nested leaf keeps its ancestors open and collapses unrelated branches.
-  assert.deepEqual(collapseUnfocusedCategories(allOpen, groups, ['custom:cordless']), {
+  // Selecting a nested leaf from a collapsed tree expands its ancestors.
+  assert.deepEqual(syncCategoryCollapse({ words: false }, groups, ['custom:cordless']), {
     words: false,
     'cat:tools': false,
     'cat:custom:drills': false,
   });
 
-  // Selecting a parent keeps that parent open and collapses nested children & other roots.
+  // Explicitly collapsed ancestors are expanded and unrelated branches are collapsed.
   assert.deepEqual(
-    collapseUnfocusedCategories(allOpen, groups, [
+    syncCategoryCollapse({ words: false, 'cat:tools': true, 'cat:garden': false }, groups, [
+      'custom:cordless',
+    ]),
+    {
+      words: false,
+      'cat:tools': false,
+      'cat:custom:drills': false,
+    },
+  );
+
+  // Selecting a parent expands that parent and collapses nested children & other roots.
+  assert.deepEqual(
+    syncCategoryCollapse(allOpen, groups, [
       'tools',
       'custom:drills',
       'custom:cordless',
@@ -319,13 +331,35 @@ test('collapseUnfocusedCategories collapses unfocused categories and preserves f
     { words: false, 'cat:tools': false },
   );
 
-  // Selecting "Other" (parent value only) keeps the parent open and collapses subcategories.
-  assert.deepEqual(collapseUnfocusedCategories(allOpen, groups, ['tools']), {
+  // Selecting "Other" (parent value only) expands the parent and collapses subcategories.
+  assert.deepEqual(syncCategoryCollapse({ words: false }, groups, ['tools']), {
     words: false,
     'cat:tools': false,
   });
 
-  // Returns the same object reference when no unfocused category is open.
+  // Selecting a hidden category (or its subcategory) expands the Hidden section too.
+  assert.deepEqual(
+    syncCategoryCollapse(
+      { words: false, 'f-hidden-cats': true },
+      groups,
+      ['custom:mowers'],
+      ['garden'],
+    ),
+    {
+      words: false,
+      'f-hidden-cats': false,
+      'cat:garden': false,
+    },
+  );
+
+  // When the Category menu itself is collapsed, nothing is expanded or modified.
+  const menuCollapsed = { words: false, 'f-category': true, 'f-hidden-cats': true };
+  assert.equal(
+    syncCategoryCollapse(menuCollapsed, groups, ['custom:cordless'], ['garden']),
+    menuCollapsed,
+  );
+
+  // Returns the same object reference when focused categories are already open and none unfocused.
   const stable = { words: false, 'cat:garden': false };
-  assert.equal(collapseUnfocusedCategories(stable, groups, ['garden', 'custom:mowers']), stable);
+  assert.equal(syncCategoryCollapse(stable, groups, ['garden', 'custom:mowers']), stable);
 });

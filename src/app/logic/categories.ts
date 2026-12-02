@@ -104,6 +104,8 @@ export const groupFacets = (g: CategoryGroup): Facet<string>[] => [
 ];
 
 const CATEGORY_COLLAPSE_PREFIX = 'cat:';
+export const CATEGORY_MENU_COLLAPSE_ID = 'f-category';
+export const HIDDEN_CATEGORIES_COLLAPSE_ID = 'f-hidden-cats';
 
 export const categoryCollapseId = (value: string) => `${CATEGORY_COLLAPSE_PREFIX}${value}`;
 
@@ -122,7 +124,7 @@ export function collapsedCategoriesUpdate(
     next[id] = value;
   }
   if (!value) {
-    next['f-category'] = false;
+    next[CATEGORY_MENU_COLLAPSE_ID] = false;
   }
   return next;
 }
@@ -157,14 +159,20 @@ export function focusedCategoryCollapseIds(
 }
 
 /**
- * Return `collapsed` with every unfocused category collapsed, or `collapsed` itself if nothing
- * changed.
+ * Sync category tree collapse state with the current selection: collapse unfocused categories and
+ * expand focused ones (plus the Hidden section when a hidden category is selected) so the active
+ * filter is visible. Leaves state untouched while the Category menu itself is collapsed, and
+ * returns `collapsed` itself if nothing changed.
  */
-export function collapseUnfocusedCategories(
+export function syncCategoryCollapse(
   collapsed: Record<string, boolean>,
   groups: readonly CategoryGroup[],
   selected: readonly string[],
+  hiddenCategories: readonly string[] = [],
 ): Record<string, boolean> {
+  if (collapsed[CATEGORY_MENU_COLLAPSE_ID]) {
+    return collapsed;
+  }
   const focused = focusedCategoryCollapseIds(groups, selected);
   let changed = false;
   const next: Record<string, boolean> = {};
@@ -176,6 +184,25 @@ export function collapseUnfocusedCategories(
       continue;
     }
     next[key] = value;
+  }
+  for (const id of focused) {
+    if (next[id] !== false) {
+      next[id] = false;
+      changed = true;
+    }
+  }
+  if (selected.length > 0 && hiddenCategories.length > 0 && next[HIDDEN_CATEGORIES_COLLAPSE_ID]) {
+    const selectedSet = selected.toSet();
+    const hiddenSet = hiddenCategories.toSet();
+    const hasSelectedHidden =
+      hiddenCategories.some(v => selectedSet.has(v)) ||
+      groups.some(
+        g => hiddenSet.has(g.facet.value) && groupFacets(g).some(f => selectedSet.has(f.value)),
+      );
+    if (hasSelectedHidden) {
+      next[HIDDEN_CATEGORIES_COLLAPSE_ID] = false;
+      changed = true;
+    }
   }
   return changed ? next : collapsed;
 }

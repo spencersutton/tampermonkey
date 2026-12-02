@@ -4,11 +4,13 @@ import { useLayoutEffect, useState } from 'preact/hooks';
 import * as format from '../../../shared/format';
 import { KEYS } from '../../../shared/keys';
 import {
+  CATEGORY_MENU_COLLAPSE_ID,
   categoryCollapseId,
-  collapseUnfocusedCategories,
   focusedCategoryCollapseIds,
   groupCategories,
   groupFacets,
+  HIDDEN_CATEGORIES_COLLAPSE_ID,
+  syncCategoryCollapse,
   type CategoryGroup,
 } from '../../logic/categories';
 import { parseNum } from '../../logic/util';
@@ -300,16 +302,6 @@ function CategoryTreeNode(props: {
 
   const cid = categoryCollapseId(group.facet.value);
   const open = collapsed[cid] === false;
-  const selectParent = () => {
-    if (active) {
-      onChange([]);
-    } else {
-      onChange(values);
-      if (!open) {
-        setCollapsed({ ...collapsed, [cid]: false });
-      }
-    }
-  };
 
   let parentState = '';
   if (active) {
@@ -337,7 +329,7 @@ function CategoryTreeNode(props: {
           type="button"
           class={`cat-item ${parentState} ${count || active || hasActive ? '' : 'zero'}`}
           aria-current={active ? 'true' : undefined}
-          onClick={selectParent}
+          onClick={() => onChange(active ? [] : values)}
         >
           <span class="cat-label">{group.facet.label}</span>
           <span class="count">{format.num(count)}</span>
@@ -392,17 +384,18 @@ function CategoryTree(props: {
   const groups = groupCategories(facets);
   const selectedKey = selected.join('\0');
   const focusedKey = [...focusedCategoryCollapseIds(groups, selected)].toSorted().join('\0');
+  const hiddenKey = hiddenCategories.join('\0');
   const hasGroups = groups.length > 0;
   useLayoutEffect(() => {
     if (!hasGroups) {
       return;
     }
     const cur = getSetting(KEYS.collapsed);
-    const next = collapseUnfocusedCategories(cur, groups, selected);
+    const next = syncCategoryCollapse(cur, groups, selected, hiddenCategories);
     if (next !== cur) {
       setCollapsed(next);
     }
-  }, [selectedKey, focusedKey, hasGroups]);
+  }, [selectedKey, focusedKey, hiddenKey, hasGroups]);
   const visibleGroups = groups.filter(g => !hiddenSet.has(g.facet.value));
   const presentHidden = groups.filter(g => hiddenSet.has(g.facet.value));
   const presentHiddenValues = presentHidden.map(g => g.facet.value).toSet();
@@ -420,7 +413,7 @@ function CategoryTree(props: {
     (sum, g) => sum + groupFacets(g).reduce((s, f) => s + f.count, 0),
     0,
   );
-  const hiddenOpen = !collapsed['f-hidden-cats'];
+  const hiddenOpen = !collapsed[HIDDEN_CATEGORIES_COLLAPSE_ID];
 
   return (
     <div class="cat-tree" role="navigation" aria-label="Categories">
@@ -456,7 +449,9 @@ function CategoryTree(props: {
               type="button"
               class="excluded-types-toggle"
               aria-expanded={hiddenOpen}
-              onClick={() => setCollapsed({ ...collapsed, 'f-hidden-cats': hiddenOpen })}
+              onClick={() =>
+                setCollapsed({ ...collapsed, [HIDDEN_CATEGORIES_COLLAPSE_ID]: hiddenOpen })
+              }
             >
               <Icon name="expandMore" size={16} />
               <span class="muted small">Hidden ({hiddenGroups.length})</span>
@@ -468,7 +463,9 @@ function CategoryTree(props: {
           {hiddenOpen && (
             <CollapseRail
               label="hidden categories"
-              onCollapse={() => setCollapsed({ ...collapsed, 'f-hidden-cats': true })}
+              onCollapse={() =>
+                setCollapsed({ ...collapsed, [HIDDEN_CATEGORIES_COLLAPSE_ID]: true })
+              }
               bodyClass="cat-tree"
             >
               {hiddenGroups.map(g => (
@@ -596,7 +593,7 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
         </label>
       </Collapsible>
 
-      <Collapsible id="f-category" title="Category">
+      <Collapsible id={CATEGORY_MENU_COLLAPSE_ID} title="Category">
         <CategoryTree
           facets={facets}
           selected={view.categories}
