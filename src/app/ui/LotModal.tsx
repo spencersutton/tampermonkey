@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { attrKey, extractAttrs } from '../../shared/attrs';
 import { CDN } from '../../shared/constants';
@@ -396,36 +396,89 @@ export function LotAttrs({
   description?: Nullable<string>;
   onSelect: (key: string) => void;
 }) {
-  const entries = Object.entries(extractAttrs(lot, description ?? lot.description));
+  const desc = description ?? lot.description;
+  const entries = Object.entries(extractAttrs(lot, desc));
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const listRef = useRef<HTMLDListElement>(null);
+
+  useLayoutEffect(() => {
+    setExpanded(false);
+  }, [lot.id]);
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el || expanded) {
+      return;
+    }
+    const check = () => setOverflows(el.scrollHeight > el.clientHeight + 2);
+    check();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [lot.id, desc, entries.length, expanded]);
+
   if (!entries.length) {
     return null;
   }
+
+  const clamped = !expanded;
+  const onFocusIn = (e: FocusEvent) => {
+    const el = listRef.current;
+    if (!el || !clamped || !overflows || !(e.target instanceof HTMLElement)) {
+      return;
+    }
+    if (e.target.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom) {
+      setExpanded(true);
+    }
+  };
+
   return (
-    <dl class="lot-attrs" aria-label="Attributes">
-      {entries.map(([name, values]) => (
-        <div key={name}>
-          <dt>{name}</dt>
-          <dd>
-            {values.map((val, i) => {
-              const key = attrKey(name, val);
-              return (
-                <>
-                  {i > 0 && ', '}
-                  <button
-                    type="button"
-                    class="lot-attr-val"
-                    title={`Filter by ${name}: ${val}`}
-                    onClick={() => onSelect(key)}
-                  >
-                    {val}
-                  </button>
-                </>
-              );
-            })}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div class="lot-attrs-wrap">
+      <dl
+        ref={listRef}
+        class={`lot-attrs${clamped ? ' clamped' : ''}${clamped && overflows ? ' overflows' : ''}`}
+        aria-label="Attributes"
+        onFocusIn={onFocusIn}
+      >
+        {entries.map(([name, values]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>
+              {values.map((val, i) => {
+                const key = attrKey(name, val);
+                return (
+                  <>
+                    {i > 0 && ', '}
+                    <button
+                      type="button"
+                      class="lot-attr-val"
+                      title={`Filter by ${name}: ${val}`}
+                      onClick={() => onSelect(key)}
+                    >
+                      {val}
+                    </button>
+                  </>
+                );
+              })}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {(overflows || expanded) && (
+        <button
+          type="button"
+          class="btn-text lot-attrs-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(e => !e)}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
   );
 }
 

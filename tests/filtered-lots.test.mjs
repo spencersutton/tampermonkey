@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 
-import { Component, h, options } from 'preact';
+import { Component, h, options, render as mount } from 'preact';
 
 import { createTestServer } from './vite.mjs';
 
@@ -274,15 +274,25 @@ test('LotCard is dimmed in the main catalog but not in the filtered lots view', 
 
 test('LotAttrs renders every extracted attribute on the lot detail view and filters on click', async () => {
   const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+  const render = (component, props) => {
+    const vnode = h(component, props);
+    vnode.__c = new Component(vnode.props);
+    vnode.__c.__h = [];
+    options.__r(vnode);
+    const tree = vnode.type(vnode.props);
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+    return tree;
+  };
   const nodes = node => {
     if (node == null || typeof node !== 'object') return [];
     if (Array.isArray(node)) return node.flatMap(nodes);
     return [node, ...nodes(node.props?.children)];
   };
-  assert.equal(LotAttrs({ lot: lot(1, 'Plain item with no specs'), onSelect() {} }), null);
+  assert.equal(render(LotAttrs, { lot: lot(1, 'Plain item with no specs'), onSelect() {} }), null);
 
   const selected = [];
-  const tree = LotAttrs({
+  const tree = render(LotAttrs, {
     lot: lot(2, 'Milwaukee M18 3200 PSI 50 ft Black & Red Pressure Washer Hose'),
     onSelect: key => selected.push(key),
   });
@@ -302,6 +312,141 @@ test('LotAttrs renders every extracted attribute on the lot detail view and filt
   assert.ok(psiBtn);
   psiBtn.props.onClick();
   assert.deepEqual(selected, ['psi:3200 psi']);
+});
+
+test('LotAttrs clamps overflowing attributes behind a Show more / Show less toggle', async t => {
+  const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+
+  class FakeNode {
+    childNodes = [];
+    parentNode = null;
+    attrs = new Map();
+    listeners = new Map();
+    className = '';
+    onclick = null;
+    scrollHeight = 60;
+    clientHeight = 60;
+    constructor(tag = '') {
+      this.tagName = tag.toUpperCase();
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null;
+    }
+    get textContent() {
+      return this.childNodes.map(c => (c.nodeType === 3 ? c.data : c.textContent)).join('');
+    }
+    insertBefore(child, before) {
+      child.parentNode?.removeChild(child);
+      const i = before ? this.childNodes.indexOf(before) : -1;
+      this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, child);
+      child.parentNode = this;
+    }
+    removeChild(child) {
+      const i = this.childNodes.indexOf(child);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      child.parentNode = null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+      if (k === 'class') this.className = '';
+    }
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+  }
+
+  let resizeCb = null;
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevDebounce = options.debounceRendering;
+  let dlEl = null;
+  let overflowHeight = 60;
+
+  const makeEl = tag => {
+    const el = new FakeNode(tag);
+    if (tag === 'dl') {
+      dlEl = el;
+      Object.defineProperty(el, 'scrollHeight', { get: () => overflowHeight });
+      Object.defineProperty(el, 'clientHeight', {
+        get: () =>
+          el.className.includes('clamped') ? Math.min(overflowHeight, 98) : overflowHeight,
+      });
+    }
+    return el;
+  };
+
+  globalThis.document = {
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode(data) {
+      return { nodeType: 3, data: String(data), parentNode: null };
+    },
+  };
+  globalThis.ResizeObserver = class {
+    constructor(cb) {
+      resizeCb = cb;
+    }
+    observe() {}
+    disconnect() {
+      resizeCb = null;
+    }
+  };
+  options.debounceRendering = fn => fn();
+
+  const root = new FakeNode('div');
+  t.after(() => {
+    mount(null, root);
+    globalThis.document = prevDoc;
+    globalThis.ResizeObserver = prevRO;
+    options.debounceRendering = prevDebounce;
+  });
+
+  const findAll = (node, pred) => {
+    if (!node || node.nodeType === 3) return [];
+    return [...(pred(node) ? [node] : []), ...node.childNodes.flatMap(c => findAll(c, pred))];
+  };
+  const toggleBtn = () =>
+    findAll(root, n => n.tagName === 'BUTTON' && n.className.includes('lot-attrs-toggle'))[0];
+
+  const sample = lot(2, 'Milwaukee M18 3200 PSI 50 ft Black & Red Pressure Washer Hose');
+
+  // Fits within max-height: no toggle button and no fade class.
+  mount(h(LotAttrs, { lot: sample, onSelect() {} }), root);
+  assert.ok(dlEl);
+  assert.equal(dlEl.className, 'lot-attrs clamped');
+  assert.equal(toggleBtn(), undefined);
+
+  // Overflows (e.g. many attributes or narrow viewport resize): shows "Show more" and fade.
+  overflowHeight = 180;
+  resizeCb();
+  assert.equal(dlEl.className, 'lot-attrs clamped overflows');
+  let btn = toggleBtn();
+  assert.ok(btn);
+  assert.equal(btn.textContent, 'Show more');
+  assert.equal(btn.attrs.get('aria-expanded'), 'false');
+
+  // Clicking "Show more" removes clamping and switches button to "Show less".
+  btn.listeners.get('click').call(btn, { type: 'click' });
+  assert.equal(dlEl.className, 'lot-attrs');
+  btn = toggleBtn();
+  assert.ok(btn);
+  assert.equal(btn.textContent, 'Show less');
+  assert.equal(btn.attrs.get('aria-expanded'), 'true');
+
+  // Clicking "Show less" collapses back and keeps the toggle.
+  btn.listeners.get('click').call(btn, { type: 'click' });
+  assert.equal(dlEl.className, 'lot-attrs clamped overflows');
+  btn = toggleBtn();
+  assert.ok(btn);
+  assert.equal(btn.textContent, 'Show more');
+  assert.equal(btn.attrs.get('aria-expanded'), 'false');
 });
 
 test('cleanDescription strips Quantity, Lot Number, Brand, and Model lines and trims blank lines', async () => {
