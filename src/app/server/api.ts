@@ -48,6 +48,7 @@ async function callServer<T>(
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
+  timeout = API_TIMEOUT,
 ): Promise<T> {
   let res: Response;
   try {
@@ -55,7 +56,7 @@ async function callServer<T>(
       method,
       credentials: 'same-origin',
       cache: 'no-store',
-      signal: AbortSignal.timeout(API_TIMEOUT),
+      signal: AbortSignal.timeout(timeout),
       headers: {
         Accept: 'application/json',
         'X-TLX-Client': '1',
@@ -111,6 +112,15 @@ export const saveItemType = (lotId: number, itemType: string) =>
     lotId,
     itemType,
   });
+
+export const regenerateItemType = (lotId: number) =>
+  callServer<{ lotIds: number[]; itemType: string; seq: number }>(
+    'POST',
+    '/api/item-type/regenerate',
+    { lotId },
+    {},
+    65_000,
+  );
 
 export const fetchServerSettings = () =>
   callServer<{ values: Record<string, unknown> }>('GET', '/api/settings');

@@ -246,6 +246,71 @@ describe('/api/item-type', () => {
   });
 });
 
+describe('/api/item-type/regenerate', () => {
+  const regen = async (
+    s: Awaited<ReturnType<typeof setup>>,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) => {
+    const res = await s.post('/api/item-type/regenerate', body, headers);
+    return [res.status, await res.json()];
+  };
+
+  test('regenerates one lot via the labeller and returns updated lotIds and seq', async () => {
+    const llm = (async () =>
+      Response.json({
+        choices: [{ message: { content: '1: hammer drill' } }],
+      })) as unknown as typeof fetch;
+    const s = await setup({ llm });
+    await s.store.replaceAll([lot(1), lot(2, 'Saw')]);
+    await s.store.saveLotTypes([[lot(1), 'battery']], { manual: true });
+    const before = await s.store.seq();
+    expect(await regen(s, { lotId: 1 })).toEqual([
+      200,
+      { lotIds: [1], itemType: 'hammer drill', seq: before + 1 },
+    ]);
+    expect((await s.store.lot(1))?.itemType).toBe('hammer drill');
+    expect((await s.store.lot(2))?.itemType).toBeUndefined();
+  });
+
+  test('returns 503 when labelling is not configured, 404 for missing lot, and 502 on LLM failure', async () => {
+    const unconfigured = await setup();
+    await unconfigured.store.replaceAll([lot(1)]);
+    expect(await regen(unconfigured, { lotId: 1 })).toEqual([
+      503,
+      { error: 'Item type labelling is not configured' },
+    ]);
+
+    const failing = await setup({
+      llm: (() =>
+        Promise.resolve(new Response('rate limited', { status: 429 }))) as unknown as typeof fetch,
+    });
+    expect(await regen(failing, { lotId: 99 })).toEqual([404, { error: 'No such catalog lot' }]);
+    await failing.store.replaceAll([lot(1)]);
+    const [status, body] = await regen(failing, { lotId: 1 });
+    expect(status).toBe(502);
+    expect(body.error).toContain('429');
+  });
+
+  test('refuses bad lotIds and enforces CSRF and app password', async () => {
+    const s = await setup({
+      password: 'test-only-password',
+      llm: (async () =>
+        Response.json({
+          choices: [{ message: { content: '1: drill' } }],
+        })) as unknown as typeof fetch,
+    });
+    await s.store.replaceAll([lot(1)]);
+    expect(
+      (await s.request('/api/item-type/regenerate', { method: 'POST', body: '{}' })).status,
+    ).toBe(403);
+    expect((await regen(s, { lotId: 1 }))[0]).toBe(401);
+    await s.store.addSession('test-session');
+    expect((await regen(s, { lotId: 0 }, { Cookie: 'tlx_session=test-session' }))[0]).toBe(400);
+    expect((await regen(s, { lotId: 1 }, { Cookie: 'tlx_session=test-session' }))[0]).toBe(200);
+  });
+});
+
 describe('/api/history', () => {
   test('closed lots matching an open lot, most recent first', async () => {
     const { request, store } = await setup();

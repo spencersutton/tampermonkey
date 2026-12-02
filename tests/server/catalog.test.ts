@@ -282,4 +282,30 @@ describe('item type labeller', () => {
     await new Labeller(store, 'key', undefined, undefined, llm).labelAll();
     expect((await store.untypedItems()).length).toBe(1);
   });
+
+  test('labelLot regenerates a single lot, replacing an existing manual type', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([
+      rawLot({ id: 1, title: 'Cordless Drill' }),
+      rawLot({ id: 2, title: 'Table Saw' }),
+    ]);
+    await store.saveLotTypes([[{ title: 'Cordless Drill', category: { value: 'tools' } }, 'old']], {
+      manual: true,
+    });
+    const bodies: { messages: { content: string }[] }[] = [];
+    const llm = (async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ choices: [{ message: { content: '1: drill driver' } }] });
+    }) as typeof fetch;
+    const labeller = new Labeller(store, 'key', undefined, undefined, llm);
+    const lot1 = (await store.lot(1))!;
+    const result = await labeller.labelLot(lot1);
+    expect(result.itemType).toBe('drill driver');
+    expect(result.changed).toEqual(new Map([[1, 'drill driver']]));
+    expect(bodies.map(b => b.messages[1]!.content)).toEqual([
+      'Site category: Tools\nTypes already in use: old\n\nTitles:\n1: Cordless Drill',
+    ]);
+    expect((await store.lot(1))?.itemType).toBe('drill driver');
+    expect((await store.lot(2))?.itemType).toBeUndefined();
+  });
 });

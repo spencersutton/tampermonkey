@@ -1080,22 +1080,39 @@ export class Store {
 
   /**
    * Persist identity-aware labels and touch only changed effective assignments; returns the new
-   * types of the lots whose type changed, by lot id. Automatic labels never replace manual ones.
+   * types of the lots whose type changed, by lot id. Automatic labels never replace manual ones
+   * unless `replace` is true (explicit regeneration).
    */
   async saveLotTypes(
     labels: Iterable<[Item, string]>,
-    { manual = false } = {},
+    { manual = false, replace = false } = {},
   ): Promise<Map<number, string | null>> {
     return this.tx(async tx => {
       const previous = await this.typeAssignments(tx);
       const index = await this.typeIndex(tx);
       for (const [lot, label] of labels) {
         const record = index.match(lot);
-        if (!manual && record?.manual) {
+        if (!manual && !replace && record?.manual) {
           continue;
         }
         const identity = brandModelKey(lot);
         const [brand, model] = identity ? identity.split('\n') : ['', ''];
+        if (replace && !manual) {
+          if (identity) {
+            await this.run(
+              `UPDATE item_types SET manual = FALSE
+               WHERE (brand = $1 AND model = $2) OR (brand = '' AND model = '' AND title = $3)`,
+              [brand!, model!, lot.title],
+              tx,
+            );
+          } else {
+            await this.run(
+              'UPDATE item_types SET manual = FALSE WHERE title = $1',
+              [lot.title],
+              tx,
+            );
+          }
+        }
         await this.run(
           `INSERT INTO item_types (brand, model, title, type, category, at, manual)
            VALUES ($1, $2, $3, $4, $5, $6, $7)

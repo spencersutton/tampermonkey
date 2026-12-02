@@ -130,6 +130,7 @@ async function main() {
     session,
     catalog,
     history,
+    labeller,
     password,
     allowHosts: args['allow-host'],
     tls: Boolean(args['tls-cert']),

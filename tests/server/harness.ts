@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createApp } from '../../src/server/app';
 import { Catalog } from '../../src/server/catalog';
 import { History } from '../../src/server/history';
+import { Labeller } from '../../src/server/itemtypes';
 import { SiteSession } from '../../src/server/session';
 import { SiteApi } from '../../src/server/site';
 import { FakeSite } from './fake-site';
@@ -56,6 +57,8 @@ export interface Options {
   loggedIn?: boolean;
   /** Answer the site's API; by default, captured replies for their paths and a 404 otherwise. */
   site?: (call: SiteCall) => Response;
+  /** Answer the LLM API; when set, wires a Labeller into the app. */
+  llm?: typeof fetch;
 }
 
 export async function setup(options: Options = {}) {
@@ -98,11 +101,15 @@ export async function setup(options: Options = {}) {
     pulls.push(result);
     return result;
   };
+  const labeller = options.llm
+    ? new Labeller(store, 'test-key', undefined, undefined, options.llm)
+    : null;
   const app = createApp({
     store,
     session,
     catalog,
     history,
+    labeller,
     password: options.password ?? null,
     staticDir,
     siteFetch,

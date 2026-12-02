@@ -141,6 +141,24 @@ export class Labeller {
     log.info(`labelled ${done} of ${total} titles`);
   }
 
+  /** Regenerate the item type for one lot, replacing any existing label. */
+  async labelLot(lot: Lot): Promise<{ itemType: string; changed: Map<number, string | null> }> {
+    const types = await this.ask(
+      lot.category.label || 'Other',
+      [lot.title],
+      await this.store.commonTypes(lot.category.value, VOCAB),
+    );
+    const itemType = types.get(1);
+    if (!itemType) {
+      throw new LabelError('Model did not return an item type');
+    }
+    const changed = await this.store.saveLotTypes([[lot, itemType]], { replace: true });
+    if (changed.size) {
+      this.afterLabel();
+    }
+    return { itemType, changed };
+  }
+
   /** {1-based index into titles: type} from the model. */
   async ask(category: string, titles: string[], vocab: string[]): Promise<Map<number, string>> {
     const user = [

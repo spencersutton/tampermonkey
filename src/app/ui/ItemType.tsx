@@ -4,15 +4,33 @@ import { MAX_TYPE_LENGTH } from '../../shared/itemtype';
 import { itemTypeError, itemTypeSuggestions } from '../logic/catalog';
 import { errorMessage } from '../logic/util';
 import { lots } from '../server/catalog';
-import { setItemType } from '../server/source';
+import { regenerateLotItemType, regeneratingItemType, setItemType } from '../server/source';
 import { toast } from '../server/toast';
 import { Dialog } from './Dialog';
 import { hasModifierKey } from './dom';
 import { Icon } from './icons';
 import { hideItemType, modalActions, setView, storedView } from './state';
 
-export function ItemTypeActions({ lot }: { lot: Lot }) {
+export function ItemTypeActions({
+  lot,
+  allowRegenerate = false,
+}: {
+  lot: Lot;
+  allowRegenerate?: boolean;
+}) {
   const type = lot.itemType;
+  const regenerating = allowRegenerate && regeneratingItemType(lot.id);
+  const regenerate = async () => {
+    if (regenerating) {
+      return;
+    }
+    try {
+      const generated = await regenerateLotItemType(lot.id);
+      toast('good', `Item type regenerated: ${generated}`);
+    } catch (err) {
+      toast('bad', `Couldn’t regenerate item type: ${errorMessage(err)}`);
+    }
+  };
   return (
     <div class="item-type-row">
       {type && (
@@ -62,6 +80,19 @@ export function ItemTypeActions({ lot }: { lot: Lot }) {
         <Icon name="edit" size={14} />
         {!lot.itemType && <span>Set item type</span>}
       </button>
+      {allowRegenerate && (
+        <button
+          type="button"
+          class="icon-btn item-type-edit"
+          title={regenerating ? 'Regenerating item type…' : 'Regenerate item type'}
+          aria-label={regenerating ? 'Regenerating item type' : 'Regenerate item type'}
+          disabled={regenerating}
+          onClick={() => void regenerate()}
+        >
+          <Icon name="refresh" size={14} />
+          {regenerating && <span>Regenerating…</span>}
+        </button>
+      )}
     </div>
   );
 }

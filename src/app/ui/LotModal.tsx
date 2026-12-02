@@ -280,7 +280,7 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
             <span>Lot #{lot.lot_number}</span>
             {quantity != null && <span>Qty {format.num(quantity)}</span>}
           </div>
-          {getLot(lot.id) && <ItemTypeActions lot={lot} />}
+          {getLot(lot.id) && <ItemTypeActions lot={lot} allowRegenerate />}
           <LotAttrs
             lot={lot}
             description={description || lot.description}
