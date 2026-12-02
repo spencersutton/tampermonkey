@@ -327,4 +327,29 @@ describe('item type labeller', () => {
     expect((await store.lot(1))?.itemType).toBe('drill driver');
     expect((await store.lot(2))?.itemType).toBeUndefined();
   });
+
+  test('labelLot logs the raw reply to the console when the model returns no type', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([rawLot({ id: 1, title: 'Mystery Box' })]);
+    const llm = (async () =>
+      Response.json({
+        choices: [
+          { finish_reason: 'length', message: { content: null, reasoning: 'thinking...' } },
+        ],
+      })) as unknown as typeof fetch;
+    const labeller = new Labeller(store, 'key', undefined, 'test-model', llm);
+    const logged: string[] = [];
+    const origError = console.error;
+    console.error = (...args: unknown[]) => logged.push(args.map(String).join(' '));
+    try {
+      await expect(labeller.labelLot((await store.lot(1))!)).rejects.toThrow(
+        'Model did not return an item type',
+      );
+    } finally {
+      console.error = origError;
+    }
+    expect(
+      logged.some(line => line.includes('Mystery Box') && line.includes('finish_reason')),
+    ).toBe(true);
+  });
 });

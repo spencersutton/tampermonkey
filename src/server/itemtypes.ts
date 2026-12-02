@@ -172,11 +172,26 @@ export class Labeller {
 
   /** Regenerate the item type for one lot using its full details, replacing any existing label. */
   async labelLot(lot: Lot): Promise<{ itemType: string; changed: Map<number, string | null> }> {
-    const itemType = await this.askOne(
-      lot,
-      await this.store.commonTypes(lot.category.value, VOCAB),
-    );
+    let content: string;
+    let raw: unknown;
+    try {
+      ({ content, raw } = await this.completeOne(
+        lot,
+        await this.store.commonTypes(lot.category.value, VOCAB),
+      ));
+    } catch (e) {
+      if (e instanceof LabelError) {
+        log.warn(
+          `item type regeneration for lot ${lot.id} (${JSON.stringify(lot.title)}) with ${this.model} failed: ${e.message}`,
+        );
+      }
+      throw e;
+    }
+    const itemType = parseSingleReply(content);
     if (!itemType) {
+      log.warn(
+        `item type regeneration for lot ${lot.id} (${JSON.stringify(lot.title)}) with ${this.model} returned no type; content=${JSON.stringify(content)} response=${JSON.stringify(raw).slice(0, 1000)}`,
+      );
       throw new LabelError('Model did not return an item type');
     }
     const changed = await this.store.saveLotTypes([[lot, itemType]], { replace: true });
@@ -188,6 +203,11 @@ export class Labeller {
 
   /** Item type for one lot, using brand, model, and description when available. */
   async askOne(lot: Lot, vocab: string[]): Promise<string> {
+    const { content } = await this.completeOne(lot, vocab);
+    return parseSingleReply(content);
+  }
+
+  private async completeOne(lot: Lot, vocab: string[]): Promise<{ content: string; raw: unknown }> {
     const brand = lot.brand?.trim();
     const model = lot.model?.trim();
     const description = lot.description?.trim().slice(0, MAX_DESCRIPTION);
@@ -209,7 +229,7 @@ export class Labeller {
       temperature: 0,
       max_tokens: 64,
     };
-    return parseSingleReply(await this.complete(body));
+    return this.complete(body);
   }
 
   /** {1-based index into titles: type} from the model. */
@@ -230,10 +250,17 @@ export class Labeller {
       temperature: 0,
       max_tokens: 16 * titles.length + 50,
     };
-    return parseReply(await this.complete(body), titles.length);
+    const { content, raw } = await this.complete(body);
+    const types = parseReply(content, titles.length);
+    if (!types.size && titles.length) {
+      log.warn(
+        `item type labelling for ${titles.length} titles in ${JSON.stringify(category)} with ${this.model} returned no types; content=${JSON.stringify(content)} response=${JSON.stringify(raw).slice(0, 1000)}`,
+      );
+    }
+    return types;
   }
 
-  private async complete(body: unknown): Promise<string> {
+  private async complete(body: unknown): Promise<{ content: string; raw: unknown }> {
     let res: Response;
     try {
       res = await this.fetchImpl(this.url, {
@@ -261,8 +288,8 @@ export class Labeller {
     const choices = prop(d, 'choices');
     const content = prop(prop(Array.isArray(choices) ? choices[0] : null, 'message'), 'content');
     if (content === null || typeof content === 'string') {
-      return content ?? '';
+      return { content: content ?? '', raw: d };
     }
-    throw new LabelError('unexpected reply shape');
+    throw new LabelError(`unexpected reply shape: ${JSON.stringify(d).slice(0, 500)}`);
   }
 }
