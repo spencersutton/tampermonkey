@@ -974,7 +974,10 @@ export class Store {
     return (await this.get('SELECT 1 FROM lot_details WHERE lot_id = $1', [id])) !== null;
   }
 
-  /** Keep a lot's detail (RawLotDetail in src/shared/lot.ts), replacing the one fetched before. */
+  /**
+   * Keep a lot's detail (RawLotDetail in src/shared/lot.ts), updating an existing row without
+   * overwriting non-null brand or model.
+   */
   async saveLotDetail(d: Detail): Promise<void> {
     await this.tx(async tx => {
       const previous = await this.get<{
@@ -987,8 +990,8 @@ export class Store {
         [d.id],
         tx,
       );
-      const brand = (d.brand ?? '').trim() || null;
-      const model = (d.model ?? '').trim() || null;
+      const brand = previous?.brand ?? ((d.brand ?? '').trim() || null);
+      const model = previous?.model ?? ((d.model ?? '').trim() || null);
       const { description, quantity } = parseLotDescription(d.description);
       const identityChanged = !previous || previous.brand !== brand || previous.model !== model;
       const catalogChanged =
@@ -999,8 +1002,8 @@ export class Store {
          ON CONFLICT (lot_id) DO UPDATE SET
           auction_period = EXCLUDED.auction_period, title = EXCLUDED.title, status = EXCLUDED.status,
           current_price = EXCLUDED.current_price, description = EXCLUDED.description, quantity = EXCLUDED.quantity,
-          brand = EXCLUDED.brand, model = EXCLUDED.model, lot_fee = EXCLUDED.lot_fee,
-          fetched_at = EXCLUDED.fetched_at`,
+          brand = COALESCE(lot_details.brand, EXCLUDED.brand), model = COALESCE(lot_details.model, EXCLUDED.model),
+          lot_fee = EXCLUDED.lot_fee, fetched_at = EXCLUDED.fetched_at`,
         [
           d.id,
           d.auction_period ?? null,

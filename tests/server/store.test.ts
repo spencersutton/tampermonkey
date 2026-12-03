@@ -49,20 +49,23 @@ describe('brands and models from lot details', () => {
   });
 
   test('only brand, model or description changes publish catalog deltas', async () => {
-    await store.saveLotDetail({ id: 1, brand: 'Acme', description: 'Initial' });
+    await store.saveLotDetail({ id: 1, brand: null, description: 'Initial' });
     let before = await store.seq();
-    await store.saveLotDetail({ id: 1, brand: 'Acme', description: 'Initial', lot_fee: 5 });
+    await store.saveLotDetail({ id: 1, brand: null, description: 'Initial', lot_fee: 5 });
     expect(await store.seq()).toBe(before);
-    await store.saveLotDetail({ id: 1, brand: 'Acme', description: 'Updated' });
+    await store.saveLotDetail({ id: 1, brand: null, description: 'Updated' });
     expect((await store.changes(before)).lots.map(l => [l.id, l.description])).toEqual([
       [1, 'Updated'],
     ]);
     before = await store.seq();
-    await store.saveLotDetail({ id: 1, brand: 'Other', description: 'Updated' });
-    expect((await store.changes(before)).lots.map(l => [l.id, l.brand])).toEqual([[1, 'Other']]);
+    await store.saveLotDetail({ id: 1, brand: 'Acme', description: 'Updated' });
+    expect((await store.changes(before)).lots.map(l => [l.id, l.brand])).toEqual([[1, 'Acme']]);
     before = await store.seq();
+    await store.saveLotDetail({ id: 1, brand: 'Other', description: 'Updated' });
+    expect(await store.seq()).toBe(before);
     await store.saveLotDetail({ id: 1, brand: '', description: 'Updated' });
-    expect((await store.changes(before)).lots.map(l => [l.id, l.brand])).toEqual([[1, null]]);
+    expect(await store.seq()).toBe(before);
+    expect((await store.lot(1))?.brand).toBe('Acme');
   });
 
   test('cached details are there when a lot enters the catalog', async () => {
@@ -73,16 +76,26 @@ describe('brands and models from lot details', () => {
     expect(byId((await store.changes(0)).lots).get(4)?.brand).toBe('Already cached');
   });
 
-  test('model-only changes and removals publish deltas', async () => {
+  test('non-null brand and model are preserved, while null values can be filled in', async () => {
     await store.saveLotDetail({ id: 1, brand: null, model: 'D-1' });
     let before = await store.seq();
     await store.saveLotDetail({ id: 1, brand: null, model: ' D-1 ', lot_fee: 3 });
     expect(await store.seq()).toBe(before);
     await store.saveLotDetail({ id: 1, brand: null, model: 'D-2' });
-    expect((await store.changes(before)).lots.map(l => [l.id, l.model])).toEqual([[1, 'D-2']]);
-    before = await store.seq();
+    expect(await store.seq()).toBe(before);
     await store.saveLotDetail({ id: 1, brand: null, model: null });
-    expect((await store.changes(before)).lots.map(l => [l.id, l.model])).toEqual([[1, null]]);
+    expect(await store.seq()).toBe(before);
+    await store.saveLotDetail({ id: 1, brand: 'Acme', model: 'D-2' });
+    expect((await store.changes(before)).lots.map(l => [l.id, l.brand, l.model])).toEqual([
+      [1, 'Acme', 'D-1'],
+    ]);
+
+    await store.saveLotDetail({ id: 2, brand: 'Acme', model: null });
+    before = await store.seq();
+    await store.saveLotDetail({ id: 2, brand: 'Other', model: 'D-2' });
+    expect((await store.changes(before)).lots.map(l => [l.id, l.brand, l.model])).toEqual([
+      [2, 'Acme', 'D-2'],
+    ]);
   });
 });
 

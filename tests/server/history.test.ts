@@ -60,13 +60,17 @@ async function stores(schema = db.nextSchema()) {
 describe('stored matching', () => {
   test('groups are stored, and late details regroup with a catalog delta', async () => {
     const { store, history, addOpen, groupOf } = await stores();
-    await addOpen(item(1), item(2, 'Different title'), item(3, 'Saw', { model: 'S-1' }));
+    await addOpen(
+      item(1),
+      item(2, 'Different title', { model: null }),
+      item(3, 'Saw', { model: 'S-1' }),
+    );
     await history.refresh();
-    expect(await Promise.all([1, 2, 3].map(groupOf))).toEqual([1, 1, undefined]);
+    expect(await Promise.all([1, 2, 3].map(groupOf))).toEqual([undefined, undefined, undefined]);
     let before = await store.seq();
-    await store.saveLotDetail(item(2, 'Different title', { model: 'D-200' }));
+    await store.saveLotDetail(item(2, 'Different title'));
     await history.refresh();
-    expect(await Promise.all([1, 2].map(groupOf))).toEqual([undefined, undefined]);
+    expect(await Promise.all([1, 2].map(groupOf))).toEqual([1, 1]);
     expect(new Set((await store.changes(before)).lots.map(l => l.id))).toEqual(new Set([1, 2]));
     before = await store.seq();
     await history.refresh();
@@ -147,19 +151,20 @@ describe('identity', () => {
 
   test('saved identity changes rebuild the history index and publish updated past closes', async () => {
     const { schema, store, history, addOpen, addClosed } = await stores();
-    await addOpen(sold(10, 'Open tool'));
-    await addClosed(sold(1, 'Old listing', { model: 'D-200' }));
+    await addOpen(sold(10, 'Open tool'), sold(12, 'Old listing', { model: null }));
+    await addClosed(sold(1, 'Old listing', { model: null }));
     await history.refresh();
     expect(await store.lot(10)).not.toHaveProperty('pastCloses');
+    expect((await store.lot(12))?.pastCloses?.n).toBe(1);
     const before = await store.seq();
     await store.saveLotDetail(sold(1, 'Old listing'));
     await history.refresh();
     const changed = (await store.changes(before)).lots;
     expect(changed.map(l => l.id)).toEqual([10]);
     expect(changed[0]?.pastCloses?.n).toBe(1);
-    await store.saveLotDetail(sold(10, 'Open tool', { model: 'D-300' }));
+    await store.saveLotDetail(sold(12, 'Old listing', { model: 'D-300' }));
     await history.refresh();
-    expect(await store.lot(10)).not.toHaveProperty('pastCloses');
+    expect(await store.lot(12)).not.toHaveProperty('pastCloses');
     expect(await new History(await db.openStore(schema), noSite).closesFor(sold(11))).toEqual(
       await history.closesFor(sold(11)),
     );
@@ -246,7 +251,7 @@ describe('identity', () => {
     await store.replaceAll(pulled);
     expect(await store.seq()).toBe(before);
     await store.saveLotDetail(sold(2, 'Other title', { model: 'Different' }));
-    expect(await store.lot(2)).not.toHaveProperty('itemType');
+    expect((await store.lot(2))?.itemType).toBe('driver'); // non-null model is not overwritten
   });
 
   test('the labeller asks once per known identity, and a correction made meanwhile wins', async () => {
