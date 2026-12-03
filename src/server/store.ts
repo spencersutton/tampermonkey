@@ -1,8 +1,8 @@
 // PostgreSQL storage (via Bun.SQL): the catalog, catalog meta, synced
 // settings, the site login cookies, sessions of this app's own password login,
 // item types, every lot that has left the catalog with its final price, and
-// the last detail fetched for each lot (description, brand/model, bid
-// history), kept after the lot closes.
+// the last detail fetched for each lot (description, quantity, brand/model),
+// kept after the lot closes.
 //
 // A lot is a row of `lots` with its site category, condition and location in
 // lookup tables, its images in `lot_images`, its item type joined from
@@ -55,7 +55,7 @@ const SCHEMA_STATEMENTS = [
     first_seen_at BIGINT, past_close_count INTEGER NOT NULL DEFAULT 0, group_id BIGINT
   )`,
   'CREATE INDEX IF NOT EXISTS lots_seq ON lots (seq)',
-  'CREATE INDEX IF NOT EXISTS lots_title ON lots (title)',
+  'DROP INDEX IF EXISTS lots_title',
   `CREATE TABLE IF NOT EXISTS lot_images (
     lot_id BIGINT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, thumb TEXT, card TEXT, large TEXT,
     PRIMARY KEY (lot_id, position)
@@ -93,12 +93,17 @@ const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS closed_lots_pending ON closed_lots (final, ends_at)',
   'CREATE INDEX IF NOT EXISTS closed_lots_ends_at ON closed_lots (ends_at DESC NULLS LAST, id DESC)',
   `CREATE TABLE IF NOT EXISTS lot_details (
-    lot_id BIGINT PRIMARY KEY, auction_period TEXT, title TEXT NOT NULL, status TEXT, current_price DOUBLE PRECISION, description TEXT,
-    quantity INTEGER, brand TEXT, model TEXT, lot_fee DOUBLE PRECISION, fetched_at BIGINT NOT NULL
+    lot_id BIGINT PRIMARY KEY, description TEXT, quantity INTEGER, brand TEXT, model TEXT
   )`,
   'ALTER TABLE lot_details ADD COLUMN IF NOT EXISTS quantity INTEGER',
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS images',
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS bid_history',
+  'ALTER TABLE lot_details DROP COLUMN IF EXISTS auction_period',
+  'ALTER TABLE lot_details DROP COLUMN IF EXISTS title',
+  'ALTER TABLE lot_details DROP COLUMN IF EXISTS status',
+  'ALTER TABLE lot_details DROP COLUMN IF EXISTS current_price',
+  'ALTER TABLE lot_details DROP COLUMN IF EXISTS lot_fee',
+  'ALTER TABLE lot_details DROP COLUMN IF EXISTS fetched_at',
 ];
 
 // lots: ends_at is the site's ISO 8601 text; is_leading and your_max_bid are
@@ -450,14 +455,9 @@ export interface Item {
 /** A lot detail as saved (RawLotDetail in src/shared/lot.ts; tests may leave fields out). */
 export interface Detail {
   id: number;
-  auction_period?: string | null;
-  title?: string;
-  status?: string | null;
-  current_price?: number | null;
   description?: Nullable<string>;
   brand?: Nullable<string>;
   model?: Nullable<string>;
-  lot_fee?: number | null;
 }
 
 /** Ends at, as the epoch ms closed_lots keeps. */
@@ -1520,26 +1520,11 @@ export class Store {
         const catalogChanged =
           identityChanged || previous.description !== description || previous.quantity !== quantity;
         await this.run(
-          `INSERT INTO lot_details (lot_id, auction_period, title, status, current_price, description, quantity, brand, model,
-            lot_fee, fetched_at) VALUES ${valuePlaceholders(1, 11)}
+          `INSERT INTO lot_details (lot_id, description, quantity, brand, model) VALUES ${valuePlaceholders(1, 5)}
            ON CONFLICT (lot_id) DO UPDATE SET
-            auction_period = EXCLUDED.auction_period, title = EXCLUDED.title, status = EXCLUDED.status,
-            current_price = EXCLUDED.current_price, description = EXCLUDED.description, quantity = EXCLUDED.quantity,
-            brand = COALESCE(lot_details.brand, EXCLUDED.brand), model = COALESCE(lot_details.model, EXCLUDED.model),
-            lot_fee = EXCLUDED.lot_fee, fetched_at = EXCLUDED.fetched_at`,
-          [
-            d.id,
-            d.auction_period ?? null,
-            d.title || '',
-            d.status ?? null,
-            d.current_price ?? null,
-            description,
-            quantity,
-            brand,
-            model,
-            d.lot_fee ?? null,
-            Date.now(),
-          ],
+            description = EXCLUDED.description, quantity = EXCLUDED.quantity,
+            brand = COALESCE(lot_details.brand, EXCLUDED.brand), model = COALESCE(lot_details.model, EXCLUDED.model)`,
+          [d.id, description, quantity, brand, model],
           tx,
         );
         if (
@@ -1560,18 +1545,13 @@ export class Store {
   }
 
   /** Saved item details only; never serve archived auction or account state as current. */
-  async lotMetadata(id: number, auctionPeriod: string): Promise<LotMetadata | null> {
+  async lotMetadata(id: number): Promise<LotMetadata | null> {
     const row = await this.get<{
       description: string | null;
       quantity: number | null;
       brand: string | null;
       model: string | null;
-      lot_fee: number | null;
-    }>(
-      `SELECT description, quantity, brand, model, lot_fee FROM lot_details
-       WHERE lot_id = $1 AND auction_period = $2`,
-      [id, auctionPeriod],
-    );
+    }>('SELECT description, quantity, brand, model FROM lot_details WHERE lot_id = $1', [id]);
     if (!row) {
       return null;
     }
@@ -1579,7 +1559,6 @@ export class Store {
       description: row.description ?? '',
       brand: row.brand,
       model: row.model,
-      lot_fee: row.lot_fee,
     };
     if (row.quantity !== null) {
       metadata.quantity = row.quantity;

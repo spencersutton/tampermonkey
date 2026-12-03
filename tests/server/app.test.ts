@@ -183,7 +183,7 @@ describe('/backend proxy', () => {
     };
     const res = await request(DETAIL.request.path);
     expect(await res.json()).toEqual(raw);
-    expect(await store.lotMetadata(raw.id, raw.auction_period)).toMatchObject({
+    expect(await store.lotMetadata(raw.id)).toMatchObject({
       brand: raw.brand,
       quantity: 1,
       description: raw.description

@@ -136,27 +136,24 @@ describe('/api/settings', () => {
 });
 
 describe('/api/lot-metadata', () => {
-  test('saved item details only, never from the site, and only for the right period', async () => {
+  test('saved item details only, never from the site', async () => {
     const { request, store, siteCalls } = await setup();
     await store.saveLotDetail({
       id: 1,
-      auction_period: 'test',
       description: 'Saved',
       brand: 'Acme',
       model: 'D1',
-      lot_fee: 2,
     });
     const get = async (query: string) => {
       const res = await request(`/api/lot-metadata?${query}`);
       return [res.status, await res.json()];
     };
-    expect(await get('id=1&auctionPeriod=test')).toEqual([
+    expect(await get('id=1')).toEqual([
       200,
-      { metadata: { description: 'Saved', brand: 'Acme', model: 'D1', lot_fee: 2 } },
+      { metadata: { description: 'Saved', brand: 'Acme', model: 'D1' } },
     ]);
-    expect(await get('id=99&auctionPeriod=test')).toEqual([200, { metadata: null }]);
-    expect(await get('id=1&auctionPeriod=other')).toEqual([200, { metadata: null }]);
-    for (const query of ['', 'id=1', 'id=0&auctionPeriod=test', 'id=bad&auctionPeriod=test']) {
+    expect(await get('id=99')).toEqual([200, { metadata: null }]);
+    for (const query of ['', 'id=0', 'id=bad']) {
       expect((await get(query))[0]).toBe(400);
     }
     expect(siteCalls).toEqual([]);
@@ -164,16 +161,15 @@ describe('/api/lot-metadata', () => {
 
   test('it obeys the app guards', async () => {
     const { request, store } = await setup({ password: 'fixture-password' });
-    expect((await request('/api/lot-metadata?id=1&auctionPeriod=test')).status).toBe(401);
+    expect((await request('/api/lot-metadata?id=1')).status).toBe(401);
     await store.addSession('fixture-session');
-    const res = await request('/api/lot-metadata?id=1&auctionPeriod=test', {
+    const res = await request('/api/lot-metadata?id=1', {
       headers: { Cookie: 'tlx_session=fixture-session' },
     });
     expect(res.status).toBe(200);
-    expect(
-      (await request('/api/lot-metadata?id=1&auctionPeriod=test', { host: 'untrusted.example' }))
-        .status,
-    ).toBe(401);
+    expect((await request('/api/lot-metadata?id=1', { host: 'untrusted.example' })).status).toBe(
+      401,
+    );
   });
 });
 
@@ -425,24 +421,18 @@ describe('/api/closed-lots', () => {
     await store.replaceAll(closedInput);
     await store.saveLotDetail({
       id: 101,
-      auction_period: 'p1',
-      title: 'DeWalt 20V Cordless Drill',
       brand: 'DeWalt',
       model: 'DCD771',
       description: 'Quantity: 2, Brushless motor included',
     });
     await store.saveLotDetail({
       id: 102,
-      auction_period: 'p1',
-      title: 'DeWalt 20V Cordless Drill Kit',
       brand: 'DEWALT',
       model: 'DCD771',
       description: 'Includes charger',
     });
     await store.saveLotDetail({
       id: 103,
-      auction_period: 'p1',
-      title: 'Milwaukee Impact Driver',
       brand: 'Milwaukee',
       model: '2853-20',
       description: 'Bare tool only',

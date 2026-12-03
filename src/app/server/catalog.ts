@@ -82,7 +82,7 @@ onAuthChange(() => details.clear());
 export const cachedMetadata = (id: number) => metadata.get(id);
 
 /** Reuse the server's item metadata even after the price cache expires or a bid invalidates it. */
-export function loadMetadata(lot: Pick<Lot, 'id' | 'auction_period'>): Promise<LotMetadata | null> {
+export function loadMetadata(lot: Pick<Lot, 'id'>): Promise<LotMetadata | null> {
   const hit = metadata.get(lot.id);
   if (hit) {
     return Promise.resolve(hit);
@@ -91,7 +91,7 @@ export function loadMetadata(lot: Pick<Lot, 'id' | 'auction_period'>): Promise<L
   if (pending) {
     return pending;
   }
-  const promise = fetchLotMetadata(lot.auction_period, lot.id)
+  const promise = fetchLotMetadata(lot.id)
     .then(saved => {
       // A concurrent live response is newer than the saved copy.
       const current = metadata.get(lot.id);
@@ -177,7 +177,6 @@ export function loadDetail(
         quantity,
         brand: d.brand,
         model: d.model,
-        lot_fee: d.lot_fee,
       });
       details.set(lot.id, { at: Temporal.Now.instant(), data: d });
       batch(() => {

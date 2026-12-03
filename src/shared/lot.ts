@@ -79,7 +79,6 @@ export interface LotMetadata {
   quantity?: number | null | undefined;
   brand: string | null;
   model: string | null;
-  lot_fee: number | null;
 }
 
 const LEADING_QUANTITY = /^\s*Quantity:\s*(\d+),?\s*/i;

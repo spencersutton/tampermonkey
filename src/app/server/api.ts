@@ -164,13 +164,9 @@ export const saveServerSetting = (key: string, value: unknown) =>
   callServer<{ rev?: number }>('PUT', `/api/settings/${encodeURIComponent(key)}`, { value });
 
 /** Read persisted item metadata without asking the site or returning stale auction state. */
-export async function fetchLotMetadata(
-  auctionPeriod: string,
-  id: number,
-): Promise<LotMetadata | null> {
-  const query = new URLSearchParams({ id: String(id), auctionPeriod });
+export async function fetchLotMetadata(id: number): Promise<LotMetadata | null> {
   const reply = await get<{ metadata: LotMetadata | null }>(
-    `/api/lot-metadata?${query}`,
+    `/api/lot-metadata?id=${id}`,
     undefined,
     '',
   );

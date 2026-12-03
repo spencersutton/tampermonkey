@@ -34,7 +34,7 @@ describe('Details', () => {
       lot(4, { auction_period: '' }),
     ]);
     // Lot 2 already has a saved detail; it should not be requested.
-    await store.saveLotDetail({ id: 2, auction_period: 'p1', title: 'Item 2', brand: 'Saved' });
+    await store.saveLotDetail({ id: 2, brand: 'Saved' });
     const beforeSeq = await store.seq();
 
     const paths: string[] = [];
@@ -83,8 +83,6 @@ describe('Details', () => {
         // Simulate the browser fetching visible lot 2 while lot 1 is in flight.
         await store.saveLotDetail({
           id: 2,
-          auction_period: 'p1',
-          title: 'Item 2',
           brand: 'FromTab',
         });
       }
@@ -139,7 +137,7 @@ describe('Details', () => {
       lot(1, { ends_at: '2030-01-01T00:00:00Z' }),
       lot(2, { ends_at: '2030-01-02T00:00:00Z' }),
     ]);
-    await store.saveLotDetail({ id: 2, auction_period: 'p1', title: 'Item 2', brand: 'Saved' });
+    await store.saveLotDetail({ id: 2, brand: 'Saved' });
 
     const requested: number[] = [];
     const site = new SiteApi((async (input: string | URL | Request) => {
@@ -198,7 +196,7 @@ describe('Details', () => {
       );
 
       // Save the invalid lot so nothing remains pending, then verify up-to-date log mentions skipped 404s.
-      await store.saveLotDetail({ id: 3, auction_period: 'p1', title: 'Item 3' });
+      await store.saveLotDetail({ id: 3 });
       lines.length = 0;
       expect(await details.fetchMissing()).toBe(0);
       expect(

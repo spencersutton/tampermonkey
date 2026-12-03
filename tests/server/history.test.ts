@@ -318,9 +318,7 @@ describe('final prices', () => {
     expect(after.has(3)).toBe(false); // back in the catalog: the next pull has it
     expect(after.get(4)).toMatchObject({ final: false, price: 20 });
     expect(await store.pendingCloses(Date.now())).toEqual([]);
-    expect((await store.lotMetadata(1, detail['auction_period'] as string))?.brand).toBe(
-      detail['brand'] as string,
-    );
+    expect((await store.lotMetadata(1))?.brand).toBe(detail['brand'] as string);
   });
 
   test('a failing site stops the run, leaving the rest for next time', async () => {

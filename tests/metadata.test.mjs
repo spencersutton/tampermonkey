@@ -43,8 +43,6 @@ const saved = {
   description: 'Saved description',
   brand: 'Acme',
   model: 'D1',
-  lot_fee: 2,
-  images: [],
 };
 const lot = id => ({ id, auction_period: 'test' });
 
@@ -73,10 +71,7 @@ test('saved metadata arrives before live details, without changing price or acco
   assert.equal(cachedMetadata(101).description, 'Fresh description');
   assert.equal(lots.peek().get(101).current_price, 20);
   assert.equal(cachedDetail(101).bid_history.length, 1);
-  assert.deepEqual(requests, [
-    '/api/lot-metadata?id=101&auctionPeriod=test',
-    '/backend/v1/auctions/lots/test/101/',
-  ]);
+  assert.deepEqual(requests, ['/api/lot-metadata?id=101', '/backend/v1/auctions/lots/test/101/']);
 });
 
 test('auction expiry and bid invalidation retain reusable metadata but not stale bid history', async t => {

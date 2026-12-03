@@ -51,7 +51,7 @@ describe('brands and models from lot details', () => {
   test('only brand, model or description changes publish catalog deltas', async () => {
     await store.saveLotDetail({ id: 1, brand: null, description: 'Initial' });
     let before = await store.seq();
-    await store.saveLotDetail({ id: 1, brand: null, description: 'Initial', lot_fee: 5 });
+    await store.saveLotDetail({ id: 1, brand: null, description: 'Initial' });
     expect(await store.seq()).toBe(before);
     await store.saveLotDetail({ id: 1, brand: null, description: 'Updated' });
     expect((await store.changes(before)).lots.map(l => [l.id, l.description])).toEqual([
@@ -79,7 +79,7 @@ describe('brands and models from lot details', () => {
   test('non-null brand and model are preserved, while null values can be filled in', async () => {
     await store.saveLotDetail({ id: 1, brand: null, model: 'D-1' });
     let before = await store.seq();
-    await store.saveLotDetail({ id: 1, brand: null, model: ' D-1 ', lot_fee: 3 });
+    await store.saveLotDetail({ id: 1, brand: null, model: ' D-1 ' });
     expect(await store.seq()).toBe(before);
     await store.saveLotDetail({ id: 1, brand: null, model: 'D-2' });
     expect(await store.seq()).toBe(before);
@@ -123,7 +123,6 @@ describe('lot metadata', () => {
     description: 'Saved description',
     brand: 'Acme',
     model: 'D1',
-    lot_fee: 2,
   };
 
   test('metadata survives restart and lot removal, without auction or account fields', async () => {
@@ -133,14 +132,59 @@ describe('lot metadata', () => {
     await store.saveLotDetail(raw);
     await store.replaceAll([]);
     const reopened = await db.openStore(schema);
-    expect(await reopened.lotMetadata(1, 'test')).toEqual(expected);
-    expect(await reopened.lotMetadata(1, 'different-period')).toBeNull();
-    expect(await reopened.lotMetadata(2, 'test')).toBeNull();
+    expect(await reopened.lotMetadata(1)).toEqual(expected);
+    expect(await reopened.lotMetadata(2)).toBeNull();
     await reopened.saveLotDetail({ ...raw, description: 'Corrected' });
-    expect(await reopened.lotMetadata(1, 'test')).toEqual({
+    expect(await reopened.lotMetadata(1)).toEqual({
       ...expected,
       description: 'Corrected',
     });
+  });
+
+  test('opening a legacy schema drops dead lot_details columns and lots_title while keeping data', async () => {
+    const schema = db.nextSchema();
+    const setup = new SQL({ url: db.url, max: 1 });
+    try {
+      await setup.unsafe(`CREATE SCHEMA "${schema}"`);
+      await setup.unsafe(`SET search_path TO "${schema}"`);
+      await setup.unsafe(
+        'CREATE TABLE lots (id BIGINT PRIMARY KEY, seq BIGINT NOT NULL, title TEXT NOT NULL, lot_number TEXT NOT NULL, is_transferable BOOLEAN NOT NULL, is_watchlisted BOOLEAN NOT NULL, has_bid BOOLEAN NOT NULL, past_close_count INTEGER NOT NULL DEFAULT 0)',
+      );
+      await setup.unsafe('CREATE INDEX lots_title ON lots (title)');
+      await setup.unsafe(`CREATE TABLE lot_details (
+        lot_id BIGINT PRIMARY KEY, auction_period TEXT, title TEXT NOT NULL, status TEXT,
+        current_price DOUBLE PRECISION, description TEXT, quantity INTEGER, brand TEXT,
+        model TEXT, lot_fee DOUBLE PRECISION, fetched_at BIGINT NOT NULL
+      )`);
+      await setup.unsafe(
+        `INSERT INTO lot_details (lot_id, auction_period, title, status, current_price, description, quantity, brand, model, lot_fee, fetched_at)
+         VALUES (7, '2026-10', 'Drill', 'live', 15, 'Cordless', 2, 'Acme', 'D7', 1, 1000)`,
+      );
+    } finally {
+      await setup.close();
+    }
+
+    const store = await db.openStore(schema);
+    expect(await store.lotMetadata(7)).toEqual({
+      description: 'Cordless',
+      quantity: 2,
+      brand: 'Acme',
+      model: 'D7',
+    });
+    const cols = [
+      ...(await store.sql.unsafe(
+        'SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position',
+        [schema, 'lot_details'],
+      )),
+    ].map(r => (r as { column_name: string }).column_name);
+    expect(cols).toEqual(['lot_id', 'description', 'quantity', 'brand', 'model']);
+    const idx = [
+      ...(await store.sql.unsafe(
+        'SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND indexname = $2',
+        [schema, 'lots_title'],
+      )),
+    ];
+    expect(idx).toEqual([]);
   });
 
   test('leading Quantity and trailing Lot Number/Brand are stripped from description', async () => {
@@ -166,19 +210,19 @@ describe('lot metadata', () => {
       description: 'No boilerplate here.',
     });
 
-    expect(await store.lotMetadata(10, 'test')).toMatchObject({
+    expect(await store.lotMetadata(10)).toMatchObject({
       description: 'Impact driver kit.',
       quantity: 6,
     });
-    expect(await store.lotMetadata(11, 'test')).toMatchObject({
+    expect(await store.lotMetadata(11)).toMatchObject({
       description: 'Box of bolts.',
       quantity: 24,
     });
-    expect(await store.lotMetadata(12, 'test')).toMatchObject({
+    expect(await store.lotMetadata(12)).toMatchObject({
       description: '',
       quantity: 3,
     });
-    const noQty = await store.lotMetadata(13, 'test');
+    const noQty = await store.lotMetadata(13);
     expect(noQty?.description).toBe('No boilerplate here.');
     expect(noQty).not.toHaveProperty('quantity');
 

@@ -32,7 +32,7 @@ import type { RawLotDetail } from '../shared/lot';
 //     POST /api/site-logout
 //     GET  /api/catalog?since=N   lots changed after sequence N, the id list, and pull status
 //     POST /api/pull              start a full pull if one is allowed
-//     GET  /api/lot-metadata?id=N&auctionPeriod=P   saved item details, without asking the site
+//     GET  /api/lot-metadata?id=N   saved item details, without asking the site
 //     GET  /api/settings          every synced setting, with the revision
 //     PUT  /api/settings/<key>    {"value": ...}; last write wins
 //     PUT  /api/item-type         {"lotId", "itemType"}; correct every listing of the same item; replies with their lotIds
@@ -339,11 +339,10 @@ export function createApp(deps: Deps) {
   });
   app.get('/api/lot-metadata', async c => {
     const id = integer(c.req.query('id'));
-    const period = c.req.query('auctionPeriod') ?? '';
-    if (id === null || id <= 0 || id > MAX_ID || !period) {
-      throw new BadRequest('Expected a positive lot id and auctionPeriod');
+    if (id === null || id <= 0 || id > MAX_ID) {
+      throw new BadRequest('Expected a positive lot id');
     }
-    return json({ metadata: await store.lotMetadata(id, period) });
+    return json({ metadata: await store.lotMetadata(id) });
   });
   app.post('/api/pull', async () =>
     json({ result: await catalog.requestPull(), ...(await status()) }),
