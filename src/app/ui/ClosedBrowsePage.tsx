@@ -30,6 +30,7 @@ import {
   closedRetailPct,
   closedSearchTerms,
   closedThumbPath,
+  closedTypeQuery,
   DEFAULT_CLOSED_FILTERS,
   type ClosedBrowseFilters,
   type ClosedBrowseNav,
@@ -286,7 +287,7 @@ export function ClosedBrowsePage() {
             ref={searchInputRef}
             class="search"
             type="search"
-            placeholder="Search closed lots by title, brand, model or ID…"
+            placeholder="Search closed lots by title, type, brand, model or ID…"
             aria-label="Search closed lots"
             value={searchDraft}
             onInput={e => onSearchInput(e.currentTarget.value)}
@@ -434,7 +435,7 @@ export function ClosedBrowsePage() {
                         brands: [brand.trim().replace(/\s+/g, ' ').toLowerCase()],
                       })
                     }
-                    onItemType={type => updateFilters({ q: type })}
+                    onItemType={type => updateFilters({ q: closedTypeQuery(type) })}
                   />
                 ))}
               </ol>
@@ -932,10 +933,10 @@ function ClosedBrowseRow(props: {
                 <button
                   type="button"
                   class="link-button"
-                  title={`Search closed lots for “${item.itemType}”`}
+                  title={`Filter closed lots by type “${item.itemType}”`}
                   onClick={() => onItemType(item.itemType!)}
                 >
-                  {item.itemType}
+                  <MarkTerms text={item.itemType} regex={highlightRe} />
                 </button>
                 {' · '}
               </>
@@ -1368,7 +1369,7 @@ function ClosedLotModalContent({
                   <button
                     type="button"
                     class="link-button"
-                    onClick={() => onSearchQuery(lot.itemType!)}
+                    onClick={() => onSearchQuery(closedTypeQuery(lot.itemType!))}
                   >
                     {lot.itemType}
                   </button>

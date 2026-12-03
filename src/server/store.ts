@@ -306,15 +306,22 @@ interface ClosedBrowseRow {
 }
 
 const BRAND_KEY_SQL = `lower(regexp_replace(btrim(d.brand), '\\s+', ' ', 'g'))`;
-const SEARCH_TERMS_RE = /"([^"]+)"|(\S+)/g;
+const SEARCH_TERMS_RE = /(type:)?(?:"([^"]+)"|(\S+))/gi;
 
-/** Split a search string into quoted phrases and plain words (capped at 12 terms). */
-function parseSearchTerms(q: string): string[] {
-  const out: string[] = [];
+interface SearchTerm {
+  field: 'any' | 'type';
+  value: string;
+  typeIds: number[];
+}
+
+/** Split a search string into plain words, quoted phrases, and optional `type:` terms (max 12). */
+function parseSearchTerms(q: string): Omit<SearchTerm, 'typeIds'>[] {
+  const out: Omit<SearchTerm, 'typeIds'>[] = [];
   for (const m of q.matchAll(SEARCH_TERMS_RE)) {
-    const term = (m[1] ?? m[2] ?? '').trim();
-    if (term) {
-      out.push(term);
+    const field: 'any' | 'type' = m[1] ? 'type' : 'any';
+    const value = (m[2] ?? m[3] ?? '').trim();
+    if (value) {
+      out.push({ field, value });
       if (out.length >= 12) {
         break;
       }
@@ -329,6 +336,7 @@ type ClosedFacetDim = 'category' | 'condition' | 'location' | 'brand';
 
 function buildClosedWhere(
   query: ClosedBrowseQuery,
+  terms: SearchTerm[],
   omit?: ClosedFacetDim,
 ): { where: string; params: Param[]; needsDetails: boolean } {
   const parts: string[] = [];
@@ -339,11 +347,18 @@ function buildClosedWhere(
     return `$${params.length}`;
   };
 
-  const terms = query.q ? parseSearchTerms(query.q) : [];
   if (terms.length) {
-    needsDetails = true;
     for (const term of terms) {
-      const pat = push(`%${escapeLike(term)}%`);
+      if (term.field === 'type') {
+        if (term.typeIds.length) {
+          parts.push(`c.id = ANY(${push(term.typeIds)}::bigint[])`);
+        } else {
+          parts.push('FALSE');
+        }
+        continue;
+      }
+      needsDetails = true;
+      const pat = push(`%${escapeLike(term.value)}%`);
       const checks = [
         `c.title ILIKE ${pat} ESCAPE '\\'`,
         `COALESCE(d.brand, '') ILIKE ${pat} ESCAPE '\\'`,
@@ -352,8 +367,11 @@ function buildClosedWhere(
       if (query.searchDescriptions) {
         checks.push(`COALESCE(d.description, '') ILIKE ${pat} ESCAPE '\\'`);
       }
-      if (/^\d+$/.test(term)) {
-        const idNum = Number(term);
+      if (term.typeIds.length) {
+        checks.push(`c.id = ANY(${push(term.typeIds)}::bigint[])`);
+      }
+      if (/^\d+$/.test(term.value)) {
+        const idNum = Number(term.value);
         if (Number.isSafeInteger(idNum) && idNum > 0) {
           checks.push(`c.id = ${push(idNum)}`);
         }
@@ -533,6 +551,7 @@ export class Store {
   readonly sql: SQL;
   // Indexes rebuilt only after their tables change (this process makes every change).
   private typeIndexCache: ItemTypeIndex | null = null;
+  private closedTypesCache: { rev: number; byId: Map<number, string> } | null = null;
   private lastStamp = 0;
   private catalogQueue: Promise<unknown> = Promise.resolve();
 
@@ -808,6 +827,35 @@ export class Store {
 
   private changedTypes() {
     this.typeIndexCache = null;
+    this.closedTypesCache = null;
+  }
+
+  /** Resolved item type for every archived closed lot, cached by `closedRev` and `item_types`. */
+  private async closedTypes(q: Queryable = this.sql): Promise<Map<number, string>> {
+    const rev = await this.int('closedRev', q);
+    if (this.closedTypesCache?.rev === rev) {
+      return this.closedTypesCache.byId;
+    }
+    const index = await this.typeIndex(q);
+    const rows = await this.all<{
+      id: string | number;
+      title: string;
+      brand: string | null;
+      model: string | null;
+    }>(
+      'SELECT c.id, c.title, d.brand, d.model FROM closed_lots c LEFT JOIN lot_details d ON d.lot_id = c.id',
+      [],
+      q,
+    );
+    const byId = new Map<number, string>();
+    for (const r of rows) {
+      const match = index.match(r);
+      if (match) {
+        byId.set(toInt(r.id), match.type);
+      }
+    }
+    this.closedTypesCache = { rev, byId };
+    return byId;
   }
 
   /** Attach saved brand/model details (by `idField`), including to the site's closed-lot pages. */
@@ -1227,7 +1275,23 @@ export class Store {
     const sort: ClosedSort = query.sort ?? 'ended_desc';
     const orderBy = CLOSED_ORDER[sort];
 
-    const main = buildClosedWhere(query);
+    const rawTerms = query.q ? parseSearchTerms(query.q) : [];
+    let resolvedTerms: SearchTerm[] = [];
+    if (rawTerms.length) {
+      const typesById = await this.closedTypes();
+      resolvedTerms = rawTerms.map(t => {
+        const needle = t.value.toLowerCase();
+        const typeIds: number[] = [];
+        for (const [id, type] of typesById) {
+          if (type.toLowerCase().includes(needle)) {
+            typeIds.push(id);
+          }
+        }
+        return { ...t, typeIds };
+      });
+    }
+
+    const main = buildClosedWhere(query, resolvedTerms);
     const mainJoin = main.needsDetails ? 'LEFT JOIN lot_details d ON d.lot_id = c.id' : '';
     const sumRow = await this.get<{
       total: number;
@@ -1276,10 +1340,10 @@ export class Store {
 
     let facets: ClosedBrowseFacets | undefined;
     if (query.includeFacets) {
-      const catF = buildClosedWhere(query, 'category');
-      const condF = buildClosedWhere(query, 'condition');
-      const locF = buildClosedWhere(query, 'location');
-      const brandF = buildClosedWhere(query, 'brand');
+      const catF = buildClosedWhere(query, resolvedTerms, 'category');
+      const condF = buildClosedWhere(query, resolvedTerms, 'condition');
+      const locF = buildClosedWhere(query, resolvedTerms, 'location');
+      const brandF = buildClosedWhere(query, resolvedTerms, 'brand');
 
       const appendCond = (w: string, extra: string) => (w ? `${w} AND ${extra}` : `WHERE ${extra}`);
 

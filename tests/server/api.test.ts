@@ -523,6 +523,21 @@ describe('/api/closed-lots', () => {
     const byId = await (await request('/api/closed-lots?q=103')).json();
     expect(byId.items.map((i: { id: number }) => i.id)).toEqual([103]);
 
+    // Item-type matching: search finds lots by resolved item type even when absent from the title.
+    await store.saveLotTypes([
+      [{ title: 'Milwaukee Impact Driver', category: { value: 'tools' } }, 'erv unit'],
+    ]);
+    const byTypePlain = await (await request('/api/closed-lots?q=erv+unit')).json();
+    expect(byTypePlain.items.map((i: { id: number }) => i.id)).toEqual([103]);
+    const byTypeQuoted = await (await request('/api/closed-lots?q=%22erv+unit%22')).json();
+    expect(byTypeQuoted.items.map((i: { id: number }) => i.id)).toEqual([103]);
+    const byTypeQualifier = await (
+      await request('/api/closed-lots?q=type%3A%22erv+unit%22')
+    ).json();
+    expect(byTypeQualifier.items.map((i: { id: number }) => i.id)).toEqual([103]);
+    const byTypeMiss = await (await request('/api/closed-lots?q=type%3Amilwaukee')).json();
+    expect(byTypeMiss.items).toEqual([]);
+
     // Category, brand, sold, price, retailPctMax, minBids, days filters.
     const filtered = await (
       await request(

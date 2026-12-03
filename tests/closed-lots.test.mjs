@@ -577,6 +577,7 @@ test('closed-lots browse URL encoding, decoding, and helper calculations', async
     closedRetailPct,
     closedSearchTerms,
     closedThumbPath,
+    closedTypeQuery,
     DEFAULT_CLOSED_FILTERS,
     isClosedBrowsePath,
   } = await vite.ssrLoadModule('/src/app/logic/closedBrowse.ts');
@@ -649,4 +650,7 @@ test('closed-lots browse URL encoding, decoding, and helper calculations', async
     'dewalt',
     '20v',
   ]);
+  assert.deepEqual(closedSearchTerms('type:"erv unit" panasonic'), ['erv unit', 'panasonic']);
+  assert.equal(closedTypeQuery('drill'), 'type:drill');
+  assert.equal(closedTypeQuery('erv unit'), 'type:"erv unit"');
 });

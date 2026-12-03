@@ -257,7 +257,7 @@ export function closedLargeImagePath(
   return thumb.endsWith('_thumb.webp') ? thumb.replace(/_thumb\.webp$/, '_large.webp') : thumb;
 }
 
-const TERMS_RE = /"([^"]+)"|(\S+)/g;
+const TERMS_RE = /(?:type:)?(?:"([^"]+)"|(\S+))/gi;
 
 /** Extract highlighted search terms from a closed-lots query string. */
 export function closedSearchTerms(q: string): string[] {
@@ -270,3 +270,7 @@ export function closedSearchTerms(q: string): string[] {
   }
   return out;
 }
+
+/** Build a `type:` search query for an item type (quoting multi-word types). */
+export const closedTypeQuery = (type: string): string =>
+  /\s/.test(type) ? `type:"${type.replace(/["\\]/g, '\\$&')}"` : `type:${type}`;
