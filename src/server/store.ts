@@ -976,10 +976,10 @@ export class Store {
 
   /**
    * Keep a lot's detail (RawLotDetail in src/shared/lot.ts), updating an existing row without
-   * overwriting non-null brand or model.
+   * overwriting non-null brand or model. Returns the effective saved brand and model.
    */
-  async saveLotDetail(d: Detail): Promise<void> {
-    await this.tx(async tx => {
+  async saveLotDetail(d: Detail): Promise<{ brand: string | null; model: string | null }> {
+    return await this.tx(async tx => {
       const previous = await this.get<{
         brand: string | null;
         model: string | null;
@@ -1031,6 +1031,7 @@ export class Store {
           await this.setMeta('seq', seq, tx);
         }
       }
+      return { brand, model };
     });
   }
 

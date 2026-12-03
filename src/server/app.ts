@@ -475,8 +475,11 @@ export function createApp(deps: Deps) {
         const raw: unknown = JSON.parse(new TextDecoder().decode(data));
         if (isRecord(raw) && typeof raw['id'] === 'number') {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
-          await store.saveLotDetail(raw as unknown as RawLotDetail);
+          const identity = await store.saveLotDetail(raw as unknown as RawLotDetail);
           history.wake();
+          raw['brand'] = identity.brand;
+          raw['model'] = identity.model;
+          return JSON.stringify(raw);
         }
       } else if (CLOSED_PATH.test(path)) {
         const payload: unknown = JSON.parse(new TextDecoder().decode(data));
