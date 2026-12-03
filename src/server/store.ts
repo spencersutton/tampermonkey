@@ -25,6 +25,7 @@ import {
   type ClosedBrowseItem,
   type ClosedBrowseResult,
   type ClosedFacet,
+  type ClosedFinalStatus,
   type ClosedSort,
   type SoldFilter,
 } from '../shared/closed';
@@ -249,7 +250,7 @@ export interface ClosedBrowseQuery {
   locations?: string[];
   brands?: string[];
   sold?: SoldFilter;
-  finalOnly?: boolean;
+  includeUnconfirmed?: boolean;
   priceMin?: number | null;
   priceMax?: number | null;
   retailMin?: number | null;
@@ -377,7 +378,7 @@ function buildClosedWhere(
   } else if (query.sold === 'unsold') {
     parts.push('c.sold = FALSE');
   }
-  if (query.finalOnly) {
+  if (!query.includeUnconfirmed) {
     parts.push('c.final = 1');
   }
   if (query.priceMin != null) {
@@ -1160,6 +1161,12 @@ export class Store {
     }
     const types = await this.typeIndex();
     return rows.map(r => {
+      let finalStatus: ClosedFinalStatus = 'pending';
+      if (r.final === 1) {
+        finalStatus = 'final';
+      } else if (r.final === -1) {
+        finalStatus = 'removed';
+      }
       const item: ClosedBrowseItem = {
         id: toInt(r.id),
         title: r.title,
@@ -1169,6 +1176,7 @@ export class Store {
         bidCount: r.bidCount,
         sold: r.sold,
         final: r.final === 1,
+        finalStatus,
         condition: r.condition,
         location: r.location,
         category: r.category,

@@ -12,6 +12,13 @@ export type ClosedSort =
 
 export type SoldFilter = 'all' | 'sold' | 'unsold';
 
+/**
+ * - `'final'`: confirmed completed auction from the site (`final = 1`)
+ * - `'removed'`: site returned 404 when checked (`final = -1`, pulled/cancelled)
+ * - `'pending'`: disappeared from the catalog, not yet confirmed (`final = 0`)
+ */
+export type ClosedFinalStatus = 'final' | 'pending' | 'removed';
+
 export interface ClosedBrowseItem {
   id: number;
   title: string;
@@ -21,6 +28,7 @@ export interface ClosedBrowseItem {
   bidCount: number | null;
   sold: boolean;
   final: boolean;
+  finalStatus: ClosedFinalStatus;
   condition: string | null;
   location: string | null;
   category: string | null;

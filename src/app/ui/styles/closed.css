@@ -247,6 +247,16 @@
   padding: 10px 12px;
 }
 
+.closed-row-removed,
+.closed-row-pending {
+  border-style: dashed;
+  background: var(--bg);
+}
+
+.closed-row-removed {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+}
+
 .closed-browse-row mark {
   background: var(--mark);
   color: inherit;
@@ -277,7 +287,9 @@
   font-size: 12px;
 }
 
-.closed-pill-unsold {
+.closed-pill-unsold,
+.closed-pill-removed,
+.closed-pill-pending {
   display: inline-block;
   padding: 1px 7px;
   border-radius: 999px;
@@ -286,6 +298,17 @@
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
+}
+
+.closed-pill-removed {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.closed-notice-removed {
+  border-left: 3px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 
 .closed-facet-group {

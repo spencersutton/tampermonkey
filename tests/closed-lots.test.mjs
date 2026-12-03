@@ -569,6 +569,7 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
 test('closed-lots browse URL encoding, decoding, and helper calculations', async () => {
   const {
     activeClosedFilterCount,
+    closedItemBadge,
     closedItemTransferFee,
     closedNavFromUrl,
     closedNavToUrl,
@@ -593,7 +594,7 @@ test('closed-lots browse URL encoding, decoding, and helper calculations', async
       locations: ['Raleigh'],
       brands: ['dewalt'],
       sold: 'sold',
-      finalOnly: true,
+      includeUnconfirmed: true,
       priceMin: 20,
       priceMax: 100,
       retailMin: 150,
@@ -615,6 +616,11 @@ test('closed-lots browse URL encoding, decoding, and helper calculations', async
   const fallback = closedNavFromUrl('?sort=bogus&days=999&page=-5&lot=0&sold=maybe');
   assert.deepEqual(fallback, { filters: DEFAULT_CLOSED_FILTERS, page: 1, openId: null });
   assert.equal(closedNavToUrl(fallback), '/closed');
+
+  assert.equal(closedItemBadge({ finalStatus: 'final', endsAt: 1000 }, 2000), null);
+  assert.equal(closedItemBadge({ finalStatus: 'removed', endsAt: 1000 }, 2000), 'removed');
+  assert.equal(closedItemBadge({ finalStatus: 'pending', endsAt: 3000 }, 2000), 'removed');
+  assert.equal(closedItemBadge({ finalStatus: 'pending', endsAt: 1000 }, 2000), 'pending');
 
   assert.equal(closedItemTransferFee('Raleigh', 'Raleigh'), 0);
   assert.ok(closedItemTransferFee('Anderson', 'Raleigh') > 0);

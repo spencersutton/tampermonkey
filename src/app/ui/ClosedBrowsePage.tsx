@@ -22,6 +22,7 @@ import {
   CLOSED_DATE_RANGES,
   CLOSED_SORTS,
   closedFiltersToParams,
+  closedItemBadge,
   closedItemTransferFee,
   closedNavFromUrl,
   closedNavToUrl,
@@ -593,10 +594,10 @@ function ClosedSidebar({
         <label class="check">
           <input
             type="checkbox"
-            checked={filters.finalOnly}
-            onChange={() => onChange({ finalOnly: !filters.finalOnly })}
+            checked={filters.includeUnconfirmed}
+            onChange={() => onChange({ includeUnconfirmed: !filters.includeUnconfirmed })}
           />
-          <span>Confirmed final prices only</span>
+          <span>Include removed / unconfirmed</span>
         </label>
 
         <div class="closed-facet-group">
@@ -723,11 +724,11 @@ function ActiveFilterBar({
       remove: () => onChange({ sold: 'all' }),
     });
   }
-  if (filters.finalOnly) {
+  if (filters.includeUnconfirmed) {
     chips.push({
-      key: 'finalOnly',
-      label: 'Confirmed final price',
-      remove: () => onChange({ finalOnly: false }),
+      key: 'includeUnconfirmed',
+      label: 'Including removed / unconfirmed',
+      remove: () => onChange({ includeUnconfirmed: false }),
     });
   }
   if (filters.priceMin != null) {
@@ -832,20 +833,40 @@ function ClosedBrowseRow(props: {
   onItemType: (type: string) => void;
 }) {
   const { item, pickup, highlightRe, onOpen, onBrand, onItemType } = props;
+  const now = Date.now();
+  const badge = closedItemBadge(item, now);
   const fee = closedItemTransferFee(item.location, pickup);
   const pct = closedRetailPct(item.price, item.retail);
   const href = item.auctionPeriod ? lotHref(item.auctionPeriod, item.id) : `#lot-${item.id}`;
   const click = openHandler(onOpen);
+  const dateLabel = badge === 'removed' ? 'Scheduled' : 'Closed';
+  const showEstimatedTotal = item.price != null && item.sold && badge !== 'removed';
 
   return (
-    <li class="closed-row closed-browse-row">
+    <li class={`closed-row closed-browse-row ${badge ? `closed-row-${badge}` : ''}`}>
       <div class="closed-browse-main">
         <div class="closed-what">
           <div class="closed-browse-title-line">
             <a class="closed-title" href={href} onClick={click}>
               <MarkTerms text={item.title} regex={highlightRe} />
             </a>
-            {!item.sold && <span class="pill closed-pill-unsold">Unsold</span>}
+            {badge === 'removed' && (
+              <span
+                class="pill closed-pill-removed"
+                title="Removed from the site before a final closing result was confirmed"
+              >
+                Removed
+              </span>
+            )}
+            {badge === 'pending' && (
+              <span
+                class="pill closed-pill-pending"
+                title="Final closing result hasn’t been confirmed yet"
+              >
+                Pending
+              </span>
+            )}
+            {!badge && !item.sold && <span class="pill closed-pill-unsold">Unsold</span>}
           </div>
           <div class="closed-browse-meta muted small">
             {item.brand && (
@@ -888,7 +909,7 @@ function ClosedBrowseRow(props: {
             {item.quantity != null && item.quantity > 1 && <>Qty {format.num(item.quantity)} · </>}
             {item.endsAt != null && (
               <span title={format.dateTime(item.endsAt)}>
-                Closed {formatClosedDate(item.endsAt)}
+                {dateLabel} {formatClosedDate(item.endsAt)}
               </span>
             )}
           </div>
@@ -896,19 +917,23 @@ function ClosedBrowseRow(props: {
         <div class="closed-price">
           <span class="price">
             {item.price != null ? format.dollars(item.price) : '—'}
-            {item.price != null && !item.final && (
+            {item.price != null && badge && (
               <span
                 class="muted small"
-                title="Last price seen before closing (final price unavailable)"
+                title={
+                  badge === 'removed'
+                    ? 'Last bid seen before the lot was removed (not a confirmed sale)'
+                    : 'Last price seen before closing (awaiting confirmation)'
+                }
               >
                 {' '}
-                est.
+                last seen
               </span>
             )}
           </span>
-          {item.price != null && item.sold && (
-            <span class="muted small" title={costBreakdown(item.price, fee)}>
-              ≈ {format.money(totalCost(item.price, fee))}
+          {showEstimatedTotal && (
+            <span class="muted small" title={costBreakdown(item.price!, fee)}>
+              ≈ {format.money(totalCost(item.price!, fee))}
             </span>
           )}
           <span class="muted small">
@@ -1096,14 +1121,20 @@ function ClosedLotModalContent({
     }
   };
 
+  const now = Date.now();
+  const badge = lot ? closedItemBadge(lot, now) : null;
   const fee = lot ? closedItemTransferFee(lot.location, pickup) : 0;
   const pct = lot ? closedRetailPct(lot.price, lot.retail) : null;
   const description = lot?.description ? cleanDescription(lot.description) : '';
   const hasNav = Boolean(onPrev || onNext || position);
   const google = lot && (lot.brand || lot.model) ? googleSearchUrl(lot.brand, lot.model) : null;
   let priceLabel = 'Unsold';
-  if (lot?.sold) {
-    priceLabel = lot.final ? 'Final price' : 'Last seen price';
+  if (badge === 'removed') {
+    priceLabel = 'Last seen before removal';
+  } else if (badge === 'pending') {
+    priceLabel = 'Last seen (unconfirmed)';
+  } else if (lot?.sold) {
+    priceLabel = 'Final price';
   }
 
   return (
@@ -1205,6 +1236,17 @@ function ClosedLotModalContent({
 
           <div class="modal-info">
             <h2 id="closed-lot-title">{lot.title}</h2>
+            {badge === 'removed' && (
+              <p class="notice closed-notice-removed">
+                Removed from Triangle Liquidators before a final closing result was recorded. The
+                price shown is the last bid seen before it disappeared.
+              </p>
+            )}
+            {badge === 'pending' && (
+              <p class="notice">
+                Final closing result hasn’t been confirmed from Triangle Liquidators yet.
+              </p>
+            )}
             {(lot.brand || lot.model) && (
               <dl class="brand-model">
                 {lot.brand && (
@@ -1294,7 +1336,7 @@ function ClosedLotModalContent({
                   {lot.bidCount != null && ` · ${format.plural(lot.bidCount, 'bid')}`}
                 </div>
               </div>
-              {lot.price != null && lot.sold && (
+              {lot.price != null && lot.sold && badge !== 'removed' && (
                 <div>
                   <div class="total big" title={costBreakdown(lot.price, fee)}>
                     ≈ {format.money(totalCost(lot.price, fee))}
@@ -1305,7 +1347,10 @@ function ClosedLotModalContent({
               {lot.endsAt != null && (
                 <div>
                   <div class="big">{formatClosedDate(lot.endsAt)}</div>
-                  <div class="muted small">{format.dateTime(lot.endsAt)}</div>
+                  <div class="muted small">
+                    {badge === 'removed' ? 'Scheduled · ' : ''}
+                    {format.dateTime(lot.endsAt)}
+                  </div>
                 </div>
               )}
             </div>
@@ -1363,20 +1408,30 @@ function ClosedLotModalContent({
               <div>
                 <h3>Other closed sales of this item ({format.num(reply.otherCloses.length)})</h3>
                 <ol class="closed-other-list">
-                  {reply.otherCloses.map(c => (
-                    <li key={c.id} class="closed-other-item">
-                      <button type="button" class="link-button" onClick={() => onSelectLot(c.id)}>
-                        {c.endsAt != null ? formatClosedDate(c.endsAt) : `#${c.id}`}
-                      </button>
-                      <span class="muted small">
-                        {c.condition ?? ''}
-                        {c.location ? ` · ${c.location}` : ''}
-                      </span>
-                      <span class="price">
-                        {c.sold && c.price != null ? format.dollars(c.price) : 'Unsold'}
-                      </span>
-                    </li>
-                  ))}
+                  {reply.otherCloses.map(c => {
+                    const otherBadge = closedItemBadge(c, now);
+                    let otherPrice = 'Unsold';
+                    if (otherBadge === 'removed') {
+                      otherPrice =
+                        c.price != null ? `${format.dollars(c.price)} (removed)` : 'Removed';
+                    } else if (c.sold && c.price != null) {
+                      otherPrice = format.dollars(c.price);
+                    }
+                    return (
+                      <li key={c.id} class="closed-other-item">
+                        <button type="button" class="link-button" onClick={() => onSelectLot(c.id)}>
+                          {c.endsAt != null ? formatClosedDate(c.endsAt) : `#${c.id}`}
+                        </button>
+                        <span class="muted small">
+                          {c.condition ?? ''}
+                          {c.location ? ` · ${c.location}` : ''}
+                        </span>
+                        <span class={otherBadge === 'removed' ? 'muted small' : 'price'}>
+                          {otherPrice}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ol>
               </div>
             )}

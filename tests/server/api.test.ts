@@ -443,20 +443,36 @@ describe('/api/closed-lots', () => {
       [{ title: 'Area Rug 8x10', category: { value: 'home' } }, 'area rug'],
     ]);
 
-    // Move all 4 into closed_lots and mark 101, 103, 104 as final.
+    // Move all 4 into closed_lots: 101, 103, 104 confirmed final (1); 102 removed (-1).
     await store.replaceAll([]);
     await store.finishClose(101, closedInput[0]!);
+    await store.finishClose(102, null);
     await store.finishClose(103, closedInput[2]!);
     await store.finishClose(104, closedInput[3]!);
 
-    // Default sort is most recently closed first, with summary and facets.
-    const all = await (await request('/api/closed-lots?perPage=2&page=1')).json();
+    // By default, removed/unconfirmed lots (102) are hidden.
+    const confirmedOnly = await (await request('/api/closed-lots?perPage=10')).json();
+    expect(confirmedOnly.items.map((i: { id: number }) => i.id)).toEqual([104, 101, 103]);
+    expect(confirmedOnly.summary).toEqual({
+      total: 3,
+      soldCount: 2,
+      avgPrice: (80 + 25) / 2,
+      medianPrice: 52.5,
+      minPrice: 25,
+      maxPrice: 80,
+    });
+
+    // With includeUnconfirmed=1, removed and pending lots appear with finalStatus set.
+    const all = await (
+      await request('/api/closed-lots?includeUnconfirmed=1&perPage=2&page=1')
+    ).json();
     expect(all.items.map((i: { id: number }) => i.id)).toEqual([104, 101]);
     expect(all.items[0]).toMatchObject({
       id: 104,
       categoryLabel: 'Home',
       itemType: 'area rug',
       final: true,
+      finalStatus: 'final',
       sold: true,
     });
     expect(all.items[1]).toMatchObject({
@@ -483,9 +499,12 @@ describe('/api/closed-lots', () => {
     ]);
     expect(all.facets.brands[0].label.toLowerCase()).toBe('dewalt');
 
-    // Search + description toggle + exact lot id.
-    const byModel = await (await request('/api/closed-lots?q=DCD771&sort=price_asc')).json();
+    // Search + description toggle + exact lot id + removed finalStatus.
+    const byModel = await (
+      await request('/api/closed-lots?includeUnconfirmed=1&q=DCD771&sort=price_asc')
+    ).json();
     expect(byModel.items.map((i: { id: number }) => i.id)).toEqual([102, 101]);
+    expect(byModel.items[0]).toMatchObject({ id: 102, final: false, finalStatus: 'removed' });
 
     const descOff = await (await request('/api/closed-lots?q=brushless')).json();
     expect(descOff.items).toEqual([]);
@@ -495,10 +514,10 @@ describe('/api/closed-lots', () => {
     const byId = await (await request('/api/closed-lots?q=103')).json();
     expect(byId.items.map((i: { id: number }) => i.id)).toEqual([103]);
 
-    // Category, brand, sold, finalOnly, price, retailPctMax, minBids, days filters.
+    // Category, brand, sold, price, retailPctMax, minBids, days filters.
     const filtered = await (
       await request(
-        '/api/closed-lots?category=tools&brand=dewalt&sold=sold&finalOnly=1&priceMin=50&retailPctMax=45&minBids=10&days=7',
+        '/api/closed-lots?category=tools&brand=dewalt&sold=sold&priceMin=50&retailPctMax=45&minBids=10&days=7',
       )
     ).json();
     expect(filtered.items.map((i: { id: number }) => i.id)).toEqual([101]);
@@ -512,8 +531,10 @@ describe('/api/closed-lots', () => {
     const unsold = await (await request('/api/closed-lots?sold=unsold')).json();
     expect(unsold.items.map((i: { id: number }) => i.id)).toEqual([103]);
 
-    // Sort by lowest % of retail: 103 (0/150=0%), 102 (40/200=20%), 104 (25/100=25%), 101 (80/200=40%).
-    const byPct = await (await request('/api/closed-lots?sold=sold&sort=pct_asc')).json();
+    // Sort by lowest % of retail: 102 (40/200=20%), 104 (25/100=25%), 101 (80/200=40%).
+    const byPct = await (
+      await request('/api/closed-lots?includeUnconfirmed=1&sold=sold&sort=pct_asc')
+    ).json();
     expect(byPct.items.map((i: { id: number }) => i.id)).toEqual([102, 104, 101]);
   });
 

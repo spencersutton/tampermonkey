@@ -1,4 +1,4 @@
-import type { ClosedSort, SoldFilter } from '../../shared/closed';
+import type { ClosedBrowseItem, ClosedSort, SoldFilter } from '../../shared/closed';
 import { TRANSFER_FEE } from '../../shared/constants';
 
 export const CLOSED_BROWSE_PATH = '/closed';
@@ -35,7 +35,7 @@ export interface ClosedBrowseFilters {
   locations: string[];
   brands: string[];
   sold: SoldFilter;
-  finalOnly: boolean;
+  includeUnconfirmed: boolean;
   priceMin: number | null;
   priceMax: number | null;
   retailMin: number | null;
@@ -53,7 +53,7 @@ export const DEFAULT_CLOSED_FILTERS: ClosedBrowseFilters = {
   locations: [],
   brands: [],
   sold: 'all',
-  finalOnly: false,
+  includeUnconfirmed: false,
   priceMin: null,
   priceMax: null,
   retailMin: null,
@@ -118,7 +118,7 @@ export function closedNavFromUrl(search: string): ClosedBrowseNav {
       locations: uniqueStrings(q.getAll('location')),
       brands: uniqueStrings(q.getAll('brand').map(b => b.replace(/\s+/g, ' ').toLowerCase())),
       sold,
-      finalOnly: q.get('finalOnly') === '1',
+      includeUnconfirmed: q.get('includeUnconfirmed') === '1',
       priceMin: parseNumParam(q.get('priceMin')),
       priceMax: parseNumParam(q.get('priceMax')),
       retailMin: parseNumParam(q.get('retailMin')),
@@ -160,7 +160,7 @@ export function closedFiltersToParams(
     put('brand', b);
   }
   put('sold', filters.sold, 'all');
-  put('finalOnly', filters.finalOnly ? 1 : null);
+  put('includeUnconfirmed', filters.includeUnconfirmed ? 1 : null);
   put('priceMin', filters.priceMin);
   put('priceMax', filters.priceMax);
   put('retailMin', filters.retailMin);
@@ -192,7 +192,7 @@ export function activeClosedFilterCount(f: ClosedBrowseFilters): number {
     f.locations.length +
     f.brands.length +
     (f.sold !== 'all' ? 1 : 0) +
-    (f.finalOnly ? 1 : 0) +
+    (f.includeUnconfirmed ? 1 : 0) +
     (f.priceMin != null ? 1 : 0) +
     (f.priceMax != null ? 1 : 0) +
     (f.retailMin != null ? 1 : 0) +
@@ -212,6 +212,25 @@ export function closedRetailPct(price: number | null, retail: number | null): nu
     return null;
   }
   return price / retail;
+}
+
+export type ClosedItemBadge = 'removed' | 'pending' | null;
+
+/**
+ * Classify an unconfirmed closed-lot row as either `'removed'` (404'd or disappeared before its
+ * scheduled end time) or `'pending'` (ended and awaiting final-price confirmation).
+ */
+export function closedItemBadge(
+  item: Pick<ClosedBrowseItem, 'finalStatus' | 'endsAt'>,
+  nowMs: number,
+): ClosedItemBadge {
+  if (item.finalStatus === 'final') {
+    return null;
+  }
+  if (item.finalStatus === 'removed' || (item.endsAt != null && item.endsAt > nowMs)) {
+    return 'removed';
+  }
+  return 'pending';
 }
 
 const TERMS_RE = /"([^"]+)"|(\S+)/g;

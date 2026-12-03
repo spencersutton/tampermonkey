@@ -400,7 +400,7 @@ export function createApp(deps: Deps) {
       locations: c.req.queries('location')?.filter(Boolean) ?? [],
       brands: c.req.queries('brand')?.filter(Boolean) ?? [],
       sold,
-      finalOnly: c.req.query('finalOnly') === '1',
+      includeUnconfirmed: c.req.query('includeUnconfirmed') === '1',
       priceMin: finiteNum(c.req.query('priceMin')),
       priceMax: finiteNum(c.req.query('priceMax')),
       retailMin: finiteNum(c.req.query('retailMin')),
