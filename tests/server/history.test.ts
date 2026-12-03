@@ -170,7 +170,7 @@ describe('identity', () => {
     );
   });
 
-  test('type corrections share a known identity, not identical titles of other models', async () => {
+  test('type corrections share a known identity, not identical titles of other models or missing identities', async () => {
     const { store, addOpen } = await stores();
     await addOpen(
       sold(1),
@@ -180,8 +180,9 @@ describe('identity', () => {
     );
     let before = await store.seq();
     await store.saveLotTypes([[(await store.lot(1))!, 'driver']], { manual: true });
-    expect(new Set((await store.changes(before)).lots.map(l => l.id))).toEqual(new Set([1, 2, 4]));
+    expect(new Set((await store.changes(before)).lots.map(l => l.id))).toEqual(new Set([1, 2]));
     expect(await store.lot(3)).not.toHaveProperty('itemType');
+    expect(await store.lot(4)).not.toHaveProperty('itemType');
     await store.saveLotTypes([[(await store.lot(3))!, 'hammer drill']], { manual: true });
     expect((await store.lot(1))?.itemType).toBe('driver');
     expect((await store.lot(3))?.itemType).toBe('hammer drill');
@@ -217,7 +218,7 @@ describe('identity', () => {
     expect((await store.lot(1))?.itemType).toBe('hammer drill');
   });
 
-  test('the latest manual correction wins when either identity is missing', async () => {
+  test('the latest manual correction wins between identity and title fallback', async () => {
     const { store, addOpen } = await stores();
     await addOpen(sold(1), sold(2, 'Cordless drill', { model: null }));
     await store.saveLotTypes(
@@ -226,8 +227,11 @@ describe('identity', () => {
         manual: true,
       },
     );
+    expect((await store.lot(1))?.itemType).toBe('battery');
+    expect((await store.lot(2))?.itemType).toBe('battery');
     await store.saveLotTypes([[(await store.lot(1))!, 'driver']], { manual: true });
-    expect((await store.lot(2))?.itemType).toBe('driver');
+    expect((await store.lot(1))?.itemType).toBe('driver');
+    expect((await store.lot(2))?.itemType).toBe('battery');
     await store.saveLotTypes([[(await store.lot(2))!, 'hammer drill']], { manual: true });
     expect((await store.lot(1))?.itemType).toBe('hammer drill');
     await store.saveLotDetail(sold(2, 'Cordless drill', { model: 'D-200' }));

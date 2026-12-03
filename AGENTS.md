@@ -109,7 +109,8 @@ committing.
   type for a pasted lot; it reads the naming rules from `PROMPT` in
   `src/server/itemtypes.ts`, so keep rule changes there. Quick DB lookups:
   `/opt/homebrew/opt/postgresql@19/bin/psql tlx` (`lots.lot_number`, brand /
-  model / description in `lot_details`, types in `item_types`).
+  model / description in `lot_details`, types in `item_types` keyed by
+  `item_key` = `'bm:<brand>\n<model>'` or `'title:<title>'`).
 
 Copilot memory can't be saved for this repository. When you learn something
 durable about it (a convention, a tool, or a correction from the user), record

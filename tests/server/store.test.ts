@@ -331,6 +331,61 @@ describe('item types', () => {
     expect(await store.commonTypes(null, 5)).toEqual([]);
   });
 
+  test('migrates legacy (brand, model, title) item_types to unified item_key and deduplicates identities', async () => {
+    const legacySchema = db.nextSchema();
+    const raw = new SQL({ url: db.url, max: 1 });
+    try {
+      await raw.unsafe(`CREATE SCHEMA "${legacySchema}"`);
+      await raw.unsafe(`SET search_path TO "${legacySchema}"`);
+      await raw.unsafe(`CREATE TABLE item_types (
+        brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', title TEXT NOT NULL,
+        type TEXT NOT NULL, category TEXT, at DOUBLE PRECISION NOT NULL, manual BOOLEAN NOT NULL DEFAULT FALSE,
+        PRIMARY KEY (brand, model, title)
+      )`);
+      await raw.unsafe(
+        `INSERT INTO item_types (brand, model, title, type, category, at, manual) VALUES
+          ('dewalt', 'dcn681b', 'Old title', 'cordless stapler', 'tools', 100, TRUE),
+          ('dewalt', 'dcn681b', 'New title', 'crown stapler', 'tools', 200, TRUE),
+          ('ozark', 'gg10bo', 'Auto newer', 'camping heater', 'outdoor', 300, FALSE),
+          ('ozark', 'gg10bo', 'Manual older', 'propane heater', 'appliances', 150, TRUE),
+          ('', '', 'Generic Drill', 'drill driver', 'tools', 50, FALSE)`,
+      );
+    } finally {
+      await raw.close();
+    }
+
+    const migrated = await db.openStore(legacySchema);
+    const rows = [
+      ...(await migrated.sql.unsafe(
+        'SELECT item_key, type, category, manual FROM item_types ORDER BY item_key',
+      )),
+    ];
+    expect(rows).toEqual([
+      {
+        item_key: 'bm:dewalt\ndcn681b',
+        type: 'crown stapler',
+        category: 'tools',
+        manual: true,
+      },
+      {
+        item_key: 'bm:ozark\ngg10bo',
+        type: 'propane heater',
+        category: 'appliances',
+        manual: true,
+      },
+      {
+        item_key: 'title:Generic Drill',
+        type: 'drill driver',
+        category: 'tools',
+        manual: false,
+      },
+    ]);
+
+    // Reopening is idempotent.
+    const reopened = await db.openStore(legacySchema);
+    expect(await reopened.commonTypes('tools', 5)).toEqual(['crown stapler', 'drill driver']);
+  });
+
   test('concurrent replaceAll and updateLots serialize without colliding on seq or losing price updates', async () => {
     const store = await db.openStore();
     await store.replaceAll([rawLot({ id: 1, current_price: 10 })]);

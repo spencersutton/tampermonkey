@@ -61,65 +61,47 @@ export function lookupNote<T>(
   return null;
 }
 
-interface ItemTypeRecord extends Item {
+/**
+ * Stable key for an item type: `bm:<brand>\n<model>` when both are known (normalized), otherwise
+ * `title:<title>`.
+ */
+export function itemTypeKey(item: Item): string {
+  const bm = brandModelKey(item);
+  return bm ? `bm:${bm}` : `title:${item.title}`;
+}
+
+export interface ItemTypeRecord {
+  itemKey: string;
   type: string;
   manual: boolean;
   at: number;
 }
 
-type Priority = [boolean, number, boolean, number, string, string];
-
-function compare(a: Priority, b: Priority): number {
-  for (let i = 0; i < a.length; i++) {
-    const [x, y] = [a[i]!, b[i]!];
-    if (x !== y) {
-      return x < y ? -1 : 1;
-    }
-  }
-  return 0;
-}
-
-/** Item-type labels by item: known identities first, exact titles when either side lacks one. */
+/** Item-type labels by item: known identities (`bm:`) and exact title fallbacks (`title:`). */
 export class ItemTypeIndex<R extends ItemTypeRecord = ItemTypeRecord> {
-  private readonly byIdentity = new Map<string, R[]>();
-  private readonly byTitle = new Map<string, R[]>();
+  private readonly byKey = new Map<string, R>();
 
   constructor(records: Iterable<R>) {
     for (const record of records) {
-      const identity = brandModelKey(record);
-      if (identity) {
-        this.byIdentity.getOrInsertComputed(identity, () => []).push(record);
-      }
-      this.byTitle.getOrInsertComputed(record.title, () => []).push(record);
+      this.byKey.set(record.itemKey, record);
     }
   }
 
   match(item: Item): R | null {
-    const identity = brandModelKey(item);
-    const candidates = (this.byTitle.get(item.title) ?? []).filter(
-      record => !identity || !brandModelKey(record),
-    );
-    if (identity) {
-      candidates.push(...(this.byIdentity.get(identity) ?? []));
-    }
+    const bm = brandModelKey(item);
+    const byIdentity = bm ? this.byKey.get(`bm:${bm}`) : undefined;
+    const byTitle = this.byKey.get(`title:${item.title}`);
     // Manual edits supersede earlier edits; automatic labels prefer complete identities.
-    const priority = (r: R): Priority => [
-      r.manual,
-      r.manual ? r.at : 0,
-      Boolean(identity && brandModelKey(r) === identity),
-      r.at,
-      r.title,
-      r.type,
-    ];
-    let best: R | null = null;
-    let bestPriority: Priority | null = null;
-    for (const record of candidates) {
-      const p = priority(record);
-      if (!bestPriority || compare(p, bestPriority) > 0) {
-        [best, bestPriority] = [record, p];
+    if (byIdentity && byTitle) {
+      if (byIdentity.manual !== byTitle.manual) {
+        return byIdentity.manual ? byIdentity : byTitle;
       }
+      if (byIdentity.manual) {
+        return byIdentity.at >= byTitle.at ? byIdentity : byTitle;
+      }
+      return byIdentity;
     }
-    return best;
+    return byIdentity ?? byTitle ?? null;
   }
 }
 

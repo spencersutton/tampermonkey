@@ -29,7 +29,7 @@ import {
   type ClosedSort,
   type SoldFilter,
 } from '../shared/closed';
-import { brandModelKey, ItemTypeIndex } from '../shared/identity';
+import { brandModelKey, ItemTypeIndex, itemTypeKey } from '../shared/identity';
 import { type HiddenLot, type ItemNote, KEYS } from '../shared/keys';
 import {
   endsAtMs,
@@ -79,9 +79,8 @@ const SCHEMA_STATEMENTS = [
   'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS title',
   'CREATE TABLE IF NOT EXISTS app_sessions (id TEXT PRIMARY KEY, created DOUBLE PRECISION NOT NULL)',
   `CREATE TABLE IF NOT EXISTS item_types (
-    brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', title TEXT NOT NULL,
-    type TEXT NOT NULL, category TEXT, at DOUBLE PRECISION NOT NULL, manual BOOLEAN NOT NULL DEFAULT FALSE,
-    PRIMARY KEY (brand, model, title)
+    item_key TEXT PRIMARY KEY, type TEXT NOT NULL, category TEXT, at DOUBLE PRECISION NOT NULL,
+    manual BOOLEAN NOT NULL DEFAULT FALSE
   )`,
   'CREATE INDEX IF NOT EXISTS item_types_category ON item_types (category)',
   `CREATE TABLE IF NOT EXISTS closed_lots (
@@ -589,6 +588,7 @@ export class Store {
       for (const stmt of SCHEMA_STATEMENTS) {
         await sql.unsafe(stmt);
       }
+      await store.migrateItemTypes();
       await store.migrateFilterWords();
       await store.migrateFilterTypes();
       await store.migrateHiddenLots();
@@ -816,14 +816,11 @@ export class Store {
   private async typeIndex(q: Queryable = this.sql): Promise<ItemTypeIndex> {
     if (!this.typeIndexCache) {
       const rows = await this.all<{
-        title: string;
+        itemKey: string;
         type: string;
-        category: string | null;
         at: number;
         manual: boolean;
-        brand: string;
-        model: string;
-      }>('SELECT title, type, category, at, manual, brand, model FROM item_types', [], q);
+      }>('SELECT item_key AS "itemKey", type, at, manual FROM item_types', [], q);
       this.typeIndexCache = new ItemTypeIndex(rows);
     }
     return this.typeIndexCache;
@@ -1585,6 +1582,50 @@ export class Store {
     ).map(r => r.type);
   }
 
+  private async migrateItemTypes(): Promise<void> {
+    const legacy = await this.get<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = 'item_types' AND column_name = 'brand'`,
+    );
+    if (!legacy) {
+      return;
+    }
+    await this.tx(async tx => {
+      await this.run(
+        `CREATE TABLE item_types_new (
+          item_key TEXT PRIMARY KEY, type TEXT NOT NULL, category TEXT,
+          at DOUBLE PRECISION NOT NULL, manual BOOLEAN NOT NULL DEFAULT FALSE
+        )`,
+        [],
+        tx,
+      );
+      await this.run(
+        `INSERT INTO item_types_new (item_key, type, category, at, manual)
+         SELECT DISTINCT ON (k) k, type, category, at, manual
+         FROM (
+           SELECT
+             CASE
+               WHEN brand <> '' AND model <> '' THEN 'bm:' || brand || E'\n' || model
+               ELSE 'title:' || title
+             END AS k,
+             type, category, at, manual, title
+           FROM item_types
+         ) s
+         ORDER BY k, manual DESC, (CASE WHEN manual THEN at ELSE 0 END) DESC, at DESC, title DESC, type DESC`,
+        [],
+        tx,
+      );
+      await this.run('DROP TABLE item_types', [], tx);
+      await this.run('ALTER TABLE item_types_new RENAME TO item_types', [], tx);
+      await this.run('ALTER INDEX item_types_new_pkey RENAME TO item_types_pkey', [], tx);
+      await this.run(
+        'CREATE INDEX IF NOT EXISTS item_types_category ON item_types (category)',
+        [],
+        tx,
+      );
+    });
+  }
+
   /**
    * Persist identity-aware labels and touch only changed effective assignments; returns the new
    * types of the lots whose type changed, by lot id. Automatic labels never replace manual ones
@@ -1605,29 +1646,21 @@ export class Store {
             continue;
           }
           const identity = brandModelKey(lot);
-          const [brand, model] = identity ? identity.split('\n') : ['', ''];
+          const key = itemTypeKey(lot);
           if (replace && !manual) {
-            if (identity) {
-              await this.run(
-                `UPDATE item_types SET manual = FALSE
-                 WHERE (brand = $1 AND model = $2) OR (brand = '' AND model = '' AND title = $3)`,
-                [brand!, model!, lot.title],
-                tx,
-              );
-            } else {
-              await this.run(
-                'UPDATE item_types SET manual = FALSE WHERE title = $1',
-                [lot.title],
-                tx,
-              );
-            }
+            const keys = identity ? [key, `title:${lot.title}`] : [key];
+            await this.run(
+              'UPDATE item_types SET manual = FALSE WHERE item_key = ANY($1::text[])',
+              [keys],
+              tx,
+            );
           }
           await this.run(
-            `INSERT INTO item_types (brand, model, title, type, category, at, manual)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (brand, model, title) DO UPDATE SET
+            `INSERT INTO item_types (item_key, type, category, at, manual)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (item_key) DO UPDATE SET
               type = EXCLUDED.type, category = EXCLUDED.category, at = EXCLUDED.at, manual = EXCLUDED.manual`,
-            [brand!, model!, lot.title, label, lot.category?.value ?? null, this.stamp(), manual],
+            [key, label, lot.category?.value ?? null, this.stamp(), manual],
             tx,
           );
         }
