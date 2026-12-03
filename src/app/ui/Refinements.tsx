@@ -169,7 +169,7 @@ export function Refinements() {
               class="btn-text chips-clear"
               onClick={() => {
                 filteredPattern.value = null;
-                setView({ ...DEFAULT_VIEW, sort: view.sort });
+                setView({ ...DEFAULT_VIEW, sort: view.sort, categories: view.categories });
               }}
             >
               Clear all
