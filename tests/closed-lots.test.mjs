@@ -380,3 +380,19 @@ test('aborted loadClosedSection is not cached as fresh and auth changes clear th
   await new Promise(setImmediate);
   assert.equal(getCachedClosed('won'), null);
 });
+
+test('aborting one loadDetail caller does not abort a concurrent caller sharing the fetch', async t => {
+  const raw = rawDetail({ id: 9876, auction_period: 'p1', title: 'Shared lot' });
+  let release;
+  t.mock.method(globalThis, 'fetch', async () => {
+    await new Promise(r => (release = r));
+    return Response.json(raw);
+  });
+  const ac = new AbortController();
+  const p1 = loadDetail({ id: 9876, auction_period: 'p1' }, ac.signal);
+  const p2 = loadDetail({ id: 9876, auction_period: 'p1' });
+  ac.abort();
+  await assert.rejects(p1, { name: 'AbortError' });
+  release();
+  assert.equal((await p2).id, 9876);
+});

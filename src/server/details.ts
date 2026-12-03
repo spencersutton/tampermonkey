@@ -32,6 +32,14 @@ export class Details {
     this.waker.wake();
   }
 
+  /**
+   * Drop queued entries once `replaceAll` has committed (remaining open lots are in
+   * `pendingDetails`).
+   */
+  clearQueued(): void {
+    this.queued.clear();
+  }
+
   /** Queue newly seen lots that don't have a saved detail yet and wake the fetcher immediately. */
   async enqueue(lots: Iterable<Pick<Lot, 'id' | 'auction_period'>>): Promise<void> {
     let added = false;
@@ -53,9 +61,12 @@ export class Details {
     }
   }
 
-  async runForever(): Promise<never> {
+  async runForever(signal?: AbortSignal): Promise<void> {
     for (;;) {
-      await this.waker.wait(RETRY);
+      await this.waker.wait(RETRY, signal);
+      if (signal?.aborted) {
+        return;
+      }
       try {
         await this.fetchMissing();
       } catch (e) {

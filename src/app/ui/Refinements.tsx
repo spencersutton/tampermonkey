@@ -102,6 +102,8 @@ export function Refinements() {
   const exTypeChips = chips.filter(isExcludedType);
   const otherChips = chips.filter(c => !isCategory(c) && !isExcludedType(c));
   const totalChips = chips.length + (activePattern != null ? 1 : 0);
+  const clearableChips = otherChips.length + exTypeChips.length + (activePattern != null ? 1 : 0);
+  const showClearAll = clearableChips > 0 && totalChips > 1;
   const chipButton = (c: Chip) => (
     <button
       type="button"
@@ -148,7 +150,7 @@ export function Refinements() {
           {exTypeChips.map(chipButton)}
         </div>
       )}
-      {(otherChips.length > 0 || activePattern != null || totalChips > 1) && (
+      {(otherChips.length > 0 || activePattern != null || showClearAll) && (
         <div class="chips" aria-label="Active filters">
           {activePattern != null && (
             <button
@@ -163,7 +165,7 @@ export function Refinements() {
             </button>
           )}
           {otherChips.map(chipButton)}
-          {totalChips > 1 && (
+          {showClearAll && (
             <button
               type="button"
               class="btn-text chips-clear"

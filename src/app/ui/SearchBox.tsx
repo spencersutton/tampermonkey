@@ -6,10 +6,12 @@ import { useRef, useState } from 'preact/hooks';
 import { CDN } from '../../shared/constants';
 import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
+import { categorySelection } from '../logic/categories';
 import { searchOptionsFor, type SearchOption } from '../logic/suggest';
 import { searchRegexOf } from '../logic/view';
 import { getSetting, setSetting } from '../server/settings';
 import {
+  filterFacets,
   gridView,
   openLot,
   rememberSearch,
@@ -30,7 +32,7 @@ const GROUP_TITLES: Record<SearchOption['kind'], string | null> = {
 };
 
 const SEARCH_TIP =
-  'Search titles, item types, brands, models and lot numbers (plus descriptions when enabled). Every word must match; plurals and common synonyms count. Use "quotes" for a phrase, -word to exclude, and brand:, model:, type: or desc: to search one field. Press / to jump here.';
+  'Search titles, item types, brands, models and lot numbers (plus descriptions when enabled). Every word must match; singular and plural forms count. Use "quotes" for a phrase, -word to exclude, and brand:, model:, type: or desc: to search one field. Press / to jump here.';
 
 export function SearchBox() {
   const view = storedView.value;
@@ -70,7 +72,7 @@ export function SearchBox() {
         break;
       case 'category':
         rememberSearch(draft);
-        setView({ search: '', categories: [o.facet.value] });
+        setView({ search: '', categories: categorySelection(o.facet.value, filterFacets.value) });
         break;
       case 'lot':
         rememberSearch(draft);

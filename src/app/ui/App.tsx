@@ -187,7 +187,7 @@ function AppHeader() {
   const nFilters = activeFilterCount(view);
   return (
     <header class="topbar">
-      <a class="brand" href="/" title="Back to Triangle Liquidators">
+      <a class="brand" href="/" title="TL Catalog home">
         TL <span>Catalog</span>
       </a>
       <SearchBox />
@@ -466,6 +466,10 @@ function AppDialogs() {
                 <dt>
                   <kbd>←</kbd> / <kbd>→</kbd>
                 </dt>
+                <dd>Previous / next lot</dd>
+                <dt>
+                  <kbd>Shift+←</kbd> / <kbd>Shift+→</kbd>
+                </dt>
                 <dd>Previous / next image</dd>
                 <dt>
                   <kbd>j</kbd> / <kbd>k</kbd>
@@ -487,14 +491,6 @@ function AppDialogs() {
                   <kbd>o</kbd>
                 </dt>
                 <dd>Open lot on Triangle Liquidators</dd>
-                <dt>
-                  <kbd>←</kbd> / <kbd>→</kbd>
-                </dt>
-                <dd>Previous / next lot (in lot details)</dd>
-                <dt>
-                  <kbd>Shift+←</kbd> / <kbd>Shift+→</kbd>
-                </dt>
-                <dd>Previous / next image (in lot details)</dd>
                 <dt>
                   <kbd>Esc</kbd>
                 </dt>

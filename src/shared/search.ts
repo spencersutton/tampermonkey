@@ -9,10 +9,9 @@
 //   desc:brushless           restrict a term to the lot description
 //   -refurbished             exclude lots containing the word
 //
-// Plain words also match their singular/plural forms ("drills" finds "drill")
-// and common shopper synonyms ("fridge" finds "refrigerator"). Ranking weighs
-// where a word matched (item type and brand count more than the title) and how
-// (a whole word counts more than part of one).
+// Plain words also match their singular/plural forms ("drills" finds "drill").
+// Ranking weighs where a word matched (item type and brand count more than the
+// title) and how (a whole word counts more than part of one).
 
 export type Field = 'brand' | 'model' | 'type' | 'desc';
 

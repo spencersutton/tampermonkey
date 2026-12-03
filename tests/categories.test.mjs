@@ -363,3 +363,26 @@ test('syncCategoryCollapse expands focused categories, collapses unfocused ones,
   const stable = { words: false, 'cat:garden': false };
   assert.equal(syncCategoryCollapse(stable, groups, ['garden', 'custom:mowers']), stable);
 });
+
+test('categorySelection expands parent categories to include nested subcategories', async () => {
+  const { categorySelection } = await vite.ssrLoadModule('/src/app/logic/categories.ts');
+  const facets = {
+    siteCategories: [{ value: 'tools', label: 'Tools', count: 5 }],
+    categories: [
+      { value: 'tools', label: 'Tools', count: 2 },
+      { value: 'custom:drills', label: 'Drills', parent: 'tools', count: 1 },
+      { value: 'custom:cordless', label: 'Cordless', parent: 'custom:drills', count: 2 },
+    ],
+  };
+  assert.deepEqual(categorySelection('tools', facets), [
+    'tools',
+    'custom:drills',
+    'custom:cordless',
+  ]);
+  assert.deepEqual(categorySelection('custom:drills', facets), [
+    'custom:drills',
+    'custom:cordless',
+  ]);
+  assert.deepEqual(categorySelection('custom:cordless', facets), ['custom:cordless']);
+  assert.deepEqual(categorySelection('unknown', facets), ['unknown']);
+});

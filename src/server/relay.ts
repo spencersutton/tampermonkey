@@ -40,17 +40,25 @@ export function connectUpstream(url: string, protocols: string[]): Promise<WebSo
       ...(protocols.length ? { protocols } : {}),
     });
     ws.binaryType = 'arraybuffer';
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
     const timer = setTimeout(() => {
       ws.close();
-      reject(new Error('timed out'));
+      finish(() => reject(new Error('timed out')));
     }, CONNECT_TIMEOUT_MS);
-    ws.addEventListener('open', () => {
-      clearTimeout(timer);
-      resolve(ws);
+    ws.addEventListener('open', () => finish(() => resolve(ws)), { once: true });
+    ws.addEventListener('error', () => finish(() => reject(new Error('connection failed'))), {
+      once: true,
     });
-    ws.addEventListener('error', () => {
-      clearTimeout(timer);
-      reject(new Error('connection failed'));
+    ws.addEventListener('close', () => finish(() => reject(new Error('closed before open'))), {
+      once: true,
     });
   });
 }

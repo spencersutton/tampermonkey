@@ -107,14 +107,17 @@ export class Labeller {
     this.waker.wake();
   }
 
-  async runForever(): Promise<never> {
+  async runForever(signal?: AbortSignal): Promise<void> {
     for (;;) {
+      if (signal?.aborted) {
+        return;
+      }
       try {
         await this.labelAll();
       } catch (e) {
         log.error('item type labelling crashed', e); // keep the loop alive no matter what
       }
-      await this.waker.wait(RETRY);
+      await this.waker.wait(RETRY, signal);
     }
   }
 

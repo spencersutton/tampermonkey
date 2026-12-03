@@ -140,12 +140,17 @@ export class History {
     this.waker.wake();
   }
 
-  async runForever(): Promise<never> {
+  async runForever(signal?: AbortSignal): Promise<void> {
     for (;;) {
-      await this.waker.wait();
+      await this.waker.wait(undefined, signal);
+      if (signal?.aborted) {
+        return;
+      }
       try {
         await this.finalize();
-        await this.refresh();
+        if (!signal?.aborted) {
+          await this.refresh();
+        }
       } catch (e) {
         log.error('recording closed lots crashed', e); // keep the loop alive no matter what
       }

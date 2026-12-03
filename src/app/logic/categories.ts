@@ -103,6 +103,24 @@ export const groupFacets = (g: CategoryGroup): Facet<string>[] => [
   ...g.subs.flatMap(groupFacets),
 ];
 
+/** Filter values for selecting a category: itself plus any nested subcategories. */
+export function categorySelection(value: string, facets: Facets): string[] {
+  const find = (groups: readonly CategoryGroup[]): CategoryGroup | null => {
+    for (const g of groups) {
+      if (g.facet.value === value) {
+        return g;
+      }
+      const sub = find(g.subs);
+      if (sub) {
+        return sub;
+      }
+    }
+    return null;
+  };
+  const group = find(groupCategories(facets));
+  return group ? groupFacets(group).map(f => f.value) : [value];
+}
+
 const CATEGORY_COLLAPSE_PREFIX = 'cat:';
 export const CATEGORY_MENU_COLLAPSE_ID = 'f-category';
 export const HIDDEN_CATEGORIES_COLLAPSE_ID = 'f-hidden-cats';

@@ -69,18 +69,16 @@ test('parseQuery reads negation, field qualifiers and phrases', () => {
   assert.equal(search.formatQuery(search.parseQuery(q)), q.toLowerCase());
 });
 
-test('plural, singular and synonym forms match; short synonyms only as whole words', () => {
+test('plural and singular forms match; short words only match at word starts', () => {
   const items = [
     lot('Cordless Drill'),
     lot('Lithium Batteries 2-Pack'),
-    lot('Mini Refrigerator'),
     lot('Back Pack Sprayer'),
-    lot('Window Air Conditioner'),
+    lot('Portable AC Unit'),
   ];
   assert.deepEqual(titles(run(items, { search: 'drills' })), ['Cordless Drill']);
   assert.deepEqual(titles(run(items, { search: 'battery' })), ['Lithium Batteries 2-Pack']);
-  assert.deepEqual(titles(run(items, { search: 'fridge' })), ['Mini Refrigerator']);
-  assert.deepEqual(titles(run(items, { search: 'ac' })), ['Window Air Conditioner']);
+  assert.deepEqual(titles(run(items, { search: 'ac' })), ['Portable AC Unit']);
   assert.deepEqual(titles(run(items, { search: '"drills"' })), [], 'phrases match exactly');
 });
 

@@ -32,6 +32,10 @@ export function mergeCatalogLots(
     if (mine && mine.version > fresh.version) {
       next.set(fresh.id, {
         ...mine,
+        ...(fresh.brand !== undefined ? { brand: fresh.brand } : {}),
+        ...(fresh.model !== undefined ? { model: fresh.model } : {}),
+        ...(fresh.description !== undefined ? { description: fresh.description } : {}),
+        ...(fresh.quantity !== undefined ? { quantity: fresh.quantity } : {}),
         firstSeenAt: fresh.firstSeenAt,
         itemType: fresh.itemType,
         pastCloses: fresh.pastCloses,

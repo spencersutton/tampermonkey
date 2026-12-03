@@ -281,6 +281,8 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
     '?',
     '←',
     '→',
+    'Shift+←',
+    'Shift+→',
     'j',
     'k',
     'w',
@@ -317,6 +319,7 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   const dialog = LotModal({
     row: rowOf(lot1),
     onClose: () => {},
+    onNext: () => openedLots.push(lot2.id),
     onOpenLot: l => openedLots.push(l.id),
   });
   const contentVnode = dialog.props.children;

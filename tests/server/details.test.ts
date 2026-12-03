@@ -208,4 +208,21 @@ describe('Details', () => {
       spy.mockRestore();
     }
   });
+
+  test('clearQueued drops stale queued lots that closed before being fetched', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([lot(1)]);
+    const requested: number[] = [];
+    const site = new SiteApi((async (input: string | URL | Request) => {
+      const id = Number(new URL(String(input)).pathname.split('/').at(-2));
+      requested.push(id);
+      return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
+    }) as typeof fetch);
+
+    const details = new Details(store, site, () => Promise.resolve());
+    await details.enqueue([lot(99)]);
+    details.clearQueued();
+    expect(await details.fetchMissing()).toBe(1);
+    expect(requested).toEqual([1]);
+  });
 });

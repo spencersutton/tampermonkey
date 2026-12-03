@@ -153,10 +153,20 @@ export function HideFilterSection({
   const [showHidden, setShowHidden] = useSetting(KEYS.showHidden);
   const [hiddenLots, setHiddenLots] = useSetting(KEYS.hidden);
   const [input, setInput] = useState('');
+  const [inputError, setInputError] = useState<string | null>(null);
   const [typeInput, setTypeInput] = useState('');
   const add = () => {
-    setWords([...words, input].toUnique());
+    const pattern = input.trim();
+    if (!pattern) {
+      return;
+    }
+    if (!compileFilter(pattern)) {
+      setInputError('Invalid regex');
+      return;
+    }
+    setWords([...words, pattern].toUnique());
     setInput('');
+    setInputError(null);
   };
   const addType = () => {
     const next = typeInput
@@ -190,7 +200,7 @@ export function HideFilterSection({
         aria-pressed={filteredOnly.value}
         title="View filtered lots (Alt+Shift+V)"
         aria-keyshortcuts="Alt+Shift+V"
-        onClick={() => openFiltered()}
+        onClick={() => openFiltered(!filteredOnly.peek())}
       >
         View filtered lots
       </button>
@@ -198,20 +208,25 @@ export function HideFilterSection({
         <div class="add-filter">
           <input
             type="text"
+            class={inputError ? 'has-error' : undefined}
             placeholder="Regex, e.g. batter(y|ies)"
             aria-label="Add filter regex"
+            aria-invalid={inputError ? 'true' : undefined}
             autocomplete="off"
             spellcheck={false}
             value={input}
-            onInput={e => setInput(e.currentTarget.value)}
+            onInput={e => {
+              setInput(e.currentTarget.value);
+              setInputError(null);
+            }}
             onKeyDown={e => e.key === 'Enter' && add()}
           />
           <button type="button" class="btn-text" onClick={add}>
             Add
           </button>
         </div>
-        <p class="muted small">
-          Case-insensitive, whole words: \b(?:pattern)\b. Commas add several.
+        <p class={inputError ? 'error small' : 'muted small'}>
+          {inputError ?? 'Case-insensitive, whole words: \\b(?:pattern)\\b.'}
         </p>
         <ul class="filter-list filter-list-scroll">
           {words.toSorted().map(w => (

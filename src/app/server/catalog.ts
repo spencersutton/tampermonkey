@@ -125,6 +125,33 @@ function updateDetailMap<T>(
   }
 }
 
+/** Reject only this caller's promise if `signal` aborts, leaving the shared promise untouched. */
+function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    return Promise.reject(
+      signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'),
+    );
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () =>
+      reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      v => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(v);
+      },
+      err => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 /** Fetch one lot's detail page data, cached for DETAIL_TTL; also refreshes the catalog entry. */
 export function loadDetail(
   lot: Pick<Lot, 'id' | 'auction_period'>,
@@ -132,13 +159,14 @@ export function loadDetail(
 ): Promise<LotDetail> {
   const hit = details.get(lot.id);
   if (hit?.promise) {
-    return hit.promise;
+    return withAbort(hit.promise, signal);
   }
   const cached = cachedDetail(lot.id);
   if (cached) {
-    return Promise.resolve(cached);
+    return withAbort(Promise.resolve(cached), signal);
   }
-  const promise = fetchLotDetail(lot.auction_period, lot.id, signal).then(
+  // Never pass one caller's AbortSignal to the shared cached fetch.
+  const promise = fetchLotDetail(lot.auction_period, lot.id).then(
     d => {
       if (details.get(lot.id)?.promise !== promise) {
         return d;
@@ -175,7 +203,7 @@ export function loadDetail(
     },
   );
   details.set(lot.id, { at: Temporal.Now.instant(), promise });
-  return promise;
+  return withAbort(promise, signal);
 }
 
 /** Drop a lot's cached detail (e.g. after bidding, so bid history is refetched). */

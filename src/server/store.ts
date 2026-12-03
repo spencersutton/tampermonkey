@@ -145,6 +145,7 @@ const CLOSED_UPDATE_SET = [
 
 const SCHEMA_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const BATCH_SIZE = 500;
+const HIDDEN_LOT_RETENTION_MS = Duration.from({ days: 14 }).total('milliseconds');
 
 type Queryable = Pick<SQL, 'unsafe'>;
 type Param = string | number | boolean | null | number[] | string[];
@@ -857,6 +858,19 @@ export class Store {
             );
           }
           await this.bumpClosedRev(tx);
+          if (gone.length) {
+            const cutoff = Date.now() - HIDDEN_LOT_RETENTION_MS;
+            const pruned = await this.run(
+              'DELETE FROM hidden_lots WHERE ts < $1 AND lot_id NOT IN (SELECT id FROM lots)',
+              [cutoff],
+              tx,
+            );
+            if (pruned > 0) {
+              const rev = (await this.int('settingsRev', tx)) + 1;
+              await this.setMeta('hiddenLotsRev', rev, tx);
+              await this.setMeta('settingsRev', rev, tx);
+            }
+          }
         }
         await this.setMeta('catalog', { ...(await this.meta(tx)), ...meta }, tx);
         return this.int('seq', tx);
@@ -1395,11 +1409,19 @@ export class Store {
   }
 
   async hasSession(id: string, maxAge: Duration): Promise<boolean> {
+    const cutoff = now() - maxAge.total('seconds');
     const row = await this.get<{ created: number }>(
       'SELECT created FROM app_sessions WHERE id = $1',
       [id],
     );
-    return row !== null && now() - row.created < maxAge.total('seconds');
+    if (row === null) {
+      return false;
+    }
+    if (row.created <= cutoff) {
+      await this.run('DELETE FROM app_sessions WHERE created <= $1', [cutoff]);
+      return false;
+    }
+    return true;
   }
 
   async dropSession(id: string): Promise<void> {

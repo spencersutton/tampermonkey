@@ -548,4 +548,33 @@ describe('settings and sessions', () => {
     });
     expect((await store.writeMeta({ pullStartedAt: 5 })).pullStartedAt).toBe(5);
   });
+
+  test('prunes expired app sessions and stale closed hidden lots', async () => {
+    const store = await db.openStore();
+    await store.addSession('old-sess');
+    await store.sql.unsafe("UPDATE app_sessions SET created = 0 WHERE id = 'old-sess'");
+    await store.addSession('fresh-sess');
+    expect(await store.hasSession('old-sess', Duration.from({ days: 1 }))).toBe(false);
+    expect(await store.hasSession('fresh-sess', Duration.from({ days: 1 }))).toBe(true);
+    const remaining = [...(await store.sql.unsafe('SELECT id FROM app_sessions ORDER BY id'))] as {
+      id: string;
+    }[];
+    expect(remaining.map(r => r.id)).toEqual(['fresh-sess']);
+
+    const nowMs = Date.now();
+    const oldMs = nowMs - 20 * 24 * 60 * 60 * 1000;
+    await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 })]);
+    await store.putSetting(KEYS.hidden, {
+      '1': { ts: oldMs }, // still open -> kept
+      '2': { ts: nowMs }, // closes now, recent -> kept
+      '3': { ts: oldMs }, // already closed and old -> pruned
+    });
+    const revBefore = await store.settingsRev();
+    await store.replaceAll([rawLot({ id: 1 })]);
+    expect(await store.hiddenLots()).toEqual({
+      '1': { ts: oldMs },
+      '2': { ts: nowMs },
+    });
+    expect(await store.settingsRev()).toBe(revBefore + 1);
+  });
 });

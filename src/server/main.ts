@@ -97,9 +97,12 @@ async function main() {
   const history = new History(store, site);
   const details = new Details(store, site);
   const catalog = new Catalog(store, session, history, site);
-  void catalog.runForever();
-  void history.runForever();
-  void details.runForever();
+  const shutdown = new AbortController();
+  const loops: Promise<void>[] = [
+    catalog.runForever(shutdown.signal),
+    history.runForever(shutdown.signal),
+    details.runForever(shutdown.signal),
+  ];
   history.wake(); // finish what the last run left
   details.wake(); // finish what the last run left
   const llmKey = args['llm-key'] ?? env('TLX_LLM_KEY');
@@ -112,10 +115,11 @@ async function main() {
       args['llm-model'] ?? env('TLX_LLM_MODEL') ?? DEFAULT_MODEL,
     );
     labeller.afterLabel = () => history.wake();
-    void labeller.runForever();
+    loops.push(labeller.runForever(shutdown.signal));
   }
   catalog.onLotsSeen = lots => void details.enqueue(lots);
   catalog.afterPull = () => {
+    details.clearQueued();
     details.wake();
     labeller?.wake();
   };
@@ -123,7 +127,7 @@ async function main() {
     history.wake();
     labeller?.wake();
   };
-  setInterval(() => void session.token(), ms(TOKEN_CHECK));
+  const tokenTimer = setInterval(() => void session.token(), ms(TOKEN_CHECK));
 
   const app = createApp({
     store,
@@ -154,10 +158,21 @@ async function main() {
     ...tlsOpt,
   });
   log.info(`serving the app on ${server.url.href}`);
+  let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
+      if (stopping) {
+        return;
+      }
+      stopping = true;
+      clearInterval(tokenTimer);
+      shutdown.abort();
       void server.stop(true);
-      void store.close().finally(() => process.exit(0));
+      const drain = Promise.allSettled(loops);
+      const timeout = new Promise<void>(resolve => setTimeout(resolve, 3_000));
+      void Promise.race([drain, timeout])
+        .then(() => store.close())
+        .finally(() => process.exit(0));
     });
   }
 }

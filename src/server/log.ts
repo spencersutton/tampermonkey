@@ -32,18 +32,27 @@ export class Waker {
     this.resolve?.();
   }
 
-  /** Wait for wake(), or `timeout` if given; clears the wake-up either way. */
-  async wait(timeout?: Duration): Promise<void> {
+  /** Wait for wake(), `timeout`, or `signal` abort; clears the wake-up either way. */
+  async wait(timeout?: Duration, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      this.pending = false;
+      return;
+    }
     if (!this.pending) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       await new Promise<void>(resolve => {
-        this.resolve = resolve;
+        const done = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', done);
+          this.resolve = null;
+          resolve();
+        };
+        this.resolve = done;
+        signal?.addEventListener('abort', done, { once: true });
         if (timeout !== undefined) {
-          timer = setTimeout(resolve, ms(timeout));
+          timer = setTimeout(done, ms(timeout));
         }
       });
-      clearTimeout(timer);
-      this.resolve = null;
     }
     this.pending = false;
   }

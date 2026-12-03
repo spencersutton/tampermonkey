@@ -87,9 +87,12 @@ export class Catalog {
     return 'started';
   }
 
-  async runForever(): Promise<never> {
+  async runForever(signal?: AbortSignal): Promise<void> {
     for (;;) {
-      await this.waker.wait(CHECK_EVERY);
+      await this.waker.wait(CHECK_EVERY, signal);
+      if (signal?.aborted) {
+        return;
+      }
       if (await this.due()) {
         try {
           await this.pull();

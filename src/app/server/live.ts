@@ -131,8 +131,13 @@ function onLotPublication(
 /** Keep subscriptions in sync with the lots on screen. */
 async function watchLots(ids: number[]) {
   watched = ids;
-  const c = await connect();
-  const want = ids.toSet();
+  const conn = connect();
+  const c = await conn;
+  // Drop stale calls if auth changed and replaced the client while connecting.
+  if (connecting !== conn) {
+    return;
+  }
+  const want = watched.toSet();
   for (const [id, sub] of subs) {
     if (!want.has(id)) {
       drop(c, sub);

@@ -132,4 +132,22 @@ describe('extractAttrs', () => {
       '1.2',
     ]);
   });
+
+  it('avoids false positives on Watts and Finish Family while keeping real matches', () => {
+    assert.equal(extractAttrs(rawLot({ title: '10W-30 Synthetic Motor Oil' }))['Watts'], undefined);
+    assert.equal(extractAttrs(rawLot({ title: 'Metal Shelf 24 W x 18 H' }))['Watts'], undefined);
+    assert.deepEqual(extractAttrs(rawLot({ title: '1500W Space Heater' }))['Watts'], [
+      '1500 Watts',
+    ]);
+    assert.deepEqual(extractAttrs(rawLot({ title: '100W 2-Pack LED Bulb' }))['Watts'], [
+      '100 Watts',
+    ]);
+    assert.equal(
+      extractAttrs(rawLot({ title: 'Marigold String Lights' }))['Finish Family'],
+      undefined,
+    );
+    assert.deepEqual(extractAttrs(rawLot({ title: 'Modern Gold Chandelier' }))['Finish Family'], [
+      'Gold',
+    ]);
+  });
 });

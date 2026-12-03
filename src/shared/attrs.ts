@@ -151,7 +151,7 @@ const RULES: Rule[] = [
   // Surface/hardware finishes. Specific compounds ("Black & Gold", "Matte ...")
   // precede generic metals; "Gold" excludes art/rug/brand false positives.
   ...group('Finish Family', [
-    [/gold.*(lights?|chandelier|sconces?)/i, 'Gold'],
+    [/\bgold\b.*(lights?|chandelier|sconces?)/i, 'Gold'],
     [/, Gold$/i, 'Gold'],
     [
       /\b(?:satin|polished|brushed|antique|vintage|warm|french|beige|modern|oil[ -]rubbed|cocoa|champagne|venetian|matte|aged|rustic|rubbed|blackened) (brass|chrome|nickel|white|gold|silver|bronze)\b/i,
@@ -236,7 +236,8 @@ const RULES: Rule[] = [
   // Hose length excludes "hose reel" titles whose length is reel capacity, not an included hose.
   unit('Hose length', /\b(\d+)\s*-?\s*ft\b/i, 'ft', /\bhose\b(?! reel)/i),
   unit('Hose diameter', /(\d+\/\d+)\s*(?:in\.?|")/i, 'in', /\bhose\b/i),
-  unit('Watts', /\b(\d+(?:\.\d+)?)[\s-]*W(?:atts?)?\b/i, 'Watts'),
+  // Exclude motor-oil weights ("10W-30") and width dimensions ("24 W x 18 H").
+  unit('Watts', /\b(\d+(?:\.\d+)?)[\s-]*W(?:atts?)?\b(?!-\d|\s*x\b)/i, 'Watts'),
   unit('CFM', /\b(\d[\d,]*)\s*CFM\b/i, 'CFM'),
   unit('PSI', /\b([\d,]+)\s*PSI\b/i, 'PSI'),
   unit('Volume', /\b(\d+(?:\.\d+)?)\s*-?Cu\.?[ -]ft\.?\b/i, 'cu ft'),

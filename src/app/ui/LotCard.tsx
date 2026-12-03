@@ -8,6 +8,7 @@ import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { bidBlocker, hasBidOn, isLeading, quickBidAmount } from '../logic/bid';
 import { pastCloseText, pastPrice } from '../logic/catalog';
+import { categorySelection } from '../logic/categories';
 import { timeLabel } from '../logic/util';
 import type { Row } from '../logic/view';
 import { isAuthenticated } from '../server/auth';
@@ -22,7 +23,7 @@ import { openHandler } from './dom';
 import { Highlight } from './Highlight';
 import { Icon } from './icons';
 import { ItemTypeActions } from './ItemType';
-import { filteredOnly, modalActions, openLot, setView, toggleHide } from './state';
+import { filteredOnly, filterFacets, modalActions, openLot, setView, toggleHide } from './state';
 import { observeLot } from './viewport';
 
 /** Live countdown to a lot closing, highlighted in the last hour. */
@@ -223,7 +224,9 @@ export const LotCard = memo(function LotCard({ row, isNew }: Props) {
               class="btn-text category-only"
               title={`Show only ${category.label}`}
               aria-label={`Show only ${category.label}`}
-              onClick={() => setView({ categories: [category.value] })}
+              onClick={() =>
+                setView({ categories: categorySelection(category.value, filterFacets.value) })
+              }
             >
               {category.label}
             </button>
