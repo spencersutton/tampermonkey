@@ -39,6 +39,7 @@ import {
   type PastClose,
 } from '../shared/lot';
 import { isRecord } from './json';
+import { CREATE_VIEWS_SQL, DROP_VIEWS_SQL } from './views';
 
 export const DEFAULT_DB_URL = 'postgres://localhost:5432/tlx';
 
@@ -91,8 +92,9 @@ const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS item_types_category ON item_types (category)',
   `CREATE TABLE IF NOT EXISTS closed_lots (
     id BIGINT PRIMARY KEY, title TEXT NOT NULL, auction_period TEXT, ends_at BIGINT, price DOUBLE PRECISION, bid_count INTEGER,
-    sold BOOLEAN NOT NULL, final INTEGER NOT NULL, condition TEXT, location TEXT, category TEXT, retail DOUBLE PRECISION,
-    thumb TEXT
+    sold BOOLEAN NOT NULL, final INTEGER NOT NULL,
+    condition INTEGER REFERENCES conditions(value), location INTEGER REFERENCES locations(id),
+    category TEXT REFERENCES categories(value), retail DOUBLE PRECISION, thumb TEXT
   )`,
   'ALTER TABLE closed_lots ADD COLUMN IF NOT EXISTS thumb TEXT',
   'CREATE INDEX IF NOT EXISTS closed_lots_pending ON closed_lots (final, ends_at)',
@@ -292,11 +294,14 @@ const CLOSED_ORDER: Record<ClosedSort, string> = {
 };
 
 const CLOSED_BROWSE_SELECT = `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at AS "endsAt",
-  c.price, c.bid_count AS "bidCount", c.sold, c.final, c.condition, c.location, c.category,
+  c.price, c.bid_count AS "bidCount", c.sold, c.final,
+  k.label AS condition, p.name AS location, c.category,
   cat.label AS "categoryLabel", c.retail, c.thumb, d.brand, d.model, d.quantity, d.description
   FROM closed_lots c
   LEFT JOIN lot_details d ON d.lot_id = c.id
-  LEFT JOIN categories cat ON cat.value = c.category`;
+  LEFT JOIN categories cat ON cat.value = c.category
+  LEFT JOIN conditions k ON k.value = c.condition
+  LEFT JOIN locations p ON p.id = c.location`;
 
 interface ClosedBrowseRow {
   id: string | number;
@@ -397,10 +402,14 @@ function buildClosedWhere(
     parts.push(`c.category = ANY(${push(query.categories)}::text[])`);
   }
   if (omit !== 'condition' && query.conditions?.length) {
-    parts.push(`c.condition = ANY(${push(query.conditions)}::text[])`);
+    parts.push(
+      `c.condition IN (SELECT value FROM conditions WHERE label = ANY(${push(query.conditions)}::text[]))`,
+    );
   }
   if (omit !== 'location' && query.locations?.length) {
-    parts.push(`c.location = ANY(${push(query.locations)}::text[])`);
+    parts.push(
+      `c.location IN (SELECT id FROM locations WHERE name = ANY(${push(query.locations)}::text[]))`,
+    );
   }
   if (omit !== 'brand' && query.brands?.length) {
     needsDetails = true;
@@ -543,8 +552,8 @@ function closedRow(lot: Lot, final: number): Param[] {
     lot.bid_count,
     sold,
     final,
-    lot.condition.display_name,
-    lot.location.name,
+    lot.condition.value,
+    lot.location.id,
     lot.category.value,
     lot.estimated_retail_price,
     lot.images[0]?.image_thumb ?? null,
@@ -591,13 +600,18 @@ export class Store {
         await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
         await sql.unsafe(`SET search_path TO "${schema}"`);
       }
+      for (const stmt of DROP_VIEWS_SQL) {
+        await sql.unsafe(stmt);
+      }
       for (const stmt of SCHEMA_STATEMENTS) {
         await sql.unsafe(stmt);
       }
       await store.migrateItemTypes();
+      await store.migrateClosedLots();
       await store.migrateFilterWords();
       await store.migrateFilterTypes();
       await store.migrateHiddenLots();
+      await store.ensureViews();
       return store;
     } catch (e) {
       await sql.close();
@@ -790,8 +804,11 @@ export class Store {
       sold: boolean;
       final: number;
     }>(
-      `SELECT r.lot_id AS "lotId", c.id, c.price, c.ends_at AS "endsAt", c.condition, c.sold, c.final FROM lot_past_closes r
-        JOIN closed_lots c ON c.id = r.closed_id WHERE r.lot_id = ANY($1::bigint[]) ORDER BY r.lot_id, r.rank`,
+      `SELECT r.lot_id AS "lotId", c.id, c.price, c.ends_at AS "endsAt", k.label AS condition, c.sold, c.final
+        FROM lot_past_closes r
+        JOIN closed_lots c ON c.id = r.closed_id
+        LEFT JOIN conditions k ON k.value = c.condition
+        WHERE r.lot_id = ANY($1::bigint[]) ORDER BY r.lot_id, r.rank`,
       [lotIds],
       q,
     )) {
@@ -980,11 +997,8 @@ export class Store {
   }
 
   // -- writing lots ----------------------------------------------------------------
-  /** Store these lots under this sequence, replacing their old rows (in the caller's transaction). */
-  private async writeLots(lots: Lot[], seq: number, q: Queryable): Promise<void> {
-    if (!lots.length) {
-      return;
-    }
+  /** Upsert category, condition and location lookup rows referenced by these lots. */
+  private async writeLookups(lots: Lot[], q: Queryable): Promise<void> {
     type Pick = (l: Lot) => [string | number, string];
     const lookups: [string, string, string, Pick][] = [
       ['categories', 'value', 'label', l => [l.category.value, l.category.label]],
@@ -1007,6 +1021,14 @@ export class Store {
         );
       }
     }
+  }
+
+  /** Store these lots under this sequence, replacing their old rows (in the caller's transaction). */
+  private async writeLots(lots: Lot[], seq: number, q: Queryable): Promise<void> {
+    if (!lots.length) {
+      return;
+    }
+    await this.writeLookups(lots, q);
 
     const lotIds = lots.map(l => l.id);
     await this.run('DELETE FROM lot_images WHERE lot_id = ANY($1::bigint[])', [lotIds], q);
@@ -1206,8 +1228,11 @@ export class Store {
         model: string | null;
       }>(
         `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at AS "endsAt", c.price, c.bid_count AS "bidCount",
-          c.sold, c.final, c.condition, c.location, c.category, c.retail, d.brand, d.model
-        FROM closed_lots c LEFT JOIN lot_details d ON d.lot_id = c.id`,
+          c.sold, c.final, k.label AS condition, p.name AS location, c.category, c.retail, d.brand, d.model
+        FROM closed_lots c
+        LEFT JOIN conditions k ON k.value = c.condition
+        LEFT JOIN locations p ON p.id = c.location
+        LEFT JOIN lot_details d ON d.lot_id = c.id`,
       )
     ).map(r => ({
       ...r,
@@ -1368,22 +1393,24 @@ export class Store {
       );
 
       const conditions = await this.all<ClosedFacet>(
-        `SELECT c.condition AS value, c.condition AS label, count(*)::int AS count
+        `SELECT k.label AS value, k.label AS label, count(*)::int AS count
         FROM closed_lots c
         ${condF.needsDetails ? 'LEFT JOIN lot_details d ON d.lot_id = c.id' : ''}
-        ${appendCond(condF.where, 'c.condition IS NOT NULL')}
-        GROUP BY c.condition
-        ORDER BY count DESC, c.condition`,
+        JOIN conditions k ON k.value = c.condition
+        ${condF.where}
+        GROUP BY k.value, k.label
+        ORDER BY count DESC, k.label`,
         condF.params,
       );
 
       const locations = await this.all<ClosedFacet>(
-        `SELECT c.location AS value, c.location AS label, count(*)::int AS count
+        `SELECT p.name AS value, p.name AS label, count(*)::int AS count
         FROM closed_lots c
         ${locF.needsDetails ? 'LEFT JOIN lot_details d ON d.lot_id = c.id' : ''}
-        ${appendCond(locF.where, 'c.location IS NOT NULL')}
-        GROUP BY c.location
-        ORDER BY count DESC, c.location`,
+        JOIN locations p ON p.id = c.location
+        ${locF.where}
+        GROUP BY p.id, p.name
+        ORDER BY count DESC, p.name`,
         locF.params,
       );
 
@@ -1454,6 +1481,7 @@ export class Store {
     await this.serializeCatalog(() =>
       this.tx(async tx => {
         if (lot) {
+          await this.writeLookups([lot], tx);
           await this.run(
             `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(1, 13)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
             closedRow(lot, 1),
@@ -1657,6 +1685,87 @@ export class Store {
       'CREATE UNIQUE INDEX IF NOT EXISTS item_types_title_uidx ON item_types (title) WHERE title IS NOT NULL',
     );
     await this.run('CREATE INDEX IF NOT EXISTS item_types_category ON item_types (category)');
+  }
+
+  private async migrateClosedLots(): Promise<void> {
+    const col = await this.get<{ data_type: string }>(
+      `SELECT data_type FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = 'closed_lots' AND column_name = 'condition'`,
+    );
+    if (col?.data_type !== 'text') {
+      return;
+    }
+    await this.tx(async tx => {
+      await this.run(
+        `INSERT INTO categories (value, label)
+         SELECT DISTINCT category, category FROM closed_lots
+         WHERE category IS NOT NULL
+         ON CONFLICT (value) DO NOTHING`,
+        [],
+        tx,
+      );
+      await this.run(
+        `WITH missing AS (
+           SELECT DISTINCT c.condition AS label
+           FROM closed_lots c
+           WHERE c.condition IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM conditions k WHERE k.label = c.condition)
+         ), base AS (
+           SELECT COALESCE(MAX(value), 0) AS max_val FROM conditions
+         )
+         INSERT INTO conditions (value, label)
+         SELECT base.max_val + row_number() OVER (ORDER BY missing.label), missing.label
+         FROM missing, base`,
+        [],
+        tx,
+      );
+      await this.run(
+        `WITH missing AS (
+           SELECT DISTINCT c.location AS name
+           FROM closed_lots c
+           WHERE c.location IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM locations p WHERE p.name = c.location)
+         ), base AS (
+           SELECT COALESCE(MAX(id), 0) AS max_id FROM locations
+         )
+         INSERT INTO locations (id, name)
+         SELECT base.max_id + row_number() OVER (ORDER BY missing.name), missing.name
+         FROM missing, base`,
+        [],
+        tx,
+      );
+      await this.run(
+        `ALTER TABLE closed_lots
+           ADD COLUMN condition_id INTEGER REFERENCES conditions(value),
+           ADD COLUMN location_id INTEGER REFERENCES locations(id)`,
+        [],
+        tx,
+      );
+      await this.run(
+        `UPDATE closed_lots c SET
+           condition_id = (SELECT k.value FROM conditions k WHERE k.label = c.condition LIMIT 1),
+           location_id = (SELECT p.id FROM locations p WHERE p.name = c.location LIMIT 1)`,
+        [],
+        tx,
+      );
+      await this.run('ALTER TABLE closed_lots DROP COLUMN condition, DROP COLUMN location', [], tx);
+      await this.run('ALTER TABLE closed_lots RENAME COLUMN condition_id TO condition', [], tx);
+      await this.run('ALTER TABLE closed_lots RENAME COLUMN location_id TO location', [], tx);
+      await this.run(
+        `ALTER TABLE closed_lots
+           ADD CONSTRAINT closed_lots_category_fkey FOREIGN KEY (category) REFERENCES categories(value)`,
+        [],
+        tx,
+      );
+    });
+  }
+
+  private async ensureViews(): Promise<void> {
+    await this.tx(async tx => {
+      for (const stmt of CREATE_VIEWS_SQL) {
+        await this.run(stmt, [], tx);
+      }
+    });
   }
 
   /**

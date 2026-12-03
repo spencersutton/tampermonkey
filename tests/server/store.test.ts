@@ -147,9 +147,14 @@ describe('lot metadata', () => {
     try {
       await setup.unsafe(`CREATE SCHEMA "${schema}"`);
       await setup.unsafe(`SET search_path TO "${schema}"`);
-      await setup.unsafe(
-        'CREATE TABLE lots (id BIGINT PRIMARY KEY, seq BIGINT NOT NULL, title TEXT NOT NULL, lot_number TEXT NOT NULL, is_transferable BOOLEAN NOT NULL, is_watchlisted BOOLEAN NOT NULL, has_bid BOOLEAN NOT NULL, past_close_count INTEGER NOT NULL DEFAULT 0)',
-      );
+      await setup.unsafe(`CREATE TABLE lots (
+        id BIGINT PRIMARY KEY, seq BIGINT NOT NULL, auction_period TEXT, title TEXT NOT NULL, lot_number TEXT NOT NULL,
+        category TEXT, condition INTEGER, location INTEGER, is_transferable BOOLEAN NOT NULL, transfer_fee DOUBLE PRECISION,
+        current_price DOUBLE PRECISION, estimated_retail_price DOUBLE PRECISION, ends_at TEXT, status TEXT, version INTEGER,
+        bid_count INTEGER, next_min_increment DOUBLE PRECISION, is_leading BOOLEAN, your_max_bid DOUBLE PRECISION,
+        is_watchlisted BOOLEAN NOT NULL, has_bid BOOLEAN NOT NULL, first_seen_at BIGINT, past_close_count INTEGER NOT NULL DEFAULT 0,
+        group_id BIGINT
+      )`);
       await setup.unsafe('CREATE INDEX lots_title ON lots (title)');
       await setup.unsafe(`CREATE TABLE lot_details (
         lot_id BIGINT PRIMARY KEY, auction_period TEXT, title TEXT NOT NULL, status TEXT,
@@ -710,5 +715,193 @@ describe('settings and sessions', () => {
       '2': { ts: nowMs },
     });
     expect(await store.settingsRev()).toBe(revBefore + 1);
+  });
+});
+
+describe('normalized closed_lots and editable views', () => {
+  test('migrates legacy text condition/location/category in closed_lots to lookup FKs', async () => {
+    const schema = db.nextSchema();
+    const raw = new SQL({ url: db.url, max: 1 });
+    try {
+      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
+      await raw.unsafe(`SET search_path TO "${schema}"`);
+      await raw.unsafe('CREATE TABLE categories (value TEXT PRIMARY KEY, label TEXT)');
+      await raw.unsafe('CREATE TABLE conditions (value INTEGER PRIMARY KEY, label TEXT)');
+      await raw.unsafe('CREATE TABLE locations (id INTEGER PRIMARY KEY, name TEXT)');
+      await raw.unsafe("INSERT INTO categories VALUES ('tools', 'Tools')");
+      await raw.unsafe("INSERT INTO conditions VALUES (1, 'New'), (2, 'Like New')");
+      await raw.unsafe("INSERT INTO locations VALUES (1, 'Raleigh')");
+      await raw.unsafe(`CREATE TABLE closed_lots (
+        id BIGINT PRIMARY KEY, title TEXT NOT NULL, auction_period TEXT, ends_at BIGINT,
+        price DOUBLE PRECISION, bid_count INTEGER, sold BOOLEAN NOT NULL, final INTEGER NOT NULL,
+        condition TEXT, location TEXT, category TEXT, retail DOUBLE PRECISION, thumb TEXT
+      )`);
+      await raw.unsafe(
+        `INSERT INTO closed_lots (id, title, auction_period, ends_at, price, bid_count, sold, final, condition, location, category, retail)
+         VALUES
+          (10, 'Drill', 'p1', 1700000000000, 25, 4, TRUE, 1, 'New', 'Raleigh', 'tools', 100),
+          (11, 'Mystery', 'p1', 1700000001000, 12, 2, TRUE, 1, 'Open Box', 'Durham', 'misc', 50)`,
+      );
+    } finally {
+      await raw.close();
+    }
+
+    const store = await db.openStore(schema);
+    const closed = (await store.closedLots()).sortBy(c => c.id);
+    expect(closed).toMatchObject([
+      { id: 10, condition: 'New', location: 'Raleigh', category: 'tools' },
+      { id: 11, condition: 'Open Box', location: 'Durham', category: 'misc' },
+    ]);
+    const browse = await store.browseClosedLots({
+      conditions: ['New'],
+      includeFacets: true,
+    });
+    expect(browse.items.map(i => i.id)).toEqual([10]);
+    expect(browse.facets?.conditions.map(f => f.label).toSorted()).toEqual(['New', 'Open Box']);
+    expect(browse.facets?.locations.map(f => f.label)).toEqual(['Raleigh']);
+    const byLoc = await store.browseClosedLots({ locations: ['Durham'], includeFacets: true });
+    expect(byLoc.items.map(i => i.id)).toEqual([11]);
+    expect(byLoc.facets?.locations.map(f => f.label).toSorted()).toEqual(['Durham', 'Raleigh']);
+
+    // Reopening is idempotent.
+    const reopened = await db.openStore(schema);
+    expect((await reopened.closedLots()).length).toBe(2);
+  });
+
+  test('all_lots_view and lots_view combine tables and support UPDATE and DELETE via INSTEAD OF triggers', async () => {
+    const store = await db.openStore();
+    const openLot = rawLot({
+      id: 1,
+      title: 'Cordless Drill',
+      category: { value: 'tools', label: 'Tools' },
+      condition: { value: 1, display_name: 'New' },
+      location: { id: 1, name: 'Raleigh' },
+      current_price: 20,
+    });
+    const closedLot = rawLot({
+      id: 2,
+      title: 'Shop Vac',
+      category: { value: 'home', label: 'Home' },
+      condition: { value: 2, display_name: 'Used' },
+      location: { id: 2, name: 'Anderson' },
+      current_price: 35,
+      status: 'sold',
+    });
+    await store.replaceAll([openLot, closedLot]);
+    await store.replaceAll([openLot]);
+    await store.finishClose(2, closedLot);
+
+    // Both views expose trigger-based UPDATE and DELETE in information_schema.views (for DBeaver).
+    const updatable = [
+      ...(await store.sql.unsafe(
+        `SELECT table_name, is_trigger_updatable, is_trigger_deletable
+         FROM information_schema.views
+         WHERE table_schema = current_schema() AND table_name IN ('all_lots_view', 'lots_view')
+         ORDER BY table_name`,
+      )),
+    ];
+    expect(updatable).toEqual([
+      { table_name: 'all_lots_view', is_trigger_updatable: 'YES', is_trigger_deletable: 'YES' },
+      { table_name: 'lots_view', is_trigger_updatable: 'YES', is_trigger_deletable: 'YES' },
+    ]);
+
+    // Edit details, item_type, and lot fields on an open lot through all_lots_view.
+    const seqBefore = await store.seq();
+    await store.sql.unsafe(
+      `UPDATE all_lots_view
+       SET brand = '  DeWalt ', model = 'DCD771', description = 'Brushless', quantity = 2,
+           item_type = 'Drill Driver', condition = 'Used', location = 'Anderson', category = 'Home',
+           current_price = 42
+       WHERE id = 1`,
+    );
+    expect(await store.seq()).toBeGreaterThan(seqBefore);
+    const [openRow] = [
+      ...(await store.sql.unsafe(
+        'SELECT is_open, brand, model, description, quantity, item_type, item_type_manual, condition, location, category, category_value, current_price FROM all_lots_view WHERE id = 1',
+      )),
+    ];
+    expect(openRow).toEqual({
+      is_open: true,
+      brand: 'DeWalt',
+      model: 'DCD771',
+      description: 'Brushless',
+      quantity: 2,
+      item_type: 'drill driver',
+      item_type_manual: true,
+      condition: 'Used',
+      location: 'Anderson',
+      category: 'Home',
+      category_value: 'home',
+      current_price: 42,
+    });
+    // item_types row is keyed by normalized (brand, model) with title = NULL.
+    const [typeRow] = [
+      ...(await store.sql.unsafe(
+        "SELECT brand, model, title, type, manual FROM item_types WHERE brand = 'dewalt' AND model = 'dcd771'",
+      )),
+    ];
+    expect(typeRow).toEqual({
+      brand: 'dewalt',
+      model: 'dcd771',
+      title: null,
+      type: 'drill driver',
+      manual: true,
+    });
+
+    // Edit a closed lot through all_lots_view (title-only item_type + closed status).
+    const closedRevBefore = await store.closedRev();
+    await store.sql.unsafe(
+      `UPDATE all_lots_view
+       SET item_type = 'wet dry vacuum', current_price = 50, status = 'unsold'
+       WHERE id = 2`,
+    );
+    expect(await store.closedRev()).toBeGreaterThan(closedRevBefore);
+    const [closedRowView] = [
+      ...(await store.sql.unsafe(
+        'SELECT is_open, item_type, item_type_manual, current_price, status, sold, final FROM all_lots_view WHERE id = 2',
+      )),
+    ];
+    expect(closedRowView).toEqual({
+      is_open: false,
+      item_type: 'wet dry vacuum',
+      item_type_manual: true,
+      current_price: 50,
+      status: 'unsold',
+      sold: false,
+      final: 1,
+    });
+
+    // Clearing item_type deletes the matching rule.
+    await store.sql.unsafe('UPDATE all_lots_view SET item_type = NULL WHERE id = 2');
+    const [cleared] = [
+      ...(await store.sql.unsafe('SELECT item_type FROM all_lots_view WHERE id = 2')),
+    ];
+    expect(cleared).toEqual({ item_type: null });
+
+    // Editing lots_view (including is_hidden) works and bumps settingsRev.
+    const settingsBefore = await store.settingsRev();
+    await store.sql.unsafe(
+      `UPDATE lots_view SET is_hidden = TRUE, item_type = 'hammer drill' WHERE id = 1`,
+    );
+    expect(await store.settingsRev()).toBe(settingsBefore + 1);
+    const [lvRow] = [
+      ...(await store.sql.unsafe('SELECT is_hidden, item_type FROM lots_view WHERE id = 1')),
+    ];
+    expect(lvRow).toEqual({ is_hidden: true, item_type: 'hammer drill' });
+
+    // Reject invalid lookup values and immutable columns.
+    await expect(
+      store.sql.unsafe("UPDATE all_lots_view SET location = 'Mars' WHERE id = 1"),
+    ).rejects.toThrow();
+    await expect(
+      store.sql.unsafe('UPDATE all_lots_view SET is_open = FALSE WHERE id = 1'),
+    ).rejects.toThrow();
+
+    // DELETE through all_lots_view removes the lot and cleans up orphaned lot_details.
+    await store.sql.unsafe('DELETE FROM all_lots_view WHERE id = 1');
+    expect(await store.lot(1)).toBeNull();
+    expect(await store.hasLotDetail(1)).toBe(false);
+    await store.sql.unsafe('DELETE FROM all_lots_view WHERE id = 2');
+    expect(await store.closedLot(2)).toBeNull();
   });
 });

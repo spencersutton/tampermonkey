@@ -89,11 +89,11 @@ committing.
   default `postgres://localhost:5432/tlx`, override via `--db`, `TLX_DB`, or
   `DATABASE_URL`). Local Postgres is Homebrew `postgresql@19` (keg-only at
   `/opt/homebrew/opt/postgresql@19/bin`, managed with `brew services`).
-- The live `tlx` database has a manually-maintained `public.lots_view` that
-  depends on `lots`, `lot_details`, `item_types`, `hidden_lots`,
-  `lot_past_closes`, `lot_images`, and `closed_lots`; update it before dropping
-  or renaming referenced columns so `ALTER TABLE ... DROP COLUMN` doesn't fail
-  with Postgres error `2BP01`.
+- Editable combined views (`all_lots_view` across open `lots` + `closed_lots` +
+  `lot_details` + `item_types`, and `lots_view` for open lots) plus their
+  `INSTEAD OF UPDATE OR DELETE` triggers live in `src/server/views.ts` and are
+  dropped before migrations and recreated at the end of `Store.open()`, keeping
+  them in sync with schema changes and testable in isolated schemas.
 - Server tests (`bun test ./tests/server/`) require a running Postgres with a
   `tlx_test` database (override via `TLX_TEST_DB`). Each test uses `testDb()`
   from `tests/server/pg.ts` for an isolated schema (`Store.open(url, { schema })`)
