@@ -192,6 +192,14 @@ function AppHeader() {
       <a class="brand" href="/" title="TL Catalog home">
         TL <span>Catalog</span>
       </a>
+      <nav class="topbar-nav" aria-label="Pages">
+        <a class="topbar-link on" href="/" aria-current="page">
+          Open
+        </a>
+        <a class="topbar-link" href="/closed">
+          Closed
+        </a>
+      </nav>
       <SearchBox />
       <select
         class="sort"

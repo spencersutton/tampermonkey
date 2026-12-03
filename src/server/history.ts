@@ -67,8 +67,30 @@ export class History {
   }
 
   /** Closed lots matching this lot, most recent first. */
-  async closesFor(lot: Lot): Promise<ClosedLot[]> {
+  async closesFor(lot: Pick<Lot, 'id' | 'title' | 'brand' | 'model'>): Promise<ClosedLot[]> {
     return (await this.index()).matches(lot);
+  }
+
+  private async openIndex(): Promise<ItemIndex<Lot & { endsAt: number }>> {
+    const seq = await this.store.seq();
+    if (this.open?.seq !== seq) {
+      this.open = {
+        seq,
+        index: new ItemIndex(
+          (await this.store.allLots()).values().map(lot => ({ ...lot, endsAt: endsAtMs(lot) })),
+        ),
+      };
+    }
+    return this.open.index;
+  }
+
+  /** Currently open catalog lots matching this item. */
+  async openMatchesFor(
+    item: Pick<Lot, 'id' | 'title' | 'brand' | 'model'>,
+  ): Promise<(Lot & { endsAt: number })[]> {
+    const index = await this.openIndex();
+    const now = Date.now();
+    return index.matches(item).filter(lot => lot.endsAt > now);
   }
 
   private annotateOne(lot: Lot, index: ItemIndex<ClosedLot>) {
@@ -95,16 +117,7 @@ export class History {
    * matching it.
    */
   async relisted(closed: Record<string, unknown>[], idField = 'lot_id'): Promise<void> {
-    const seq = await this.store.seq();
-    if (this.open?.seq !== seq) {
-      this.open = {
-        seq,
-        index: new ItemIndex(
-          (await this.store.allLots()).values().map(lot => ({ ...lot, endsAt: endsAtMs(lot) })),
-        ),
-      };
-    }
-    const { index } = this.open;
+    const index = await this.openIndex();
     const now = Date.now();
     for (const c of closed) {
       const id = c[idField];

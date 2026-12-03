@@ -565,3 +565,66 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   assert.equal(groups[0].location, 'Durham');
   assert.equal(groups[0].urgent, true);
 });
+
+test('closed-lots browse URL encoding, decoding, and helper calculations', async () => {
+  const {
+    activeClosedFilterCount,
+    closedItemTransferFee,
+    closedNavFromUrl,
+    closedNavToUrl,
+    closedRetailPct,
+    closedSearchTerms,
+    DEFAULT_CLOSED_FILTERS,
+    isClosedBrowsePath,
+  } = await vite.ssrLoadModule('/src/app/logic/closedBrowse.ts');
+
+  assert.equal(isClosedBrowsePath('/closed'), true);
+  assert.equal(isClosedBrowsePath('/closed/'), true);
+  assert.equal(isClosedBrowsePath('/'), false);
+  assert.equal(isClosedBrowsePath('/tlx'), false);
+
+  const nav = {
+    filters: {
+      ...DEFAULT_CLOSED_FILTERS,
+      q: '"impact driver" dewalt',
+      searchDescriptions: true,
+      categories: ['tools'],
+      conditions: ['New', 'Like New'],
+      locations: ['Raleigh'],
+      brands: ['dewalt'],
+      sold: 'sold',
+      finalOnly: true,
+      priceMin: 20,
+      priceMax: 100,
+      retailMin: 150,
+      retailPctMax: 45,
+      minBids: 3,
+      days: '30',
+      sort: 'pct_asc',
+    },
+    page: 3,
+    openId: 456,
+  };
+  const url = closedNavToUrl(nav);
+  assert.ok(url.startsWith('/closed?'));
+  const parsed = closedNavFromUrl(url.slice(url.indexOf('?')));
+  assert.deepEqual(parsed, nav);
+  assert.equal(activeClosedFilterCount(parsed.filters), 14);
+
+  // Unknown sort/days/page values fall back cleanly to defaults.
+  const fallback = closedNavFromUrl('?sort=bogus&days=999&page=-5&lot=0&sold=maybe');
+  assert.deepEqual(fallback, { filters: DEFAULT_CLOSED_FILTERS, page: 1, openId: null });
+  assert.equal(closedNavToUrl(fallback), '/closed');
+
+  assert.equal(closedItemTransferFee('Raleigh', 'Raleigh'), 0);
+  assert.ok(closedItemTransferFee('Anderson', 'Raleigh') > 0);
+  assert.equal(closedItemTransferFee(null, 'Raleigh'), 0);
+  assert.equal(closedRetailPct(50, 200), 0.25);
+  assert.equal(closedRetailPct(50, 0), null);
+  assert.equal(closedRetailPct(null, 200), null);
+  assert.deepEqual(closedSearchTerms('"impact driver" dewalt 20v'), [
+    'impact driver',
+    'dewalt',
+    '20v',
+  ]);
+});

@@ -92,7 +92,9 @@ committing.
 - Server tests (`bun test ./tests/server/`) require a running Postgres with a
   `tlx_test` database (override via `TLX_TEST_DB`). Each test uses `testDb()`
   from `tests/server/pg.ts` for an isolated schema (`Store.open(url, { schema })`)
-  that is dropped in `afterAll`.
+  that is dropped in `afterAll`. `tests/server/app.test.ts` deletes the shared
+  `staticRoot` temp directory in `afterAll`, so static page route tests belong
+  in `app.test.ts`, not other server test files.
 - `Bun.SQL` Postgres gotchas: `BIGINT` columns are returned as JS strings (cast
   with `Number(...)`), unquoted `SELECT` aliases are lowercased (double-quote
   camelCase aliases), and every query inside `sql.begin(async tx => ...)` must

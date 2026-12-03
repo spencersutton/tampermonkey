@@ -20,6 +20,14 @@
 import { SQL } from 'bun';
 import { dequal } from 'dequal';
 
+import {
+  type ClosedBrowseFacets,
+  type ClosedBrowseItem,
+  type ClosedBrowseResult,
+  type ClosedFacet,
+  type ClosedSort,
+  type SoldFilter,
+} from '../shared/closed';
 import { brandModelKey, ItemTypeIndex } from '../shared/identity';
 import { type HiddenLot, type ItemNote, KEYS } from '../shared/keys';
 import {
@@ -80,6 +88,7 @@ const SCHEMA_STATEMENTS = [
     sold BOOLEAN NOT NULL, final INTEGER NOT NULL, condition TEXT, location TEXT, category TEXT, retail DOUBLE PRECISION
   )`,
   'CREATE INDEX IF NOT EXISTS closed_lots_pending ON closed_lots (final, ends_at)',
+  'CREATE INDEX IF NOT EXISTS closed_lots_ends_at ON closed_lots (ends_at DESC NULLS LAST, id DESC)',
   `CREATE TABLE IF NOT EXISTS lot_details (
     lot_id BIGINT PRIMARY KEY, auction_period TEXT, title TEXT NOT NULL, status TEXT, current_price DOUBLE PRECISION, description TEXT,
     quantity INTEGER, brand TEXT, model TEXT, lot_fee DOUBLE PRECISION, fetched_at BIGINT NOT NULL
@@ -230,6 +239,173 @@ export interface ClosedLot extends Omit<PastClose, 'price' | 'endsAt'> {
   retail: number | null;
   brand: string | null;
   model: string | null;
+}
+
+export interface ClosedBrowseQuery {
+  q?: string;
+  searchDescriptions?: boolean;
+  categories?: string[];
+  conditions?: string[];
+  locations?: string[];
+  brands?: string[];
+  sold?: SoldFilter;
+  finalOnly?: boolean;
+  priceMin?: number | null;
+  priceMax?: number | null;
+  retailMin?: number | null;
+  retailPctMax?: number | null;
+  minBids?: number | null;
+  sinceMs?: number | null;
+  sort?: ClosedSort;
+  page?: number;
+  perPage?: number;
+  includeFacets?: boolean;
+}
+
+const CLOSED_ORDER: Record<ClosedSort, string> = {
+  ended_desc: 'c.ends_at DESC NULLS LAST, c.id DESC',
+  ended_asc: 'c.ends_at ASC NULLS LAST, c.id ASC',
+  price_asc: 'c.price ASC NULLS LAST, c.id DESC',
+  price_desc: 'c.price DESC NULLS LAST, c.id DESC',
+  retail_desc: 'c.retail DESC NULLS LAST, c.id DESC',
+  pct_asc:
+    'CASE WHEN c.retail > 0 AND c.price IS NOT NULL THEN c.price / c.retail ELSE NULL END ASC NULLS LAST, c.id DESC',
+  bids_desc: 'c.bid_count DESC NULLS LAST, c.id DESC',
+};
+
+const CLOSED_BROWSE_SELECT = `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at AS "endsAt",
+  c.price, c.bid_count AS "bidCount", c.sold, c.final, c.condition, c.location, c.category,
+  cat.label AS "categoryLabel", c.retail, d.brand, d.model, d.quantity, d.description
+  FROM closed_lots c
+  LEFT JOIN lot_details d ON d.lot_id = c.id
+  LEFT JOIN categories cat ON cat.value = c.category`;
+
+interface ClosedBrowseRow {
+  id: string | number;
+  title: string;
+  auctionPeriod: string | null;
+  endsAt: string | number | null;
+  price: number | null;
+  bidCount: number | null;
+  sold: boolean;
+  final: number;
+  condition: string | null;
+  location: string | null;
+  category: string | null;
+  categoryLabel: string | null;
+  retail: number | null;
+  brand: string | null;
+  model: string | null;
+  quantity: number | null;
+  description: string | null;
+}
+
+const BRAND_KEY_SQL = `lower(regexp_replace(btrim(d.brand), '\\s+', ' ', 'g'))`;
+const SEARCH_TERMS_RE = /"([^"]+)"|(\S+)/g;
+
+/** Split a search string into quoted phrases and plain words (capped at 12 terms). */
+function parseSearchTerms(q: string): string[] {
+  const out: string[] = [];
+  for (const m of q.matchAll(SEARCH_TERMS_RE)) {
+    const term = (m[1] ?? m[2] ?? '').trim();
+    if (term) {
+      out.push(term);
+      if (out.length >= 12) {
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&');
+
+type ClosedFacetDim = 'category' | 'condition' | 'location' | 'brand';
+
+function buildClosedWhere(
+  query: ClosedBrowseQuery,
+  omit?: ClosedFacetDim,
+): { where: string; params: Param[]; needsDetails: boolean } {
+  const parts: string[] = [];
+  const params: Param[] = [];
+  let needsDetails = false;
+  const push = (v: Param) => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+
+  const terms = query.q ? parseSearchTerms(query.q) : [];
+  if (terms.length) {
+    needsDetails = true;
+    for (const term of terms) {
+      const pat = push(`%${escapeLike(term)}%`);
+      const checks = [
+        `c.title ILIKE ${pat} ESCAPE '\\'`,
+        `COALESCE(d.brand, '') ILIKE ${pat} ESCAPE '\\'`,
+        `COALESCE(d.model, '') ILIKE ${pat} ESCAPE '\\'`,
+      ];
+      if (query.searchDescriptions) {
+        checks.push(`COALESCE(d.description, '') ILIKE ${pat} ESCAPE '\\'`);
+      }
+      if (/^\d+$/.test(term)) {
+        const idNum = Number(term);
+        if (Number.isSafeInteger(idNum) && idNum > 0) {
+          checks.push(`c.id = ${push(idNum)}`);
+        }
+      }
+      parts.push(`(${checks.join(' OR ')})`);
+    }
+  }
+  if (omit !== 'category' && query.categories?.length) {
+    parts.push(`c.category = ANY(${push(query.categories)}::text[])`);
+  }
+  if (omit !== 'condition' && query.conditions?.length) {
+    parts.push(`c.condition = ANY(${push(query.conditions)}::text[])`);
+  }
+  if (omit !== 'location' && query.locations?.length) {
+    parts.push(`c.location = ANY(${push(query.locations)}::text[])`);
+  }
+  if (omit !== 'brand' && query.brands?.length) {
+    needsDetails = true;
+    const keys = query.brands.map(b => b.trim().replace(/\s+/g, ' ').toLowerCase()).filter(Boolean);
+    if (keys.length) {
+      parts.push(`${BRAND_KEY_SQL} = ANY(${push(keys)}::text[])`);
+    }
+  }
+  if (query.sold === 'sold') {
+    parts.push('c.sold = TRUE');
+  } else if (query.sold === 'unsold') {
+    parts.push('c.sold = FALSE');
+  }
+  if (query.finalOnly) {
+    parts.push('c.final = 1');
+  }
+  if (query.priceMin != null) {
+    parts.push(`c.price >= ${push(query.priceMin)}`);
+  }
+  if (query.priceMax != null) {
+    parts.push(`c.price <= ${push(query.priceMax)}`);
+  }
+  if (query.retailMin != null) {
+    parts.push(`c.retail >= ${push(query.retailMin)}`);
+  }
+  if (query.retailPctMax != null) {
+    parts.push(
+      `(c.retail > 0 AND c.price IS NOT NULL AND (c.price / c.retail) * 100 <= ${push(query.retailPctMax)})`,
+    );
+  }
+  if (query.minBids != null) {
+    parts.push(`c.bid_count >= ${push(query.minBids)}`);
+  }
+  if (query.sinceMs != null) {
+    parts.push(`c.ends_at >= ${push(query.sinceMs)}`);
+  }
+
+  return {
+    where: parts.length ? `WHERE ${parts.join(' AND ')}` : '',
+    params,
+    needsDetails,
+  };
 }
 
 /** Something with a title, and maybe an id and identity: what item types are looked up by. */
@@ -976,6 +1152,201 @@ export class Store {
       endsAt: toOptInt(r.endsAt),
       final: r.final === 1,
     }));
+  }
+
+  private async toClosedBrowseItems(rows: ClosedBrowseRow[]): Promise<ClosedBrowseItem[]> {
+    if (!rows.length) {
+      return [];
+    }
+    const types = await this.typeIndex();
+    return rows.map(r => {
+      const item: ClosedBrowseItem = {
+        id: toInt(r.id),
+        title: r.title,
+        auctionPeriod: r.auctionPeriod,
+        endsAt: toOptInt(r.endsAt),
+        price: r.price,
+        bidCount: r.bidCount,
+        sold: r.sold,
+        final: r.final === 1,
+        condition: r.condition,
+        location: r.location,
+        category: r.category,
+        categoryLabel: r.categoryLabel,
+        retail: r.retail,
+        brand: r.brand,
+        model: r.model,
+        quantity: r.quantity,
+        description: r.description,
+        itemType: null,
+      };
+      item.itemType = types.match(item)?.type ?? null;
+      return item;
+    });
+  }
+
+  /** One archived closed lot with saved details, category label and item type. */
+  async closedLot(id: number): Promise<ClosedBrowseItem | null> {
+    const rows = await this.all<ClosedBrowseRow>(`${CLOSED_BROWSE_SELECT} WHERE c.id = $1`, [id]);
+    const [item] = await this.toClosedBrowseItems(rows);
+    return item ?? null;
+  }
+
+  /** Multiple archived closed lots by id, preserving the requested order. */
+  async closedBrowseItemsByIds(ids: number[]): Promise<ClosedBrowseItem[]> {
+    if (!ids.length) {
+      return [];
+    }
+    const rows = await this.all<ClosedBrowseRow>(
+      `${CLOSED_BROWSE_SELECT} WHERE c.id = ANY($1::bigint[])`,
+      [ids],
+    );
+    const items = await this.toClosedBrowseItems(rows);
+    const byId = new Map(items.map(i => [i.id, i]));
+    return ids.map(id => byId.get(id)).filter((i): i is ClosedBrowseItem => i !== undefined);
+  }
+
+  /** Paginated, filtered, sorted view of `closed_lots` with summary stats and contextual facets. */
+  async browseClosedLots(query: ClosedBrowseQuery = {}): Promise<ClosedBrowseResult> {
+    const perPage = Math.max(1, Math.min(200, Math.trunc(query.perPage ?? 60)));
+    const requestedPage = Math.max(1, Math.trunc(query.page ?? 1));
+    const sort: ClosedSort = query.sort ?? 'ended_desc';
+    const orderBy = CLOSED_ORDER[sort];
+
+    const main = buildClosedWhere(query);
+    const mainJoin = main.needsDetails ? 'LEFT JOIN lot_details d ON d.lot_id = c.id' : '';
+    const sumRow = await this.get<{
+      total: number;
+      soldCount: number;
+      avgPrice: number | null;
+      medianPrice: number | null;
+      minPrice: number | null;
+      maxPrice: number | null;
+    }>(
+      `SELECT
+        count(*)::int AS total,
+        count(*) FILTER (WHERE c.sold)::int AS "soldCount",
+        avg(c.price) FILTER (WHERE c.sold AND c.price IS NOT NULL) AS "avgPrice",
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY c.price) FILTER (WHERE c.sold AND c.price IS NOT NULL) AS "medianPrice",
+        min(c.price) FILTER (WHERE c.sold AND c.price IS NOT NULL) AS "minPrice",
+        max(c.price) FILTER (WHERE c.sold AND c.price IS NOT NULL) AS "maxPrice"
+      FROM closed_lots c ${mainJoin} ${main.where}`,
+      main.params,
+    );
+
+    const total = sumRow?.total ?? 0;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(requestedPage, totalPages);
+    const offset = (page - 1) * perPage;
+
+    const pageParams: Param[] = [...main.params, perPage, offset];
+    const limitIdx = main.params.length + 1;
+    const offsetIdx = main.params.length + 2;
+    const rows =
+      total > 0
+        ? await this.all<ClosedBrowseRow>(
+            `${CLOSED_BROWSE_SELECT} ${main.where} ORDER BY ${orderBy} LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+            pageParams,
+          )
+        : [];
+    const items = await this.toClosedBrowseItems(rows);
+
+    const summary = {
+      total,
+      soldCount: sumRow?.soldCount ?? 0,
+      avgPrice: sumRow?.avgPrice ?? null,
+      medianPrice: sumRow?.medianPrice ?? null,
+      minPrice: sumRow?.minPrice ?? null,
+      maxPrice: sumRow?.maxPrice ?? null,
+    };
+
+    let facets: ClosedBrowseFacets | undefined;
+    if (query.includeFacets) {
+      const catF = buildClosedWhere(query, 'category');
+      const condF = buildClosedWhere(query, 'condition');
+      const locF = buildClosedWhere(query, 'location');
+      const brandF = buildClosedWhere(query, 'brand');
+
+      const appendCond = (w: string, extra: string) => (w ? `${w} AND ${extra}` : `WHERE ${extra}`);
+
+      const categories = await this.all<ClosedFacet>(
+        `SELECT c.category AS value, COALESCE(cat.label, c.category) AS label, count(*)::int AS count
+        FROM closed_lots c
+        ${catF.needsDetails ? 'LEFT JOIN lot_details d ON d.lot_id = c.id' : ''}
+        LEFT JOIN categories cat ON cat.value = c.category
+        ${appendCond(catF.where, 'c.category IS NOT NULL')}
+        GROUP BY c.category, cat.label
+        ORDER BY count DESC, label`,
+        catF.params,
+      );
+
+      const conditions = await this.all<ClosedFacet>(
+        `SELECT c.condition AS value, c.condition AS label, count(*)::int AS count
+        FROM closed_lots c
+        ${condF.needsDetails ? 'LEFT JOIN lot_details d ON d.lot_id = c.id' : ''}
+        ${appendCond(condF.where, 'c.condition IS NOT NULL')}
+        GROUP BY c.condition
+        ORDER BY count DESC, c.condition`,
+        condF.params,
+      );
+
+      const locations = await this.all<ClosedFacet>(
+        `SELECT c.location AS value, c.location AS label, count(*)::int AS count
+        FROM closed_lots c
+        ${locF.needsDetails ? 'LEFT JOIN lot_details d ON d.lot_id = c.id' : ''}
+        ${appendCond(locF.where, 'c.location IS NOT NULL')}
+        GROUP BY c.location
+        ORDER BY count DESC, c.location`,
+        locF.params,
+      );
+
+      const topBrands = await this.all<ClosedFacet>(
+        `SELECT ${BRAND_KEY_SQL} AS value, MIN(btrim(d.brand)) AS label, count(*)::int AS count
+        FROM closed_lots c
+        JOIN lot_details d ON d.lot_id = c.id
+        ${appendCond(brandF.where, "d.brand IS NOT NULL AND btrim(d.brand) != ''")}
+        GROUP BY ${BRAND_KEY_SQL}
+        ORDER BY count DESC, label
+        LIMIT 60`,
+        brandF.params,
+      );
+
+      // Include any selected brands that fell outside the top 60 so they remain toggleable.
+      const selectedBrandKeys = (query.brands ?? [])
+        .map(b => b.trim().replace(/\s+/g, ' ').toLowerCase())
+        .filter(Boolean);
+      const presentBrandKeys = new Set(topBrands.map(b => b.value));
+      const missingBrandKeys = selectedBrandKeys.filter(k => !presentBrandKeys.has(k));
+      let brands = topBrands;
+      if (missingBrandKeys.length) {
+        const extraParams: Param[] = [...brandF.params, missingBrandKeys];
+        const extraBrands = await this.all<ClosedFacet>(
+          `SELECT ${BRAND_KEY_SQL} AS value, MIN(btrim(d.brand)) AS label, count(*)::int AS count
+          FROM closed_lots c
+          JOIN lot_details d ON d.lot_id = c.id
+          ${appendCond(brandF.where, `d.brand IS NOT NULL AND ${BRAND_KEY_SQL} = ANY($${extraParams.length}::text[])`)}
+          GROUP BY ${BRAND_KEY_SQL}
+          ORDER BY count DESC, label`,
+          extraParams,
+        );
+        const byKey = new Map(extraBrands.map(b => [b.value, b]));
+        brands = [
+          ...topBrands,
+          ...missingBrandKeys.map(k => byKey.get(k) ?? { value: k, label: k, count: 0 }),
+        ];
+      }
+
+      facets = { categories, conditions, locations, brands };
+    }
+
+    return {
+      items,
+      page,
+      perPage,
+      totalPages,
+      summary,
+      ...(facets ? { facets } : {}),
+    };
   }
 
   /**

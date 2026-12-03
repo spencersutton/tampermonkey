@@ -101,6 +101,9 @@ export function ClosedLots({ section }: { section: ClosedSection }) {
           <Icon name="chevronLeft" size={18} /> Catalog
         </button>
         <h1>Closed auctions</h1>
+        <a class="btn-text small closed-head-link" href="/closed">
+          Browse all closed lots
+        </a>
       </div>
       <div class="tabs" role="tablist">
         {(['won', 'lost'] as const).map(s => {

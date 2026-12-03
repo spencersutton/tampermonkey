@@ -563,6 +563,9 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
             {s === 'won' ? 'Won' : 'Lost'}
           </button>
         ))}
+        <a class="btn-text" href="/closed" title="Browse all archived closed lots">
+          Browse all
+        </a>
       </div>
 
       <label class="field">

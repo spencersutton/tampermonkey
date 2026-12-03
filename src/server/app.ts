@@ -7,6 +7,12 @@ import { bodyLimit } from 'hono/body-limit';
 import { compress } from 'hono/compress';
 import { getCookie } from 'hono/cookie';
 
+import type {
+  ClosedLotDetailReply,
+  ClosedOpenMatch,
+  ClosedSort,
+  SoldFilter,
+} from '../shared/closed';
 import { SITE } from '../shared/constants';
 import { cleanType, MAX_TYPE_LENGTH } from '../shared/itemtype';
 import { KEYS } from '../shared/keys';
@@ -113,7 +119,33 @@ const PAGES: Record<string, string> = {
   '/': 'index.html',
   '/tlx': 'index.html',
   '/tlx/': 'index.html',
+  '/closed': 'index.html',
+  '/closed/': 'index.html',
 };
+
+const CLOSED_SORT_LIST: readonly ClosedSort[] = [
+  'ended_desc',
+  'ended_asc',
+  'price_asc',
+  'price_desc',
+  'retail_desc',
+  'pct_asc',
+  'bids_desc',
+];
+
+function parseClosedSort(raw: string | undefined): ClosedSort {
+  return CLOSED_SORT_LIST.find(s => s === raw) ?? 'ended_desc';
+}
+
+function finiteNum(v: string | undefined): number | null {
+  if (v === undefined || v.trim() === '') {
+    return null;
+  }
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+const DAY_MS = Duration.from({ days: 1 }).total('milliseconds');
 
 export interface Deps {
   store: Store;
@@ -352,6 +384,64 @@ export function createApp(deps: Deps) {
       throw new BadRequest(id === null ? 'Expected a lot id' : 'No such open lot');
     }
     return json({ closes: (await history.closesFor(lot)).slice(0, HISTORY_LIMIT) });
+  });
+  app.get('/api/closed-lots', async c => {
+    const sort = parseClosedSort(c.req.query('sort'));
+    const rawSold = c.req.query('sold') ?? 'all';
+    const sold: SoldFilter = rawSold === 'sold' || rawSold === 'unsold' ? rawSold : 'all';
+    const days = finiteNum(c.req.query('days'));
+    const sinceMs = days !== null && days > 0 ? Date.now() - days * DAY_MS : null;
+    const minBidsRaw = integer(c.req.query('minBids'));
+    const result = await store.browseClosedLots({
+      q: c.req.query('q') ?? '',
+      searchDescriptions: c.req.query('desc') === '1',
+      categories: c.req.queries('category')?.filter(Boolean) ?? [],
+      conditions: c.req.queries('condition')?.filter(Boolean) ?? [],
+      locations: c.req.queries('location')?.filter(Boolean) ?? [],
+      brands: c.req.queries('brand')?.filter(Boolean) ?? [],
+      sold,
+      finalOnly: c.req.query('finalOnly') === '1',
+      priceMin: finiteNum(c.req.query('priceMin')),
+      priceMax: finiteNum(c.req.query('priceMax')),
+      retailMin: finiteNum(c.req.query('retailMin')),
+      retailPctMax: finiteNum(c.req.query('retailPctMax')),
+      minBids: minBidsRaw !== null && minBidsRaw >= 0 ? minBidsRaw : null,
+      sinceMs,
+      sort,
+      page: integer(c.req.query('page')) ?? 1,
+      perPage: integer(c.req.query('perPage')) ?? 60,
+      includeFacets: c.req.query('facets') !== '0',
+    });
+    return json(result);
+  });
+  app.get('/api/closed-lots/:id', async c => {
+    const id = integer(c.req.param('id'));
+    if (id === null || id <= 0 || id > MAX_ID) {
+      throw new BadRequest('Expected a positive integer lot id');
+    }
+    const lot = await store.closedLot(id);
+    if (!lot) {
+      return error(404, 'No such closed lot');
+    }
+    const relatedIds = (await history.closesFor(lot)).slice(0, HISTORY_LIMIT).map(r => r.id);
+    const [otherCloses, openLots] = await Promise.all([
+      store.closedBrowseItemsByIds(relatedIds),
+      history.openMatchesFor(lot),
+    ]);
+    const openMatches: ClosedOpenMatch[] = openLots.map(l => ({
+      id: l.id,
+      title: l.title,
+      auctionPeriod: l.auction_period,
+      price: l.current_price,
+      endsAt: l.endsAt,
+      condition: l.condition.display_name,
+      location: l.location.name,
+      bidCount: l.bid_count,
+      retail: l.estimated_retail_price,
+      thumb: l.images[0]?.image_thumb ?? null,
+    }));
+    const reply: ClosedLotDetailReply = { lot, otherCloses, openMatches };
+    return json(reply);
   });
   app.put('/api/item-type', async c => {
     const body = await readJson(c.req.raw);

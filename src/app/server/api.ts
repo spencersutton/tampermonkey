@@ -1,5 +1,6 @@
 // Thin HTTP client for both the tlx server's /api endpoints and the proxied
 // site JSON API under /backend (which adds the server's login token).
+import type { ClosedBrowseResult, ClosedLotDetailReply } from '../../shared/closed';
 import type { LotMetadata, RawLotDetail } from '../../shared/lot';
 import type { ClosedSection } from '../logic/history';
 import type { ClosedLot, LotDetail, PastCloseDetail } from '../types';
@@ -49,14 +50,17 @@ async function callServer<T>(
   body?: unknown,
   headers: Record<string, string> = {},
   timeout = API_TIMEOUT,
+  signal?: AbortSignal,
 ): Promise<T> {
+  const timeoutSignal = AbortSignal.timeout(timeout);
+  const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
   let res: Response;
   try {
     res = await fetch(path, {
       method,
       credentials: 'same-origin',
       cache: 'no-store',
-      signal: AbortSignal.timeout(timeout),
+      signal: combined,
       headers: {
         Accept: 'application/json',
         'X-TLX-Client': '1',
@@ -65,8 +69,11 @@ async function callServer<T>(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  } catch {
-    throw new Error('Can’t reach the tlx server. Check your connection.');
+  } catch (e) {
+    if (signal?.aborted) {
+      throw e;
+    }
+    throw new Error('Can’t reach the tlx server. Check your connection.', { cause: e });
   }
   const data = await res.json().catch(() => null);
   if (res.status === 401) {
@@ -107,6 +114,30 @@ export const requestPull = () => callServer<PullStatus>('POST', '/api/pull');
 /** Every closed lot matching this item's identity or title fallback, most recent first. */
 export const fetchPastCloses = (id: number) =>
   callServer<{ closes: PastCloseDetail[] }>('GET', `/api/history?id=${id}`).then(r => r.closes);
+
+/** Paginated, filtered browse of archived closed lots in the tlx server's database. */
+export const fetchClosedBrowse = (params: URLSearchParams, signal?: AbortSignal) => {
+  const qs = params.toString();
+  return callServer<ClosedBrowseResult>(
+    'GET',
+    qs ? `/api/closed-lots?${qs}` : '/api/closed-lots',
+    undefined,
+    {},
+    API_TIMEOUT,
+    signal,
+  );
+};
+
+/** Full archived details, related closes, and open catalog matches for one closed lot. */
+export const fetchClosedLotDetail = (id: number, signal?: AbortSignal) =>
+  callServer<ClosedLotDetailReply>(
+    'GET',
+    `/api/closed-lots/${id}`,
+    undefined,
+    {},
+    API_TIMEOUT,
+    signal,
+  );
 
 export const saveItemType = (lotId: number, itemType: string) =>
   callServer<{ lotIds: number[]; itemType: string; seq: number }>('PUT', '/api/item-type', {

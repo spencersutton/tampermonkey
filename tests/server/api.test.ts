@@ -357,3 +357,202 @@ describe('/api/history', () => {
     expect((await request('/api/history')).status).toBe(400);
   });
 });
+
+describe('/api/closed-lots', () => {
+  test('/api/closed-lots respects the password guard', async () => {
+    const s = await setup({ password: 'pw' });
+    expect((await s.request('/api/closed-lots')).status).toBe(401);
+    await s.store.addSession('sid');
+    expect(
+      (await s.request('/api/closed-lots', { headers: { Cookie: 'tlx_session=sid' } })).status,
+    ).toBe(200);
+  });
+
+  test('paginates, filters, sorts, summarizes, and computes contextual facets over closed lots', async () => {
+    const { request, store } = await setup();
+    const now = Date.now();
+    const day = 86_400_000;
+    const closedInput = [
+      lot(101, 'DeWalt 20V Cordless Drill', {
+        category: { value: 'tools', label: 'Tools' },
+        condition: { value: 1, display_name: 'New' },
+        location: { id: 1, name: 'Raleigh' },
+        current_price: 80,
+        estimated_retail_price: 200,
+        bid_count: 12,
+        status: 'sold',
+        ends_at: new Date(now - 2 * day).toISOString(),
+      }),
+      lot(102, 'DeWalt 20V Cordless Drill Kit', {
+        category: { value: 'tools', label: 'Tools' },
+        condition: { value: 2, display_name: 'Used' },
+        location: { id: 2, name: 'Anderson' },
+        current_price: 40,
+        estimated_retail_price: 200,
+        bid_count: 6,
+        status: 'sold',
+        ends_at: new Date(now - 10 * day).toISOString(),
+      }),
+      lot(103, 'Milwaukee Impact Driver', {
+        category: { value: 'tools', label: 'Tools' },
+        condition: { value: 1, display_name: 'New' },
+        location: { id: 1, name: 'Raleigh' },
+        current_price: 0,
+        estimated_retail_price: 150,
+        bid_count: 0,
+        status: 'unsold',
+        ends_at: new Date(now - 40 * day).toISOString(),
+      }),
+      lot(104, 'Area Rug 8x10', {
+        category: { value: 'home', label: 'Home' },
+        condition: { value: 3, display_name: 'Like New' },
+        location: { id: 1, name: 'Raleigh' },
+        current_price: 25,
+        estimated_retail_price: 100,
+        bid_count: 4,
+        status: 'sold',
+        ends_at: new Date(now - 1 * day).toISOString(),
+      }),
+    ];
+    await store.replaceAll(closedInput);
+    await store.saveLotDetail({
+      id: 101,
+      auction_period: 'p1',
+      title: 'DeWalt 20V Cordless Drill',
+      brand: 'DeWalt',
+      model: 'DCD771',
+      description: 'Quantity: 2, Brushless motor included',
+    });
+    await store.saveLotDetail({
+      id: 102,
+      auction_period: 'p1',
+      title: 'DeWalt 20V Cordless Drill Kit',
+      brand: 'DEWALT',
+      model: 'DCD771',
+      description: 'Includes charger',
+    });
+    await store.saveLotDetail({
+      id: 103,
+      auction_period: 'p1',
+      title: 'Milwaukee Impact Driver',
+      brand: 'Milwaukee',
+      model: '2853-20',
+      description: 'Bare tool only',
+    });
+    await store.saveLotTypes([
+      [{ title: 'Area Rug 8x10', category: { value: 'home' } }, 'area rug'],
+    ]);
+
+    // Move all 4 into closed_lots and mark 101, 103, 104 as final.
+    await store.replaceAll([]);
+    await store.finishClose(101, closedInput[0]!);
+    await store.finishClose(103, closedInput[2]!);
+    await store.finishClose(104, closedInput[3]!);
+
+    // Default sort is most recently closed first, with summary and facets.
+    const all = await (await request('/api/closed-lots?perPage=2&page=1')).json();
+    expect(all.items.map((i: { id: number }) => i.id)).toEqual([104, 101]);
+    expect(all.items[0]).toMatchObject({
+      id: 104,
+      categoryLabel: 'Home',
+      itemType: 'area rug',
+      final: true,
+      sold: true,
+    });
+    expect(all.items[1]).toMatchObject({
+      id: 101,
+      brand: 'DeWalt',
+      model: 'DCD771',
+      quantity: 2,
+    });
+    expect(all.totalPages).toBe(2);
+    expect(all.summary).toEqual({
+      total: 4,
+      soldCount: 3,
+      avgPrice: (80 + 40 + 25) / 3,
+      medianPrice: 40,
+      minPrice: 25,
+      maxPrice: 80,
+    });
+    // Case-insensitive brand merging: DeWalt + DEWALT -> one facet of count 2.
+    expect(
+      all.facets.brands.map((b: { value: string; count: number }) => [b.value, b.count]),
+    ).toEqual([
+      ['dewalt', 2],
+      ['milwaukee', 1],
+    ]);
+    expect(all.facets.brands[0].label.toLowerCase()).toBe('dewalt');
+
+    // Search + description toggle + exact lot id.
+    const byModel = await (await request('/api/closed-lots?q=DCD771&sort=price_asc')).json();
+    expect(byModel.items.map((i: { id: number }) => i.id)).toEqual([102, 101]);
+
+    const descOff = await (await request('/api/closed-lots?q=brushless')).json();
+    expect(descOff.items).toEqual([]);
+    const descOn = await (await request('/api/closed-lots?q=brushless&desc=1')).json();
+    expect(descOn.items.map((i: { id: number }) => i.id)).toEqual([101]);
+
+    const byId = await (await request('/api/closed-lots?q=103')).json();
+    expect(byId.items.map((i: { id: number }) => i.id)).toEqual([103]);
+
+    // Category, brand, sold, finalOnly, price, retailPctMax, minBids, days filters.
+    const filtered = await (
+      await request(
+        '/api/closed-lots?category=tools&brand=dewalt&sold=sold&finalOnly=1&priceMin=50&retailPctMax=45&minBids=10&days=7',
+      )
+    ).json();
+    expect(filtered.items.map((i: { id: number }) => i.id)).toEqual([101]);
+    // Contextual facets: filtering by category=tools still shows 'home' if it matches other filters
+    const catCtx = await (await request('/api/closed-lots?category=tools')).json();
+    expect(catCtx.facets.categories.map((f: { value: string }) => f.value).toSorted()).toEqual([
+      'home',
+      'tools',
+    ]);
+
+    const unsold = await (await request('/api/closed-lots?sold=unsold')).json();
+    expect(unsold.items.map((i: { id: number }) => i.id)).toEqual([103]);
+
+    // Sort by lowest % of retail: 103 (0/150=0%), 102 (40/200=20%), 104 (25/100=25%), 101 (80/200=40%).
+    const byPct = await (await request('/api/closed-lots?sold=sold&sort=pct_asc')).json();
+    expect(byPct.items.map((i: { id: number }) => i.id)).toEqual([102, 104, 101]);
+  });
+
+  test('/api/closed-lots/:id returns details, other closed sales, and open matches', async () => {
+    const { request, store } = await setup();
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    await store.replaceAll([
+      lot(201, 'DeWalt 20V Drill', {
+        current_price: 55,
+        bid_count: 5,
+        ends_at: new Date(1000).toISOString(),
+      }),
+      lot(202, 'DeWalt 20V Drill', {
+        current_price: 65,
+        bid_count: 8,
+        ends_at: new Date(2000).toISOString(),
+      }),
+    ]);
+    await store.saveLotDetail({ id: 201, brand: 'DeWalt', model: 'DCD771', description: 'First' });
+    await store.saveLotDetail({ id: 202, brand: 'DeWalt', model: 'DCD771', description: 'Second' });
+    // Close 201 and 202, open 203 of the same item.
+    await store.replaceAll([
+      lot(203, 'DeWalt 20V Drill Open', { current_price: 30, ends_at: future }),
+    ]);
+    await store.saveLotDetail({ id: 203, brand: 'DeWalt', model: 'DCD771' });
+
+    const res = await request('/api/closed-lots/202');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.lot).toMatchObject({
+      id: 202,
+      brand: 'DeWalt',
+      model: 'DCD771',
+      description: 'Second',
+    });
+    expect(body.otherCloses.map((c: { id: number }) => c.id)).toEqual([201]);
+    expect(body.openMatches.map((m: { id: number }) => m.id)).toEqual([203]);
+
+    expect((await request('/api/closed-lots/999999')).status).toBe(404);
+    expect((await request('/api/closed-lots/notanumber')).status).toBe(400);
+  });
+});

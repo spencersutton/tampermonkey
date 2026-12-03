@@ -1,0 +1,229 @@
+import type { ClosedSort, SoldFilter } from '../../shared/closed';
+import { TRANSFER_FEE } from '../../shared/constants';
+
+export const CLOSED_BROWSE_PATH = '/closed';
+
+export const isClosedBrowsePath = (pathname: string): boolean =>
+  pathname === '/closed' || pathname === '/closed/';
+
+export const CLOSED_SORTS: Record<ClosedSort, string> = {
+  ended_desc: 'Recently closed',
+  ended_asc: 'Oldest closed',
+  price_asc: 'Price: low to high',
+  price_desc: 'Price: high to low',
+  retail_desc: 'Highest retail',
+  pct_asc: 'Lowest % of retail',
+  bids_desc: 'Most bids',
+};
+
+export const CLOSED_DATE_RANGES = [
+  { value: '', label: 'All time' },
+  { value: '1', label: 'Last 24 hours' },
+  { value: '7', label: 'Last 7 days' },
+  { value: '30', label: 'Last 30 days' },
+  { value: '90', label: 'Last 90 days' },
+  { value: '365', label: 'Last year' },
+] as const;
+
+export type ClosedDateRange = (typeof CLOSED_DATE_RANGES)[number]['value'];
+
+export interface ClosedBrowseFilters {
+  q: string;
+  searchDescriptions: boolean;
+  categories: string[];
+  conditions: string[];
+  locations: string[];
+  brands: string[];
+  sold: SoldFilter;
+  finalOnly: boolean;
+  priceMin: number | null;
+  priceMax: number | null;
+  retailMin: number | null;
+  retailPctMax: number | null;
+  minBids: number | null;
+  days: ClosedDateRange;
+  sort: ClosedSort;
+}
+
+export const DEFAULT_CLOSED_FILTERS: ClosedBrowseFilters = {
+  q: '',
+  searchDescriptions: false,
+  categories: [],
+  conditions: [],
+  locations: [],
+  brands: [],
+  sold: 'all',
+  finalOnly: false,
+  priceMin: null,
+  priceMax: null,
+  retailMin: null,
+  retailPctMax: null,
+  minBids: null,
+  days: '',
+  sort: 'ended_desc',
+};
+
+export interface ClosedBrowseNav {
+  filters: ClosedBrowseFilters;
+  page: number;
+  openId: number | null;
+}
+
+const CLOSED_SORT_KEYS: readonly ClosedSort[] = [
+  'ended_desc',
+  'ended_asc',
+  'price_asc',
+  'price_desc',
+  'retail_desc',
+  'pct_asc',
+  'bids_desc',
+];
+
+function parseNumParam(raw: string | null): number | null {
+  if (raw === null || raw.trim() === '') {
+    return null;
+  }
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseIntParam(raw: string | null): number | null {
+  const n = parseNumParam(raw);
+  return n !== null && Number.isInteger(n) ? n : null;
+}
+
+function uniqueStrings(list: string[]): string[] {
+  return [...new Set(list.map(s => s.trim()).filter(Boolean))];
+}
+
+/** Parse /closed URL query parameters into browse filters, page, and open modal id. */
+export function closedNavFromUrl(search: string): ClosedBrowseNav {
+  const q = new URLSearchParams(search);
+  const rawSort = q.get('sort') ?? '';
+  const sort: ClosedSort = CLOSED_SORT_KEYS.find(k => k === rawSort) ?? DEFAULT_CLOSED_FILTERS.sort;
+  const rawDays = q.get('days') ?? '';
+  const days: ClosedDateRange = CLOSED_DATE_RANGES.find(r => r.value === rawDays)?.value ?? '';
+  const rawSold = q.get('sold') ?? 'all';
+  const sold: SoldFilter = rawSold === 'sold' || rawSold === 'unsold' ? rawSold : 'all';
+  const rawPage = parseIntParam(q.get('page'));
+  const rawLot = parseIntParam(q.get('lot'));
+  const rawMinBids = parseIntParam(q.get('minBids'));
+
+  return {
+    filters: {
+      q: q.get('q') ?? '',
+      searchDescriptions: q.get('desc') === '1',
+      categories: uniqueStrings(q.getAll('category')),
+      conditions: uniqueStrings(q.getAll('condition')),
+      locations: uniqueStrings(q.getAll('location')),
+      brands: uniqueStrings(q.getAll('brand').map(b => b.replace(/\s+/g, ' ').toLowerCase())),
+      sold,
+      finalOnly: q.get('finalOnly') === '1',
+      priceMin: parseNumParam(q.get('priceMin')),
+      priceMax: parseNumParam(q.get('priceMax')),
+      retailMin: parseNumParam(q.get('retailMin')),
+      retailPctMax: parseNumParam(q.get('retailPctMax')),
+      minBids: rawMinBids !== null && rawMinBids >= 0 ? rawMinBids : null,
+      days,
+      sort,
+    },
+    page: rawPage !== null && rawPage >= 1 ? rawPage : 1,
+    openId: rawLot !== null && rawLot > 0 ? rawLot : null,
+  };
+}
+
+/** Build URLSearchParams shared by the browser URL and /api/closed-lots requests. */
+export function closedFiltersToParams(
+  filters: ClosedBrowseFilters,
+  page: number,
+  extra?: { openId?: number | null; includeFacets?: boolean },
+): URLSearchParams {
+  const p = new URLSearchParams();
+  const put = (k: string, v: Nullable<string | number>, def?: unknown) => {
+    if (v != null && v !== '' && v !== def) {
+      p.append(k, String(v));
+    }
+  };
+  put('q', filters.q.trim());
+  put('desc', filters.searchDescriptions ? 1 : null);
+  put('sort', filters.sort, DEFAULT_CLOSED_FILTERS.sort);
+  for (const c of filters.categories) {
+    put('category', c);
+  }
+  for (const c of filters.conditions) {
+    put('condition', c);
+  }
+  for (const l of filters.locations) {
+    put('location', l);
+  }
+  for (const b of filters.brands) {
+    put('brand', b);
+  }
+  put('sold', filters.sold, 'all');
+  put('finalOnly', filters.finalOnly ? 1 : null);
+  put('priceMin', filters.priceMin);
+  put('priceMax', filters.priceMax);
+  put('retailMin', filters.retailMin);
+  put('retailPctMax', filters.retailPctMax);
+  put('minBids', filters.minBids);
+  put('days', filters.days);
+  put('page', page, 1);
+  if (extra?.openId != null && extra.openId > 0) {
+    put('lot', extra.openId);
+  }
+  if (extra?.includeFacets === false) {
+    put('facets', 0);
+  }
+  return p;
+}
+
+/** Encode browse state as a /closed URL. */
+export function closedNavToUrl(nav: ClosedBrowseNav, pathname = CLOSED_BROWSE_PATH): string {
+  const qs = closedFiltersToParams(nav.filters, nav.page, { openId: nav.openId }).toString();
+  return pathname + (qs ? `?${qs}` : '');
+}
+
+/** Count active filters (excluding sort and pagination). */
+export function activeClosedFilterCount(f: ClosedBrowseFilters): number {
+  return (
+    (f.q.trim() ? 1 : 0) +
+    f.categories.length +
+    f.conditions.length +
+    f.locations.length +
+    f.brands.length +
+    (f.sold !== 'all' ? 1 : 0) +
+    (f.finalOnly ? 1 : 0) +
+    (f.priceMin != null ? 1 : 0) +
+    (f.priceMax != null ? 1 : 0) +
+    (f.retailMin != null ? 1 : 0) +
+    (f.retailPctMax != null ? 1 : 0) +
+    (f.minBids != null ? 1 : 0) +
+    (f.days ? 1 : 0)
+  );
+}
+
+/** Whether a closed lot at `location` would incur a transfer fee to `pickup`. */
+export const closedItemTransferFee = (location: string | null, pickup: string): number =>
+  location && location !== pickup ? TRANSFER_FEE : 0;
+
+/** Final price as a fraction of retail (e.g. 0.35), or null when retail is missing/zero. */
+export function closedRetailPct(price: number | null, retail: number | null): number | null {
+  if (price == null || retail == null || retail <= 0) {
+    return null;
+  }
+  return price / retail;
+}
+
+const TERMS_RE = /"([^"]+)"|(\S+)/g;
+
+/** Extract highlighted search terms from a closed-lots query string. */
+export function closedSearchTerms(q: string): string[] {
+  const out: string[] = [];
+  for (const m of q.matchAll(TERMS_RE)) {
+    const t = (m[1] ?? m[2] ?? '').trim();
+    if (t) {
+      out.push(t);
+    }
+  }
+  return out;
+}
