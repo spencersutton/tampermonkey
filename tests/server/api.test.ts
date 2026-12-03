@@ -382,6 +382,14 @@ describe('/api/closed-lots', () => {
         bid_count: 12,
         status: 'sold',
         ends_at: new Date(now - 2 * day).toISOString(),
+        images: [
+          {
+            position: 1,
+            image_thumb: 'lots/2026/12/101/1_thumb.webp',
+            image_card: 'lots/2026/12/101/1_card.webp',
+            image_large: 'lots/2026/12/101/1_large.webp',
+          },
+        ],
       }),
       lot(102, 'DeWalt 20V Cordless Drill Kit', {
         category: { value: 'tools', label: 'Tools' },
@@ -480,6 +488,7 @@ describe('/api/closed-lots', () => {
       brand: 'DeWalt',
       model: 'DCD771',
       quantity: 2,
+      thumb: 'lots/2026/12/101/1_thumb.webp',
     });
     expect(all.totalPages).toBe(2);
     expect(all.summary).toEqual({

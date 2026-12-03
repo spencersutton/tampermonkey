@@ -86,8 +86,10 @@ const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS item_types_category ON item_types (category)',
   `CREATE TABLE IF NOT EXISTS closed_lots (
     id BIGINT PRIMARY KEY, title TEXT NOT NULL, auction_period TEXT, ends_at BIGINT, price DOUBLE PRECISION, bid_count INTEGER,
-    sold BOOLEAN NOT NULL, final INTEGER NOT NULL, condition TEXT, location TEXT, category TEXT, retail DOUBLE PRECISION
+    sold BOOLEAN NOT NULL, final INTEGER NOT NULL, condition TEXT, location TEXT, category TEXT, retail DOUBLE PRECISION,
+    thumb TEXT
   )`,
+  'ALTER TABLE closed_lots ADD COLUMN IF NOT EXISTS thumb TEXT',
   'CREATE INDEX IF NOT EXISTS closed_lots_pending ON closed_lots (final, ends_at)',
   'CREATE INDEX IF NOT EXISTS closed_lots_ends_at ON closed_lots (ends_at DESC NULLS LAST, id DESC)',
   `CREATE TABLE IF NOT EXISTS lot_details (
@@ -139,7 +141,7 @@ const LOT_UPDATE_SET = [
 // closed_lots.final: the price is the site's final one (1), the last one a pull saw
 // and the site no longer has the lot (-1), or the last one seen, to be asked for (0).
 const CLOSED_COLUMNS =
-  'id, title, auction_period, ends_at, price, bid_count, sold, final, condition, location, category, retail';
+  'id, title, auction_period, ends_at, price, bid_count, sold, final, condition, location, category, retail, thumb';
 const CLOSED_UPDATE_SET = [
   'title',
   'auction_period',
@@ -154,6 +156,7 @@ const CLOSED_UPDATE_SET = [
   'retail',
 ]
   .map(col => `${col} = EXCLUDED.${col}`)
+  .concat('thumb = COALESCE(EXCLUDED.thumb, closed_lots.thumb)')
   .join(', ');
 
 const SCHEMA_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -276,7 +279,7 @@ const CLOSED_ORDER: Record<ClosedSort, string> = {
 
 const CLOSED_BROWSE_SELECT = `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at AS "endsAt",
   c.price, c.bid_count AS "bidCount", c.sold, c.final, c.condition, c.location, c.category,
-  cat.label AS "categoryLabel", c.retail, d.brand, d.model, d.quantity, d.description
+  cat.label AS "categoryLabel", c.retail, c.thumb, d.brand, d.model, d.quantity, d.description
   FROM closed_lots c
   LEFT JOIN lot_details d ON d.lot_id = c.id
   LEFT JOIN categories cat ON cat.value = c.category`;
@@ -295,6 +298,7 @@ interface ClosedBrowseRow {
   category: string | null;
   categoryLabel: string | null;
   retail: number | null;
+  thumb: string | null;
   brand: string | null;
   model: string | null;
   quantity: number | null;
@@ -516,6 +520,7 @@ function closedRow(lot: Lot, final: number): Param[] {
     lot.location.name,
     lot.category.value,
     lot.estimated_retail_price,
+    lot.images[0]?.image_thumb ?? null,
   ];
 }
 
@@ -1057,7 +1062,7 @@ export class Store {
             const chunk = gone.slice(i, i + BATCH_SIZE);
             const params = chunk.flatMap(id => closedRow(old.get(id)!, 0));
             await this.run(
-              `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(chunk.length, 12)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
+              `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(chunk.length, 13)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
               params,
               tx,
             );
@@ -1187,6 +1192,7 @@ export class Store {
         quantity: r.quantity,
         description: r.description,
         itemType: null,
+        thumb: r.thumb,
       };
       item.itemType = types.match(item)?.type ?? null;
       return item;
@@ -1376,7 +1382,7 @@ export class Store {
       this.tx(async tx => {
         if (lot) {
           await this.run(
-            `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(1, 12)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
+            `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(1, 13)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
             closedRow(lot, 1),
             tx,
           );

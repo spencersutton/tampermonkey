@@ -571,10 +571,12 @@ test('closed-lots browse URL encoding, decoding, and helper calculations', async
     activeClosedFilterCount,
     closedItemBadge,
     closedItemTransferFee,
+    closedLargeImagePath,
     closedNavFromUrl,
     closedNavToUrl,
     closedRetailPct,
     closedSearchTerms,
+    closedThumbPath,
     DEFAULT_CLOSED_FILTERS,
     isClosedBrowsePath,
   } = await vite.ssrLoadModule('/src/app/logic/closedBrowse.ts');
@@ -621,6 +623,20 @@ test('closed-lots browse URL encoding, decoding, and helper calculations', async
   assert.equal(closedItemBadge({ finalStatus: 'removed', endsAt: 1000 }, 2000), 'removed');
   assert.equal(closedItemBadge({ finalStatus: 'pending', endsAt: 3000 }, 2000), 'removed');
   assert.equal(closedItemBadge({ finalStatus: 'pending', endsAt: 1000 }, 2000), 'pending');
+
+  assert.equal(
+    closedThumbPath({ id: 233365, auctionPeriod: '2026-12-01', thumb: 'lots/custom/a_thumb.webp' }),
+    'lots/custom/a_thumb.webp',
+  );
+  assert.equal(
+    closedThumbPath({ id: 146819, auctionPeriod: '2026-10-01', thumb: null }),
+    'lots/2026/10/146819/1_thumb.webp',
+  );
+  assert.equal(closedThumbPath({ id: 1, auctionPeriod: null, thumb: null }), null);
+  assert.equal(
+    closedLargeImagePath({ id: 146819, auctionPeriod: '2026-10-01', thumb: null }),
+    'lots/2026/10/146819/1_large.webp',
+  );
 
   assert.equal(closedItemTransferFee('Raleigh', 'Raleigh'), 0);
   assert.ok(closedItemTransferFee('Anderson', 'Raleigh') > 0);

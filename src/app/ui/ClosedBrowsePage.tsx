@@ -24,10 +24,12 @@ import {
   closedFiltersToParams,
   closedItemBadge,
   closedItemTransferFee,
+  closedLargeImagePath,
   closedNavFromUrl,
   closedNavToUrl,
   closedRetailPct,
   closedSearchTerms,
+  closedThumbPath,
   DEFAULT_CLOSED_FILTERS,
   type ClosedBrowseFilters,
   type ClosedBrowseNav,
@@ -824,6 +826,40 @@ function ActiveFilterBar({
   );
 }
 
+function ClosedThumb({
+  item,
+  href,
+  onClick,
+}: {
+  item: ClosedBrowseItem;
+  href: string;
+  onClick: (e: MouseEvent) => void;
+}) {
+  const path = closedThumbPath(item);
+  const [failed, setFailed] = useState(false);
+  return (
+    <a
+      class="closed-img closed-browse-img"
+      href={href}
+      onClick={onClick}
+      tabIndex={-1}
+      aria-hidden="true"
+    >
+      {path && !failed ? (
+        <img
+          src={`${CDN}/${path}`}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span class="noimg" />
+      )}
+    </a>
+  );
+}
+
 function ClosedBrowseRow(props: {
   item: ClosedBrowseItem;
   pickup: string;
@@ -845,6 +881,7 @@ function ClosedBrowseRow(props: {
   return (
     <li class={`closed-row closed-browse-row ${badge ? `closed-row-${badge}` : ''}`}>
       <div class="closed-browse-main">
+        <ClosedThumb item={item} href={href} onClick={click} />
         <div class="closed-what">
           <div class="closed-browse-title-line">
             <a class="closed-title" href={href} onClick={click}>
@@ -1036,6 +1073,7 @@ function ClosedLotModalContent({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [siteDetail, setSiteDetail] = useState<LotDetail | null>(null);
   const [imgIdx, setImgIdx] = useState(0);
+  const [fallbackImgFailed, setFallbackImgFailed] = useState(false);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -1043,6 +1081,7 @@ function ClosedLotModalContent({
     setLoadError(null);
     setSiteDetail(null);
     setImgIdx(0);
+    setFallbackImgFailed(false);
     fetchClosedLotDetail(lotId, ac.signal).then(
       data => {
         if (!ac.signal.aborted) {
@@ -1081,6 +1120,8 @@ function ClosedLotModalContent({
   }, [lotId, auctionPeriod]);
 
   const images = siteDetail?.images ?? [];
+  const fallbackLarge = lot && !fallbackImgFailed ? closedLargeImagePath(lot) : null;
+  const hasGallery = images.length > 0 || fallbackLarge !== null;
   const img = images[Math.min(imgIdx, Math.max(0, images.length - 1))];
   const step = (delta: number) =>
     setImgIdx(i => (i + delta + images.length) % Math.max(images.length, 1));
@@ -1188,11 +1229,18 @@ function ClosedLotModalContent({
       )}
 
       {lot && (
-        <div class={images.length > 0 ? 'modal-grid' : 'closed-modal-single'}>
-          {images.length > 0 && (
+        <div class={hasGallery ? 'modal-grid' : 'closed-modal-single'}>
+          {hasGallery && (
             <div class="gallery">
               <div class="gallery-main">
                 {img && <img src={`${CDN}/${img.image_large}`} alt="" />}
+                {!img && fallbackLarge && (
+                  <img
+                    src={`${CDN}/${fallbackLarge}`}
+                    alt=""
+                    onError={() => setFallbackImgFailed(true)}
+                  />
+                )}
                 {images.length > 1 && (
                   <>
                     <button

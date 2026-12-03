@@ -39,6 +39,7 @@ export interface ClosedBrowseItem {
   quantity: number | null;
   description: string | null;
   itemType: string | null;
+  thumb: string | null;
 }
 
 export interface ClosedFacet {

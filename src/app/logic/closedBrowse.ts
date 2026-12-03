@@ -233,6 +233,30 @@ export function closedItemBadge(
   return 'pending';
 }
 
+const AUCTION_PERIOD_YM = /^(\d{4})-(\d{2})\b/;
+
+/** CDN path for a closed lot's thumbnail: stored path first, else derived from auctionPeriod + id. */
+export function closedThumbPath(
+  item: Pick<ClosedBrowseItem, 'id' | 'auctionPeriod' | 'thumb'>,
+): string | null {
+  if (item.thumb) {
+    return item.thumb;
+  }
+  const m = item.auctionPeriod ? AUCTION_PERIOD_YM.exec(item.auctionPeriod) : null;
+  return m ? `lots/${m[1]}/${m[2]}/${item.id}/1_thumb.webp` : null;
+}
+
+/** CDN path for a closed lot's large hero image (used as modal fallback when site detail 404s). */
+export function closedLargeImagePath(
+  item: Pick<ClosedBrowseItem, 'id' | 'auctionPeriod' | 'thumb'>,
+): string | null {
+  const thumb = closedThumbPath(item);
+  if (!thumb) {
+    return null;
+  }
+  return thumb.endsWith('_thumb.webp') ? thumb.replace(/_thumb\.webp$/, '_large.webp') : thumb;
+}
+
 const TERMS_RE = /"([^"]+)"|(\S+)/g;
 
 /** Extract highlighted search terms from a closed-lots query string. */
