@@ -93,6 +93,7 @@ export interface PullStatus {
 
 export interface CatalogReply extends PullStatus {
   seq: number;
+  settingsRev?: number;
   full: boolean;
   ids: number[] | null; // every current lot id (delta replies only)
   lots: Lot[]; // lots changed since the requested sequence
@@ -122,11 +123,14 @@ export const regenerateItemType = (lotId: number) =>
     65_000,
   );
 
-export const fetchServerSettings = () =>
-  callServer<{ values: Record<string, unknown> }>('GET', '/api/settings');
+export const fetchServerSettings = (since = 0) =>
+  callServer<{ rev?: number; values: Record<string, unknown> }>(
+    'GET',
+    since > 0 ? `/api/settings?since=${since}` : '/api/settings',
+  );
 
 export const saveServerSetting = (key: string, value: unknown) =>
-  callServer('PUT', `/api/settings/${encodeURIComponent(key)}`, { value });
+  callServer<{ rev?: number }>('PUT', `/api/settings/${encodeURIComponent(key)}`, { value });
 
 /** Read persisted item metadata without asking the site or returning stale auction state. */
 export async function fetchLotMetadata(

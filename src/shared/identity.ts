@@ -107,10 +107,12 @@ const tokensKey = (tokens: ReadonlySet<string>) => tokens.values().toArray().toS
 const titleKey = (title: string) => `\0${title}`;
 
 const HAS_DIGIT = /[0-9]/;
+const NAME_MATCH_PCT = 90;
 
 /**
- * Whether two titles' words are close enough: the same words and no number that only one has (so
- * "10 oz." never matches "29 oz.", nor "Qty 4" "Qty 6").
+ * Whether two titles' words are close enough: the same words, or at least 90% of all their words in
+ * common and no number that only one has (so "10 oz." never matches "29 oz.", nor "Qty 4" "Qty
+ * 6").
  */
 function namesMatch(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   let common = 0;
@@ -132,7 +134,7 @@ function namesMatch(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
       return false;
     }
   }
-  return common >= a.size + b.size - common;
+  return common * 100 >= NAME_MATCH_PCT * (a.size + b.size - common);
 }
 
 /** Same brand and model when both have both; otherwise matching names. */
@@ -183,7 +185,7 @@ class NameIndex {
       .values()
       .toArray()
       .toSorted((a, b) => freq(a) - freq(b) || byCode(a, b));
-    return ordered.slice(0, set.size - Math.ceil(set.size) + 1);
+    return ordered.slice(0, set.size - Math.ceil((set.size * NAME_MATCH_PCT) / 100) + 1);
   }
 
   matches(set: ReadonlySet<string>): string[] {
@@ -221,7 +223,7 @@ interface Entry {
  * lot" item type are never combined. Processed in id order, so the result doesn't depend on the
  * order lots are given in.
  */
-function groupLots(lots: Iterable<Lot>): Map<number, number> {
+export function groupLots(lots: Iterable<Lot>): Map<number, number> {
   // Lots with the same identity and the same words (or, without words, the same title) always
   // match: one entry each.
   const entries = new Map<string, Entry>();

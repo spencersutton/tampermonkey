@@ -49,6 +49,11 @@ describe('/api/settings', () => {
       rev: 1,
       values: { tlxSyncMinutes: 2 },
     });
+    expect(await (await request('/api/settings?since=1')).json()).toEqual({
+      rev: 1,
+      values: {},
+    });
+    expect((await (await request('/api/catalog')).json()).settingsRev).toBe(1);
     expect((await send('PUT', '/api/settings/bad-key', { value: 1 })).status).toBe(400);
     expect((await send('PUT', '/api/settings/x', { other: 1 })).status).toBe(400);
   });

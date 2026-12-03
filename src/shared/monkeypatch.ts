@@ -74,10 +74,24 @@ define(Iterator.prototype, 'sumBy', function sumBy<
   return this.reduce((n, x, i) => n + fn(x, i), 0);
 });
 
-const compareKeys = (a: unknown, b: unknown): number => collator.compare(String(a), String(b));
+const compareKeys = (a: unknown, b: unknown): number => {
+  if (typeof a === 'number' && typeof b === 'number') {
+    if (Number.isNaN(a)) {
+      return Number.isNaN(b) ? 0 : 1;
+    }
+    if (Number.isNaN(b)) {
+      return -1;
+    }
+    return a - b;
+  }
+  if (typeof a === 'bigint' && typeof b === 'bigint') {
+    return a < b ? -1 : Number(a > b);
+  }
+  return collator.compare(String(a), String(b));
+};
 
 // An ascending sorted copy, ordered by a key: numbers/bigints numerically, anything else via the
-// collator, unless a comparator on the keys is given. Chain .reverse() for descending.
+// collator, unless a comparator on the keys is given. Chain .toReversed() for descending.
 define(Array.prototype, 'sortBy', function sortBy<
   T,
   U,

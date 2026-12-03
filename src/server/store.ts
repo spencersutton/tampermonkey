@@ -323,9 +323,20 @@ export class Store {
   // Indexes rebuilt only after their tables change (this process makes every change).
   private typeIndexCache: ItemTypeIndex | null = null;
   private lastStamp = 0;
+  private catalogQueue: Promise<unknown> = Promise.resolve();
 
   private constructor(sql: SQL) {
     this.sql = sql;
+  }
+
+  /**
+   * Serialize catalog/sequence mutations so concurrent writers never collide on `seq` or overwrite
+   * fresher lots.
+   */
+  private serializeCatalog<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.catalogQueue.then(fn, fn);
+    this.catalogQueue = run.catch(() => {});
+    return run;
   }
 
   /** Connect to PostgreSQL, ensure the schema exists, and run one-time migrations. */
@@ -427,6 +438,10 @@ export class Store {
 
   async seq(): Promise<number> {
     return this.int('seq');
+  }
+
+  async settingsRev(): Promise<number> {
+    return this.int('settingsRev');
   }
 
   // -- reading lots -------------------------------------------------------------
@@ -802,47 +817,50 @@ export class Store {
    * Returns the sequence.
    */
   async replaceAll(lots: Iterable<Lot>, meta: Partial<CatalogMeta> = {}): Promise<number> {
-    const old = await this.load();
-    let seq = await this.int('seq');
-    const fresh = new Map(Iterator.from(lots).map(lot => [lot.id, lot]));
-    await this.annotateItems(fresh.values());
-    const changed = fresh
-      .values()
-      .filter(lot => !dequal(old.get(lot.id), lot))
-      .toArray();
-    const gone = old
-      .keys()
-      .filter(i => !fresh.has(i))
-      .toArray();
-    const back = fresh
-      .keys()
-      .filter(i => !old.has(i))
-      .toArray(); // usually new, but may have been taken for closed
-    return this.tx(async tx => {
-      if (changed.length || gone.length) {
-        seq += 1;
-        await this.writeLots(changed, seq, tx);
-        await this.deleteLots(gone, tx);
-        await this.setMeta('seq', seq, tx);
-      }
-      if (gone.length || back.length) {
-        if (back.length) {
-          await this.run('DELETE FROM closed_lots WHERE id = ANY($1::bigint[])', [back], tx);
-          await this.touchCloses(back, tx);
+    const incoming = [...lots];
+    return this.serializeCatalog(async () => {
+      const old = await this.load();
+      let seq = await this.int('seq');
+      const fresh = new Map(incoming.map(lot => [lot.id, lot]));
+      await this.annotateItems(fresh.values());
+      const changed = fresh
+        .values()
+        .filter(lot => !dequal(old.get(lot.id), lot))
+        .toArray();
+      const gone = old
+        .keys()
+        .filter(i => !fresh.has(i))
+        .toArray();
+      const back = fresh
+        .keys()
+        .filter(i => !old.has(i))
+        .toArray(); // usually new, but may have been taken for closed
+      return this.tx(async tx => {
+        if (changed.length || gone.length) {
+          seq += 1;
+          await this.writeLots(changed, seq, tx);
+          await this.deleteLots(gone, tx);
+          await this.setMeta('seq', seq, tx);
         }
-        for (let i = 0; i < gone.length; i += BATCH_SIZE) {
-          const chunk = gone.slice(i, i + BATCH_SIZE);
-          const params = chunk.flatMap(id => closedRow(old.get(id)!, 0));
-          await this.run(
-            `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(chunk.length, 12)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
-            params,
-            tx,
-          );
+        if (gone.length || back.length) {
+          if (back.length) {
+            await this.run('DELETE FROM closed_lots WHERE id = ANY($1::bigint[])', [back], tx);
+            await this.touchCloses(back, tx);
+          }
+          for (let i = 0; i < gone.length; i += BATCH_SIZE) {
+            const chunk = gone.slice(i, i + BATCH_SIZE);
+            const params = chunk.flatMap(id => closedRow(old.get(id)!, 0));
+            await this.run(
+              `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(chunk.length, 12)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
+              params,
+              tx,
+            );
+          }
+          await this.bumpClosedRev(tx);
         }
-        await this.bumpClosedRev(tx);
-      }
-      await this.setMeta('catalog', { ...(await this.meta(tx)), ...meta }, tx);
-      return this.int('seq', tx);
+        await this.setMeta('catalog', { ...(await this.meta(tx)), ...meta }, tx);
+        return this.int('seq', tx);
+      });
     });
   }
 
@@ -862,21 +880,23 @@ export class Store {
    * new sequence. Returns how many changed.
    */
   async updateLots(fn: (lots: Lot[]) => void): Promise<number> {
-    const seq = (await this.int('seq')) + 1;
-    const old = await this.load();
-    const lots = old
-      .values()
-      .map(lot => structuredClone(lot))
-      .toArray();
-    fn(lots);
-    const changed = lots.filter(lot => !dequal(lot, old.get(lot.id)));
-    if (changed.length) {
-      await this.tx(async tx => {
-        await this.writeLots(changed, seq, tx);
-        await this.setMeta('seq', seq, tx);
-      });
-    }
-    return changed.length;
+    return this.serializeCatalog(async () => {
+      const seq = (await this.int('seq')) + 1;
+      const old = await this.load();
+      const lots = old
+        .values()
+        .map(lot => structuredClone(lot))
+        .toArray();
+      fn(lots);
+      const changed = lots.filter(lot => !dequal(lot, old.get(lot.id)));
+      if (changed.length) {
+        await this.tx(async tx => {
+          await this.writeLots(changed, seq, tx);
+          await this.setMeta('seq', seq, tx);
+        });
+      }
+      return changed.length;
+    });
   }
 
   // -- closed lots ---------------------------------------------------------------------
@@ -931,28 +951,32 @@ export class Store {
 
   /** Record a closed lot's final state from the site, or with null, that the site no longer has it. */
   async finishClose(id: number, lot: Lot | null): Promise<void> {
-    await this.tx(async tx => {
-      if (lot) {
-        await this.run(
-          `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(1, 12)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
-          closedRow(lot, 1),
-          tx,
-        );
-        await this.touchCloses([id], tx);
-      } else {
-        await this.run('UPDATE closed_lots SET final = -1 WHERE id = $1', [id], tx);
-      }
-      await this.bumpClosedRev(tx);
-    });
+    await this.serializeCatalog(() =>
+      this.tx(async tx => {
+        if (lot) {
+          await this.run(
+            `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(1, 12)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`,
+            closedRow(lot, 1),
+            tx,
+          );
+          await this.touchCloses([id], tx);
+        } else {
+          await this.run('UPDATE closed_lots SET final = -1 WHERE id = $1', [id], tx);
+        }
+        await this.bumpClosedRev(tx);
+      }),
+    );
   }
 
   /** Forget a lot taken for closed that is still open. */
   async dropClose(id: number): Promise<void> {
-    await this.tx(async tx => {
-      await this.run('DELETE FROM closed_lots WHERE id = $1', [id], tx);
-      await this.touchCloses([id], tx);
-      await this.bumpClosedRev(tx);
-    });
+    await this.serializeCatalog(() =>
+      this.tx(async tx => {
+        await this.run('DELETE FROM closed_lots WHERE id = $1', [id], tx);
+        await this.touchCloses([id], tx);
+        await this.bumpClosedRev(tx);
+      }),
+    );
   }
 
   // -- lot details ------------------------------------------------------------------------
@@ -976,63 +1000,68 @@ export class Store {
 
   /**
    * Keep a lot's detail (RawLotDetail in src/shared/lot.ts), updating an existing row without
-   * overwriting non-null brand or model. Returns the effective saved brand and model.
+   * overwriting non-null brand or model. Returns the effective saved brand and model and whether
+   * the identity changed.
    */
-  async saveLotDetail(d: Detail): Promise<{ brand: string | null; model: string | null }> {
-    return await this.tx(async tx => {
-      const previous = await this.get<{
-        brand: string | null;
-        model: string | null;
-        description: string | null;
-        quantity: number | null;
-      }>(
-        'SELECT brand, model, description, quantity FROM lot_details WHERE lot_id = $1',
-        [d.id],
-        tx,
-      );
-      const brand = previous?.brand ?? ((d.brand ?? '').trim() || null);
-      const model = previous?.model ?? ((d.model ?? '').trim() || null);
-      const { description, quantity } = parseLotDescription(d.description);
-      const identityChanged = !previous || previous.brand !== brand || previous.model !== model;
-      const catalogChanged =
-        identityChanged || previous.description !== description || previous.quantity !== quantity;
-      await this.run(
-        `INSERT INTO lot_details (lot_id, auction_period, title, status, current_price, description, quantity, brand, model,
-          lot_fee, fetched_at) VALUES ${valuePlaceholders(1, 11)}
-         ON CONFLICT (lot_id) DO UPDATE SET
-          auction_period = EXCLUDED.auction_period, title = EXCLUDED.title, status = EXCLUDED.status,
-          current_price = EXCLUDED.current_price, description = EXCLUDED.description, quantity = EXCLUDED.quantity,
-          brand = COALESCE(lot_details.brand, EXCLUDED.brand), model = COALESCE(lot_details.model, EXCLUDED.model),
-          lot_fee = EXCLUDED.lot_fee, fetched_at = EXCLUDED.fetched_at`,
-        [
-          d.id,
-          d.auction_period ?? null,
-          d.title || '',
-          d.status ?? null,
-          d.current_price ?? null,
-          description,
-          quantity,
-          brand,
-          model,
-          d.lot_fee ?? null,
-          Date.now(),
-        ],
-        tx,
-      );
-      if (
-        identityChanged &&
-        (await this.get('SELECT 1 FROM closed_lots WHERE id = $1', [d.id], tx))
-      ) {
-        await this.bumpClosedRev(tx);
-      }
-      if (catalogChanged) {
-        const seq = (await this.int('seq', tx)) + 1;
-        if (await this.run('UPDATE lots SET seq = $1 WHERE id = $2', [seq, d.id], tx)) {
-          await this.setMeta('seq', seq, tx);
+  async saveLotDetail(
+    d: Detail,
+  ): Promise<{ brand: string | null; model: string | null; identityChanged: boolean }> {
+    return this.serializeCatalog(() =>
+      this.tx(async tx => {
+        const previous = await this.get<{
+          brand: string | null;
+          model: string | null;
+          description: string | null;
+          quantity: number | null;
+        }>(
+          'SELECT brand, model, description, quantity FROM lot_details WHERE lot_id = $1',
+          [d.id],
+          tx,
+        );
+        const brand = previous?.brand ?? ((d.brand ?? '').trim() || null);
+        const model = previous?.model ?? ((d.model ?? '').trim() || null);
+        const { description, quantity } = parseLotDescription(d.description);
+        const identityChanged = !previous || previous.brand !== brand || previous.model !== model;
+        const catalogChanged =
+          identityChanged || previous.description !== description || previous.quantity !== quantity;
+        await this.run(
+          `INSERT INTO lot_details (lot_id, auction_period, title, status, current_price, description, quantity, brand, model,
+            lot_fee, fetched_at) VALUES ${valuePlaceholders(1, 11)}
+           ON CONFLICT (lot_id) DO UPDATE SET
+            auction_period = EXCLUDED.auction_period, title = EXCLUDED.title, status = EXCLUDED.status,
+            current_price = EXCLUDED.current_price, description = EXCLUDED.description, quantity = EXCLUDED.quantity,
+            brand = COALESCE(lot_details.brand, EXCLUDED.brand), model = COALESCE(lot_details.model, EXCLUDED.model),
+            lot_fee = EXCLUDED.lot_fee, fetched_at = EXCLUDED.fetched_at`,
+          [
+            d.id,
+            d.auction_period ?? null,
+            d.title || '',
+            d.status ?? null,
+            d.current_price ?? null,
+            description,
+            quantity,
+            brand,
+            model,
+            d.lot_fee ?? null,
+            Date.now(),
+          ],
+          tx,
+        );
+        if (
+          identityChanged &&
+          (await this.get('SELECT 1 FROM closed_lots WHERE id = $1', [d.id], tx))
+        ) {
+          await this.bumpClosedRev(tx);
         }
-      }
-      return { brand, model };
-    });
+        if (catalogChanged) {
+          const seq = (await this.int('seq', tx)) + 1;
+          if (await this.run('UPDATE lots SET seq = $1 WHERE id = $2', [seq, d.id], tx)) {
+            await this.setMeta('seq', seq, tx);
+          }
+        }
+        return { brand, model, identityChanged };
+      }),
+    );
   }
 
   /** Saved item details only; never serve archived auction or account state as current. */
@@ -1091,44 +1120,47 @@ export class Store {
     labels: Iterable<[Item, string]>,
     { manual = false, replace = false } = {},
   ): Promise<Map<number, string | null>> {
-    return this.tx(async tx => {
-      const previous = await this.typeAssignments(tx);
-      const index = await this.typeIndex(tx);
-      for (const [lot, label] of labels) {
-        const record = index.match(lot);
-        if (!manual && !replace && record?.manual) {
-          continue;
-        }
-        const identity = brandModelKey(lot);
-        const [brand, model] = identity ? identity.split('\n') : ['', ''];
-        if (replace && !manual) {
-          if (identity) {
-            await this.run(
-              `UPDATE item_types SET manual = FALSE
-               WHERE (brand = $1 AND model = $2) OR (brand = '' AND model = '' AND title = $3)`,
-              [brand!, model!, lot.title],
-              tx,
-            );
-          } else {
-            await this.run(
-              'UPDATE item_types SET manual = FALSE WHERE title = $1',
-              [lot.title],
-              tx,
-            );
+    const items = [...labels];
+    return this.serializeCatalog(() =>
+      this.tx(async tx => {
+        const previous = await this.typeAssignments(tx);
+        const index = await this.typeIndex(tx);
+        for (const [lot, label] of items) {
+          const record = index.match(lot);
+          if (!manual && !replace && record?.manual) {
+            continue;
           }
+          const identity = brandModelKey(lot);
+          const [brand, model] = identity ? identity.split('\n') : ['', ''];
+          if (replace && !manual) {
+            if (identity) {
+              await this.run(
+                `UPDATE item_types SET manual = FALSE
+                 WHERE (brand = $1 AND model = $2) OR (brand = '' AND model = '' AND title = $3)`,
+                [brand!, model!, lot.title],
+                tx,
+              );
+            } else {
+              await this.run(
+                'UPDATE item_types SET manual = FALSE WHERE title = $1',
+                [lot.title],
+                tx,
+              );
+            }
+          }
+          await this.run(
+            `INSERT INTO item_types (brand, model, title, type, category, at, manual)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (brand, model, title) DO UPDATE SET
+              type = EXCLUDED.type, category = EXCLUDED.category, at = EXCLUDED.at, manual = EXCLUDED.manual`,
+            [brand!, model!, lot.title, label, lot.category?.value ?? null, this.stamp(), manual],
+            tx,
+          );
         }
-        await this.run(
-          `INSERT INTO item_types (brand, model, title, type, category, at, manual)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (brand, model, title) DO UPDATE SET
-            type = EXCLUDED.type, category = EXCLUDED.category, at = EXCLUDED.at, manual = EXCLUDED.manual`,
-          [brand!, model!, lot.title, label, lot.category?.value ?? null, this.stamp(), manual],
-          tx,
-        );
-      }
-      this.changedTypes();
-      return this.touchChanges(previous, await this.typeAssignments(tx), tx);
-    });
+        this.changedTypes();
+        return this.touchChanges(previous, await this.typeAssignments(tx), tx);
+      }),
+    );
   }
 
   // -- settings ------------------------------------------------------------------------------------

@@ -480,8 +480,8 @@ const bump = <K>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
 function itemIdentity(item: ItemIdentity & { id: number }, details?: ItemDetails): ItemIdentity {
   return {
     title: item.title,
-    brand: details?.brands.get(item.id) ?? item.brand,
-    model: details?.models.get(item.id) ?? item.model,
+    brand: details?.brands.has(item.id) ? details.brands.get(item.id) : item.brand,
+    model: details?.models.has(item.id) ? details.models.get(item.id) : item.model,
   };
 }
 
@@ -875,7 +875,7 @@ export function itemDescription(
   item: { id: number; description?: Nullable<string> },
   details?: ItemDetails,
 ): Nullable<string> {
-  return details?.descriptions?.get(item.id) ?? item.description;
+  return details?.descriptions?.has(item.id) ? details.descriptions.get(item.id) : item.description;
 }
 
 /** A lot's searchable fields, with brand, model and description from the newest detail cache. */

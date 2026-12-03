@@ -117,12 +117,22 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
     };
   }, [lot.id, lot.version, lot.your_standing?.your_max_bid, lot.your_standing?.is_leading, authed]);
 
-  const brand = metadata?.brand ?? lotBrands.value.get(lot.id) ?? lot.brand ?? null;
-  const model = metadata?.model ?? lotModels.value.get(lot.id) ?? lot.model ?? null;
-  const quantity =
-    metadata?.quantity ??
-    (lotQuantities.value.has(lot.id) ? lotQuantities.value.get(lot.id) : lot.quantity) ??
-    null;
+  const pickField = <T,>(
+    fromMeta: T | null | undefined,
+    cache: ReadonlyMap<number, T | null>,
+    fallback: Nullable<T>,
+  ): T | null => {
+    if (metadata !== null) {
+      return fromMeta ?? null;
+    }
+    if (cache.has(lot.id)) {
+      return cache.get(lot.id) ?? null;
+    }
+    return fallback ?? null;
+  };
+  const brand = pickField(metadata?.brand, lotBrands.value, lot.brand);
+  const model = pickField(metadata?.model, lotModels.value, lot.model);
+  const quantity = pickField(metadata?.quantity, lotQuantities.value, lot.quantity);
   const images = lot.images;
   const description = metadata?.description ? cleanDescription(metadata.description) : '';
   const auction = detail && detail.version >= lot.version ? detail : null;

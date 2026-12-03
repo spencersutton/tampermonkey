@@ -30,7 +30,8 @@ committing.
 - Watch for strict `oxlint` rules: prefer `Array#toReversed()` over
   `Array#reverse()`, avoid nested ternaries, avoid `[...arr]` in `for...of`
   (use `.slice()` if iterating a snapshot while mutating), and avoid mutating a
-  captured flag inside `.map()` (triggers `no-unnecessary-condition`).
+  captured flag inside callbacks like `.map()` or `batch()` (triggers
+  `no-unnecessary-condition`).
 
 ## Architecture & conventions
 
@@ -39,8 +40,18 @@ committing.
     `centrifuge`, `/server/`, `/ui/`, or browser/network globals.
   - `src/app/server/` must not import Preact or `/ui/`.
 - Shared settings are listed in `SERVER_KEYS` in `src/shared/keys.ts` and
-  synced to the server; other keys in `KEYS` stay browser-local in
-  `localStorage`.
+  synced to the server (`GET /api/catalog` reports `settingsRev`, triggering
+  incremental `GET /api/settings?since=N` pulls, and writes are serialized per
+  key in `src/app/server/source.ts`); other keys in `KEYS` stay browser-local
+  in `localStorage`.
+- Client detail caches (`lotBrands`, `lotModels`, `lotDescriptions`,
+  `lotQuantities`) distinguish unfetched from confirmed-missing (`null`): check
+  `.has(id)` rather than `??` when overriding lot fields, and keep existing
+  `Map` references when unchanged so `gridView`/`filterFacets` don't churn.
+- `Store` catalog/sequence mutations (`replaceAll`, `updateLots`,
+  `saveLotDetail`, `saveLotTypes`, `finishClose`, `dropClose`) are serialized
+  through `serializeCatalog()` in `src/server/store.ts`; route any new `lots`
+  or `seq` writer through it (without nesting serialized calls).
 - `Lot` (the one definition, a plain interface in `src/shared/lot.ts`
   extending `RawLot`) has the site's strict field types for both app and
   server; don't add null fallbacks for its fields. Keep it a plain interface

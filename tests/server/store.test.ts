@@ -286,6 +286,26 @@ describe('item types', () => {
     expect(await store.commonTypes('tools', 5)).toEqual(['saw', 'drill driver']);
     expect(await store.commonTypes(null, 5)).toEqual([]);
   });
+
+  test('concurrent replaceAll and updateLots serialize without colliding on seq or losing price updates', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([rawLot({ id: 1, current_price: 10 })]);
+    const before = await store.seq();
+    const [seqAfterReplace, updatedCount] = await Promise.all([
+      store.replaceAll([rawLot({ id: 1, current_price: 25 })]),
+      store.updateLots(lots => {
+        for (const lot of lots) {
+          lot.groupId = 1;
+        }
+      }),
+    ]);
+    expect(updatedCount).toBe(1);
+    expect(seqAfterReplace).toBe(before + 1);
+    expect(await store.seq()).toBe(before + 2);
+    const finalLot = await store.lot(1);
+    expect(finalLot?.current_price).toBe(25);
+    expect(finalLot?.groupId).toBe(1);
+  });
 });
 
 describe('settings and sessions', () => {

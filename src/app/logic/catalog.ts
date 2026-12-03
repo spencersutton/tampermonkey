@@ -52,7 +52,10 @@ export function mergeCatalogLots(
   return next;
 }
 
-/** Merge brand, model, description and quantity fields from catalog lots into the detail caches. */
+/**
+ * Merge brand, model, description and quantity fields from catalog lots into the detail caches,
+ * preserving existing map references when no entry changes.
+ */
 export function mergeLotDetails(
   curBrands: ReadonlyMap<number, string | null>,
   curModels: ReadonlyMap<number, string | null>,
@@ -60,30 +63,51 @@ export function mergeLotDetails(
   curQuantities: ReadonlyMap<number, number | null>,
   incoming: Lot[],
 ): {
-  brands: Map<number, string | null>;
-  models: Map<number, string | null>;
-  descriptions: Map<number, string | null>;
-  quantities: Map<number, number | null>;
+  brands: ReadonlyMap<number, string | null>;
+  models: ReadonlyMap<number, string | null>;
+  descriptions: ReadonlyMap<number, string | null>;
+  quantities: ReadonlyMap<number, number | null>;
 } {
-  const brands = new Map(curBrands);
-  const models = new Map(curModels);
-  const descriptions = new Map(curDescriptions);
-  const quantities = new Map(curQuantities);
+  let brands: Map<number, string | null> | null = null;
+  let models: Map<number, string | null> | null = null;
+  let descriptions: Map<number, string | null> | null = null;
+  let quantities: Map<number, number | null> | null = null;
   for (const lot of incoming) {
     if (lot.brand !== undefined) {
-      brands.set(lot.id, lot.brand?.trim() || null);
+      const next = lot.brand?.trim() || null;
+      const cur = brands ?? curBrands;
+      if (!cur.has(lot.id) || cur.get(lot.id) !== next) {
+        (brands ??= new Map(curBrands)).set(lot.id, next);
+      }
     }
     if (lot.model !== undefined) {
-      models.set(lot.id, lot.model?.trim() || null);
+      const next = lot.model?.trim() || null;
+      const cur = models ?? curModels;
+      if (!cur.has(lot.id) || cur.get(lot.id) !== next) {
+        (models ??= new Map(curModels)).set(lot.id, next);
+      }
     }
     if (lot.description !== undefined) {
-      descriptions.set(lot.id, lot.description?.trim() || null);
+      const next = lot.description?.trim() || null;
+      const cur = descriptions ?? curDescriptions;
+      if (!cur.has(lot.id) || cur.get(lot.id) !== next) {
+        (descriptions ??= new Map(curDescriptions)).set(lot.id, next);
+      }
     }
     if (lot.quantity !== undefined) {
-      quantities.set(lot.id, lot.quantity ?? null);
+      const next = lot.quantity ?? null;
+      const cur = quantities ?? curQuantities;
+      if (!cur.has(lot.id) || cur.get(lot.id) !== next) {
+        (quantities ??= new Map(curQuantities)).set(lot.id, next);
+      }
     }
   }
-  return { brands, models, descriptions, quantities };
+  return {
+    brands: brands ?? curBrands,
+    models: models ?? curModels,
+    descriptions: descriptions ?? curDescriptions,
+    quantities: quantities ?? curQuantities,
+  };
 }
 
 /** Median of a list of prices. */

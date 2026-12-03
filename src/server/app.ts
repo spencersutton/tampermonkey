@@ -277,6 +277,7 @@ export function createApp(deps: Deps) {
     const full = since === 0 || since > changes.seq;
     return json({
       seq: changes.seq,
+      settingsRev: await store.settingsRev(),
       full,
       ids: full ? null : changes.ids,
       ...(await status()),
@@ -294,7 +295,10 @@ export function createApp(deps: Deps) {
   app.post('/api/pull', async () =>
     json({ result: await catalog.requestPull(), ...(await status()) }),
   );
-  app.get('/api/settings', async () => json(await store.settings()));
+  app.get('/api/settings', async c => {
+    const since = Math.max(0, Number.parseInt(c.req.query('since') ?? '0', 10) || 0);
+    return json(await store.settings(since));
+  });
   app.put('/api/settings/:key', async c => {
     const key = c.req.param('key');
     if (!SETTING_KEY.test(key)) {
@@ -476,7 +480,9 @@ export function createApp(deps: Deps) {
         if (isRecord(raw) && typeof raw['id'] === 'number') {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
           const identity = await store.saveLotDetail(raw as unknown as RawLotDetail);
-          history.wake();
+          if (identity.identityChanged) {
+            history.wake();
+          }
           raw['brand'] = identity.brand;
           raw['model'] = identity.model;
           return JSON.stringify(raw);

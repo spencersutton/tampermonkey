@@ -68,17 +68,19 @@ function applyStatus(s: PullStatus) {
 export function applyCatalog(r: CatalogReply) {
   batch(() => {
     applyStatus(r);
-    const { brands, models, descriptions, quantities } = mergeLotDetails(
-      lotBrands.peek(),
-      lotModels.peek(),
-      lotDescriptions.peek(),
-      lotQuantities.peek(),
-      r.lots,
-    );
-    lotBrands.value = brands;
-    lotModels.value = models;
-    lotDescriptions.value = descriptions;
-    lotQuantities.value = quantities;
+    if (r.lots.length) {
+      const { brands, models, descriptions, quantities } = mergeLotDetails(
+        lotBrands.peek(),
+        lotModels.peek(),
+        lotDescriptions.peek(),
+        lotQuantities.peek(),
+        r.lots,
+      );
+      lotBrands.value = brands;
+      lotModels.value = models;
+      lotDescriptions.value = descriptions;
+      lotQuantities.value = quantities;
+    }
     for (const [id, edit] of typeEdits) {
       if (r.seq >= edit.seq) {
         typeEdits.delete(id);
@@ -115,7 +117,7 @@ function poll(): Promise<void> {
       await authReady();
       const r = await fetchCatalog(seq);
       applyCatalog(r);
-      await loadSettings();
+      await loadSettings(r.settingsRev);
     } catch (err) {
       setServerError(err);
     } finally {
@@ -189,33 +191,74 @@ export const settingsLoaded = signal(false);
 let markSettingsReady: () => void;
 /** Resolves once settings and the initial catalog have loaded. */
 export const settingsReady = new Promise<void>(resolve => (markSettingsReady = resolve));
+/** Last server settings revision applied here. */
+let settingsRev = 0;
+/** Per-key serialized save queues so rapid edits land in order and don't race with polling. */
+const pendingSaves = new Map<Key, { count: number; tail: Promise<void> }>();
 
-/** Persist a shared setting without keeping a browser copy or retry queue. */
-async function sendSetting(key: Key, value: unknown) {
-  try {
-    await saveServerSetting(key, value);
-  } catch (err) {
-    toast('bad', `Couldn’t save ${key}: ${errorMessage(err)}. This change has not been saved.`);
-  }
+/** Persist a shared setting (serialized per key) without keeping a browser copy or retry queue. */
+function sendSetting(key: Key, value: unknown): Promise<void> {
+  const entry = pendingSaves.getOrInsertComputed(key, () => ({
+    count: 0,
+    tail: Promise.resolve(),
+  }));
+  entry.count += 1;
+  const run = async () => {
+    try {
+      const res = await saveServerSetting(key, value);
+      if (typeof res.rev === 'number' && res.rev === settingsRev + 1) {
+        settingsRev = res.rev;
+      }
+    } catch (err) {
+      toast('bad', `Couldn’t save ${key}: ${errorMessage(err)}. This change has not been saved.`);
+    } finally {
+      entry.count -= 1;
+      if (entry.count === 0) {
+        pendingSaves.delete(key);
+      }
+    }
+  };
+  const next = entry.tail.then(run, run);
+  entry.tail = next;
+  return next;
 }
 
-/** Read shared settings from the server; absent values use defaults, never localStorage. */
-async function loadSettings() {
-  if (settingsLoaded.peek()) {
+/**
+ * Read shared settings from the server at startup, and pull incremental updates whenever another
+ * device bumps `settingsRev`.
+ */
+async function loadSettings(targetRev?: number) {
+  if (!settingsLoaded.peek()) {
+    const r = await fetchServerSettings(0);
+    const values = SERVER_KEYS.map(
+      key => [key, Object.hasOwn(r.values, key) ? r.values[key] : DEFAULTS[key]] as const,
+    );
+    batch(() => {
+      for (const [key, value] of values) {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        applySetting(key, value as never);
+      }
+      settingsLoaded.value = true;
+    });
+    settingsRev = r.rev ?? 0;
+    markSettingsReady();
     return;
   }
-  const r = await fetchServerSettings();
-  const values = SERVER_KEYS.map(
-    key => [key, Object.hasOwn(r.values, key) ? r.values[key] : DEFAULTS[key]] as const,
-  );
+  if (typeof targetRev !== 'number' || targetRev === settingsRev) {
+    return;
+  }
+  const r = await fetchServerSettings(settingsRev);
+  const updates = SERVER_KEYS.filter(key => Object.hasOwn(r.values, key));
+  const toApply = updates.filter(key => !pendingSaves.has(key));
   batch(() => {
-    for (const [key, value] of values) {
+    for (const key of toApply) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      applySetting(key, value as never);
+      applySetting(key, r.values[key] as never);
     }
-    settingsLoaded.value = true;
   });
-  markSettingsReady();
+  if (toApply.length === updates.length) {
+    settingsRev = r.rev ?? targetRev;
+  }
 }
 
 /** Start catalog polling and server-backed setting saves. */

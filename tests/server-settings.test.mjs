@@ -317,3 +317,89 @@ test('failed startup leaves settings unready and retries the server instead of u
   assert.equal(source.settingsLoaded.value, true);
   assert.equal(attempts, 2);
 });
+
+test('subsequent polls sync remote setting updates and serialize per-key writes without churning detail maps', async t => {
+  const { source, settings, KEYS, callbacks, vite } = await setup(t);
+  let serverRev = 1;
+  let remoteWords = ['initial'];
+  let releaseFirstPut;
+  const putOrder = [];
+  const settingsCalls = [];
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    if (path.startsWith('/api/catalog?')) {
+      return Response.json({
+        now: Date.now(),
+        nextPullAt: Date.now(),
+        meta: { fetchedAt: 0 },
+        progress: null,
+        error: null,
+        seq: 1,
+        settingsRev: serverRev,
+        full: false,
+        ids: [],
+        lots: [],
+      });
+    }
+    if (path === '/api/settings' || path.startsWith('/api/settings?')) {
+      settingsCalls.push(path);
+      return Response.json({ rev: serverRev, values: { filterWords: remoteWords } });
+    }
+    if (path === '/api/settings/filterWords' && init.method === 'PUT') {
+      const value = JSON.parse(init.body).value;
+      putOrder.push(['start', value]);
+      if (putOrder.length === 1) {
+        await new Promise(r => (releaseFirstPut = r));
+      }
+      serverRev += 1;
+      remoteWords = value;
+      putOrder.push(['end', value]);
+      return Response.json({ rev: serverRev });
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  const { lotBrands, lotModels, lotDescriptions, lotQuantities } = await vite.ssrLoadModule(
+    '/src/app/server/catalog.ts',
+  );
+  source.startCatalog();
+  await source.settingsReady;
+  await settle();
+  assert.deepEqual(settings.getSetting(KEYS.words), ['initial']);
+  assert.deepEqual(settingsCalls, ['/api/settings']);
+
+  // Idle poll (same settingsRev, empty lots) keeps detail map references and skips /api/settings.
+  const brandsBefore = lotBrands.peek();
+  const modelsBefore = lotModels.peek();
+  const descsBefore = lotDescriptions.peek();
+  const qtysBefore = lotQuantities.peek();
+  callbacks.shift()();
+  await settle();
+  assert.equal(lotBrands.peek(), brandsBefore);
+  assert.equal(lotModels.peek(), modelsBefore);
+  assert.equal(lotDescriptions.peek(), descsBefore);
+  assert.equal(lotQuantities.peek(), qtysBefore);
+  assert.deepEqual(settingsCalls, ['/api/settings']);
+
+  // Remote change on another device bumps settingsRev -> next poll pulls incremental settings.
+  serverRev = 2;
+  remoteWords = ['from-phone'];
+  callbacks.shift()();
+  await settle();
+  assert.deepEqual(settingsCalls, ['/api/settings', '/api/settings?since=1']);
+  assert.deepEqual(settings.getSetting(KEYS.words), ['from-phone']);
+
+  // Rapid local writes to the same key serialize strictly in order.
+  settings.setSetting(KEYS.words, ['first']);
+  settings.setSetting(KEYS.words, ['second']);
+  await settle();
+  assert.deepEqual(putOrder, [['start', ['first']]]);
+  releaseFirstPut();
+  await settle();
+  assert.deepEqual(putOrder, [
+    ['start', ['first']],
+    ['end', ['first']],
+    ['start', ['second']],
+    ['end', ['second']],
+  ]);
+  assert.deepEqual(remoteWords, ['second']);
+});

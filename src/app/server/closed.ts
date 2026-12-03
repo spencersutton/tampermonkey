@@ -3,6 +3,7 @@ import { within } from '../../shared/time';
 import { errorMessage } from '../logic/util';
 import type { ClosedLot } from '../types';
 import { fetchClosed, type ClosedSection } from './api';
+import { onAuthChange } from './auth';
 
 /** A fetched section is shown again without refetching for this long. */
 const FRESH = Duration.from({ minutes: 2 });
@@ -18,6 +19,8 @@ export interface ClosedCache {
 /** Last fetch of each section, kept while the app is open. */
 const cache = new Map<ClosedSection, ClosedCache>();
 
+onAuthChange(() => cache.clear());
+
 export const getCachedClosed = (section: ClosedSection) => cache.get(section) ?? null;
 
 /**
@@ -30,15 +33,16 @@ export function loadClosedSection(
   onUpdate: (data: ClosedCache) => void,
 ): () => void {
   const hit = cache.get(section);
-  if (!authed || (hit && !hit.error && within(hit.at, FRESH))) {
+  if (!authed || (hit && hit.done && !hit.error && within(hit.at, FRESH))) {
     return () => {};
   }
   const ac = new AbortController();
   const put = (d: ClosedCache) => {
-    cache.set(section, d);
-    if (!ac.signal.aborted) {
-      onUpdate(d);
+    if (ac.signal.aborted) {
+      return;
     }
+    cache.set(section, d);
+    onUpdate(d);
   };
   fetchClosed(
     section,

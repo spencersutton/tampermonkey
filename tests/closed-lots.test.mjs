@@ -274,3 +274,109 @@ test('a fetched closed lot detail can be used as a row and reused by the modal',
   }
   assert.equal(requests, 2);
 });
+
+test('sortBy compares numbers numerically and relistedRowsFor sorts fractional totals accurately', async () => {
+  assert.deepEqual(
+    [12.2, 12.15, -2, -10, 1.5, 1.25].sortBy(n => n),
+    [-10, -2, 1.25, 1.5, 12.15, 12.2],
+  );
+  const { relistedRowsFor } = await vite.ssrLoadModule('/src/app/logic/closed.ts');
+  const now = Date.now();
+  const future = new Date(now + 60_000).toISOString();
+  const make = (id, price) =>
+    rawDetail({
+      id,
+      current_price: price,
+      ends_at: future,
+      location: { id: 1, name: 'Raleigh' },
+      is_transferable: false,
+      transfer_fee: 0,
+    });
+  // totalCost(9) ≈ 12.172875, totalCost(10) ≈ 13.40625, totalCost(1) ≈ 2.305875
+  // Note: totalCost(10) = 13.40625 vs totalCost(9) = 12.172875; test fractional digits 12.2 vs 12.15
+  // Pick bids whose totals share the same integer part: bid 19 (24.506625) vs bid 19.2 (24.7533)
+  const lots = new Map([
+    [1, make(1, 19.2)],
+    [2, make(2, 19)],
+  ]);
+  const ex = {
+    words: [],
+    filterOn: false,
+    removeFiltered: false,
+    hidden: {},
+    showHidden: false,
+    customCategories: [],
+  };
+  const relisted = relistedRowsFor(
+    [{ lot_id: 99, auction_period: 'a', relisted: [1, 2] }],
+    lots,
+    now,
+    'Raleigh',
+    ex,
+  );
+  assert.deepEqual(
+    relisted.get('a:99').map(r => r.lot.id),
+    [2, 1],
+  );
+});
+
+test('aborted loadClosedSection is not cached as fresh and auth changes clear the cache', async t => {
+  const { loadClosedSection, getCachedClosed } = await vite.ssrLoadModule(
+    '/src/app/server/closed.ts',
+  );
+  const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
+  me.value = { version: '1', app: { locked: false, password: false }, site: { loggedIn: true } };
+
+  const first = {
+    lot_id: 1,
+    auction_period: 'a',
+    title: 'Drill',
+    lot_number: '1',
+    location_name: 'Raleigh',
+    final_price: 10,
+    hero_image: null,
+  };
+  const second = { ...first, lot_id: 2, lot_number: '2' };
+  let releasePage2;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls++;
+    if (url.includes('?page=1&')) {
+      return Response.json({ count: 2, results: [first] });
+    }
+    await new Promise(r => (releasePage2 = r));
+    return Response.json({ count: 2, results: [second] });
+  });
+
+  const updates = [];
+  const abort = loadClosedSection('won', true, d => updates.push(d));
+  while (!releasePage2) {
+    await new Promise(setImmediate);
+  }
+  assert.equal(getCachedClosed('won')?.done, false);
+  abort();
+  const firstRelease = releasePage2;
+  releasePage2 = null;
+  firstRelease();
+  await new Promise(setImmediate);
+
+  // Returning within FRESH must refetch because the prior run did not finish.
+  const doneUpdates = [];
+  loadClosedSection('won', true, d => doneUpdates.push(d));
+  while (!doneUpdates.some(d => d.done)) {
+    if (releasePage2) {
+      const r = releasePage2;
+      releasePage2 = null;
+      r();
+    }
+    await new Promise(setImmediate);
+  }
+  assert.equal(calls, 4);
+  assert.equal(getCachedClosed('won')?.done, true);
+  assert.equal(getCachedClosed('won')?.lots.length, 2);
+
+  // Auth flip clears cached closed lots.
+  me.value = { version: '1', app: { locked: false, password: false }, site: { loggedIn: false } };
+  await new Promise(setImmediate);
+  assert.equal(getCachedClosed('won'), null);
+});

@@ -109,10 +109,21 @@ export function loadMetadata(lot: Pick<Lot, 'id' | 'auction_period'>): Promise<L
 }
 
 /** Details from server-cached or newly fetched lot pages; null means the site supplied none. */
-export const lotBrands = signal(new Map<number, string | null>());
-export const lotModels = signal(new Map<number, string | null>());
-export const lotDescriptions = signal(new Map<number, string | null>());
-export const lotQuantities = signal(new Map<number, number | null>());
+export const lotBrands = signal<ReadonlyMap<number, string | null>>(new Map());
+export const lotModels = signal<ReadonlyMap<number, string | null>>(new Map());
+export const lotDescriptions = signal<ReadonlyMap<number, string | null>>(new Map());
+export const lotQuantities = signal<ReadonlyMap<number, number | null>>(new Map());
+
+function updateDetailMap<T>(
+  sig: { peek: () => ReadonlyMap<number, T>; value: ReadonlyMap<number, T> },
+  id: number,
+  next: T,
+) {
+  const cur = sig.peek();
+  if (!cur.has(id) || cur.get(id) !== next) {
+    sig.value = new Map(cur).set(id, next);
+  }
+}
 
 /** Fetch one lot's detail page data, cached for DETAIL_TTL; also refreshes the catalog entry. */
 export function loadDetail(
@@ -142,13 +153,10 @@ export function loadDetail(
       });
       details.set(lot.id, { at: Temporal.Now.instant(), data: d });
       batch(() => {
-        lotBrands.value = new Map(lotBrands.peek()).set(lot.id, d.brand?.trim() || null);
-        lotModels.value = new Map(lotModels.peek()).set(lot.id, d.model?.trim() || null);
-        lotDescriptions.value = new Map(lotDescriptions.peek()).set(
-          lot.id,
-          cleanedDesc?.trim() || null,
-        );
-        lotQuantities.value = new Map(lotQuantities.peek()).set(lot.id, quantity);
+        updateDetailMap(lotBrands, lot.id, d.brand?.trim() || null);
+        updateDetailMap(lotModels, lot.id, d.model?.trim() || null);
+        updateDetailMap(lotDescriptions, lot.id, cleanedDesc?.trim() || null);
+        updateDetailMap(lotQuantities, lot.id, quantity);
       });
       // oxlint-disable-next-line no-unused-vars
       const { description, brand, model, lot_fee, bid_history, similar, ...base } = d;
