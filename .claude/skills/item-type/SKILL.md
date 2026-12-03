@@ -27,9 +27,9 @@ keg-only):
   SELECT l.title, coalesce(c.label, l.category), d.brand, d.model, left(d.description, 1500),
          (SELECT string_agg(t.type || CASE WHEN t.manual THEN ' (manual)' ELSE '' END, ', ')
             FROM item_types t
-           WHERE t.item_key = 'title:' || l.title
-              OR (NULLIF(btrim(d.brand), '') IS NOT NULL AND NULLIF(btrim(d.model), '') IS NOT NULL
-                  AND t.item_key = 'bm:' || lower(regexp_replace(btrim(d.brand), '\s+', ' ', 'g')) || E'\n' || lower(regexp_replace(btrim(d.model), '\s+', ' ', 'g'))))
+           WHERE t.title = l.title
+              OR (t.brand = lower(regexp_replace(btrim(d.brand), '\s+', ' ', 'g'))
+                  AND t.model = lower(regexp_replace(btrim(d.model), '\s+', ' ', 'g'))))
   FROM lots l LEFT JOIN lot_details d ON d.lot_id = l.id LEFT JOIN categories c ON c.value = l.category
   WHERE l.lot_number = '23104427'"
 ```

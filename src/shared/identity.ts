@@ -22,7 +22,10 @@ const collapse = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' '
  * order kept), or null unless both are known. Collapsing whitespace leaves no newline to collide
  * with the separator.
  */
-export function brandModelKey(item: Item): string | null {
+export function brandModelKey(item: {
+  brand?: Nullable<string>;
+  model?: Nullable<string>;
+}): string | null {
   const brand = collapse(item.brand ?? '');
   const model = collapse(item.model ?? '');
   return brand && model ? `${brand}\n${model}` : null;
@@ -38,7 +41,7 @@ export function noteKey(item: {
   brand?: Nullable<string>;
   model?: Nullable<string>;
 }): string {
-  const bm = brandModelKey({ title: item.title ?? '', brand: item.brand, model: item.model });
+  const bm = brandModelKey(item);
   return bm ? `bm:${bm}` : `lot:${item.id}`;
 }
 
@@ -47,7 +50,7 @@ export function lookupNote<T>(
   notes: Readonly<Record<string, T>>,
   item: { id: number; brand?: Nullable<string>; model?: Nullable<string> },
 ): { key: string; value: T } | null {
-  const bm = brandModelKey({ title: '', brand: item.brand, model: item.model });
+  const bm = brandModelKey(item);
   if (bm) {
     const k = `bm:${bm}`;
     if (Object.hasOwn(notes, k)) {
@@ -61,36 +64,35 @@ export function lookupNote<T>(
   return null;
 }
 
-/**
- * Stable key for an item type: `bm:<brand>\n<model>` when both are known (normalized), otherwise
- * `title:<title>`.
- */
-export function itemTypeKey(item: Item): string {
-  const bm = brandModelKey(item);
-  return bm ? `bm:${bm}` : `title:${item.title}`;
-}
-
 export interface ItemTypeRecord {
-  itemKey: string;
+  brand: string | null;
+  model: string | null;
+  title: string | null;
   type: string;
   manual: boolean;
   at: number;
 }
 
-/** Item-type labels by item: known identities (`bm:`) and exact title fallbacks (`title:`). */
+/** Item-type labels by item: known brand/model identities and exact title fallbacks. */
 export class ItemTypeIndex<R extends ItemTypeRecord = ItemTypeRecord> {
-  private readonly byKey = new Map<string, R>();
+  private readonly byIdentity = new Map<string, R>();
+  private readonly byTitle = new Map<string, R>();
 
   constructor(records: Iterable<R>) {
     for (const record of records) {
-      this.byKey.set(record.itemKey, record);
+      const bm = brandModelKey(record);
+      if (bm) {
+        this.byIdentity.set(bm, record);
+      } else if (record.title !== null) {
+        this.byTitle.set(record.title, record);
+      }
     }
   }
 
   match(item: Item): R | null {
     const bm = brandModelKey(item);
-    const byIdentity = bm ? this.byKey.get(`bm:${bm}`) : undefined;
-    const byTitle = this.byKey.get(`title:${item.title}`);
+    const byIdentity = bm ? this.byIdentity.get(bm) : undefined;
+    const byTitle = this.byTitle.get(item.title);
     // Manual edits supersede earlier edits; automatic labels prefer complete identities.
     if (byIdentity && byTitle) {
       if (byIdentity.manual !== byTitle.manual) {

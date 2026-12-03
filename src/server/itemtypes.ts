@@ -1,4 +1,4 @@
-import { itemTypeKey } from '../shared/identity';
+import { brandModelKey } from '../shared/identity';
 import { cleanType } from '../shared/itemtype';
 import { byCode } from '../shared/sortKey';
 // Item types: a short plain name for what each lot is ("pressure washer",
@@ -128,7 +128,8 @@ export class Labeller {
     const labels = new Map<string | null, string>();
     const seen = new Set<string>();
     for (const lot of await this.store.untypedItems()) {
-      const key = itemTypeKey(lot);
+      const identity = brandModelKey(lot);
+      const key = identity ? `identity\n${identity}` : `title\n${lot.title}`;
       if (seen.has(key)) {
         continue;
       }

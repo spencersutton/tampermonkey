@@ -6,7 +6,7 @@ import { createTestServer } from './vite.mjs';
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { brandModelKey, groupLots, ItemIndex, ItemTypeIndex, itemTypeKey, itemsMatch, setGroups } =
+const { brandModelKey, groupLots, ItemIndex, ItemTypeIndex, itemsMatch, setGroups } =
   await vite.ssrLoadModule('/src/shared/identity.ts');
 
 const LATER = 4_000_000_000_000;
@@ -220,19 +220,18 @@ test('incomplete title fallback keeps numeric and fuzzy rules', () => {
 
 test('item types: manual beats automatic, the latest manual wins, identity beats title-only labels', () => {
   const label = (type, fields = {}) => {
-    const {
-      title = 'Cordless drill',
-      brand = 'Acme',
-      model = 'D-100',
-      manual = false,
-      at = 1,
-    } = fields;
-    return { itemKey: itemTypeKey({ title, brand, model }), manual, at, type };
+    const hasTitleOnly = fields.brand === null || fields.model === null;
+    return {
+      brand: hasTitleOnly ? null : (fields.brand ?? 'Acme'),
+      model: hasTitleOnly ? null : (fields.model ?? 'D-100'),
+      title: hasTitleOnly ? (fields.title ?? 'Cordless drill') : null,
+      manual: fields.manual ?? false,
+      at: fields.at ?? 1,
+      type,
+    };
   };
   const match = (records, it = item(1)) => new ItemTypeIndex(records).match(it)?.type ?? null;
   const titleOnly = { brand: null, model: null };
-  assert.equal(itemTypeKey(item(1)), 'bm:acme\nd-100');
-  assert.equal(itemTypeKey(item(1, 'Cordless drill', titleOnly)), 'title:Cordless drill');
   assert.equal(match([label('driver'), label('battery', { ...titleOnly, at: 5 })]), 'driver');
   assert.equal(
     match([label('driver', { at: 9 }), label('hammer drill', { ...titleOnly, manual: true })]),

@@ -331,7 +331,7 @@ describe('item types', () => {
     expect(await store.commonTypes(null, 5)).toEqual([]);
   });
 
-  test('migrates legacy (brand, model, title) item_types to unified item_key and deduplicates identities', async () => {
+  test('migrates legacy (brand, model, title) and item_key item_types to mutually-exclusive columns', async () => {
     const legacySchema = db.nextSchema();
     const raw = new SQL({ url: db.url, max: 1 });
     try {
@@ -355,35 +355,70 @@ describe('item types', () => {
     }
 
     const migrated = await db.openStore(legacySchema);
-    const rows = [
-      ...(await migrated.sql.unsafe(
-        'SELECT item_key, type, category, manual FROM item_types ORDER BY item_key',
-      )),
-    ];
-    expect(rows).toEqual([
+    const expected = [
       {
-        item_key: 'bm:dewalt\ndcn681b',
+        brand: 'dewalt',
+        model: 'dcn681b',
+        title: null,
         type: 'crown stapler',
         category: 'tools',
         manual: true,
       },
       {
-        item_key: 'bm:ozark\ngg10bo',
+        brand: 'ozark',
+        model: 'gg10bo',
+        title: null,
         type: 'propane heater',
         category: 'appliances',
         manual: true,
       },
       {
-        item_key: 'title:Generic Drill',
+        brand: null,
+        model: null,
+        title: 'Generic Drill',
         type: 'drill driver',
         category: 'tools',
         manual: false,
       },
-    ]);
+    ];
+    const readRows = async (s: Store) => [
+      ...(await s.sql.unsafe(
+        'SELECT brand, model, title, type, category, manual FROM item_types ORDER BY brand NULLS LAST, model NULLS LAST, title NULLS LAST',
+      )),
+    ];
+    expect(await readRows(migrated)).toEqual(expected);
+    // Mutual-exclusion CHECK constraint rejects rows with both identity and title.
+    await expect(
+      migrated.sql.unsafe(
+        "INSERT INTO item_types (brand, model, title, type, at) VALUES ('acme', 'd1', 'Drill', 'drill', 1)",
+      ),
+    ).rejects.toThrow();
 
     // Reopening is idempotent.
     const reopened = await db.openStore(legacySchema);
     expect(await reopened.commonTypes('tools', 5)).toEqual(['crown stapler', 'drill driver']);
+
+    // Also migrates cleanly from the intermediate item_key schema.
+    const keySchema = db.nextSchema();
+    const rawKey = new SQL({ url: db.url, max: 1 });
+    try {
+      await rawKey.unsafe(`CREATE SCHEMA "${keySchema}"`);
+      await rawKey.unsafe(`SET search_path TO "${keySchema}"`);
+      await rawKey.unsafe(`CREATE TABLE item_types (
+        item_key TEXT PRIMARY KEY, type TEXT NOT NULL, category TEXT,
+        at DOUBLE PRECISION NOT NULL, manual BOOLEAN NOT NULL DEFAULT FALSE
+      )`);
+      await rawKey.unsafe(
+        `INSERT INTO item_types (item_key, type, category, at, manual) VALUES
+          ('bm:dewalt' || E'\\n' || 'dcn681b', 'crown stapler', 'tools', 200, TRUE),
+          ('bm:ozark' || E'\\n' || 'gg10bo', 'propane heater', 'appliances', 150, TRUE),
+          ('title:Generic Drill', 'drill driver', 'tools', 50, FALSE)`,
+      );
+    } finally {
+      await rawKey.close();
+    }
+    const migratedFromKey = await db.openStore(keySchema);
+    expect(await readRows(migratedFromKey)).toEqual(expected);
   });
 
   test('concurrent replaceAll and updateLots serialize without colliding on seq or losing price updates', async () => {

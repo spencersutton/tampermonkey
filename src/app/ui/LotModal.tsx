@@ -771,7 +771,7 @@ function ItemNotePanel({
     saved?.value.targetMaxBid != null ? String(saved.value.targetMaxBid) : '',
   );
   const [open, setOpen] = useState(Boolean(saved));
-  const shared = Boolean(brandModelKey({ title: lot.title, brand, model }));
+  const shared = Boolean(brandModelKey({ brand, model }));
   const parsedTarget = parseNum(target);
   const cleanTarget = parsedTarget != null && parsedTarget > 0 ? Math.trunc(parsedTarget) : null;
   const dirty =
