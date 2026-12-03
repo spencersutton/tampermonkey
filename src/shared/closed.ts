@@ -8,7 +8,8 @@ export type ClosedSort =
   | 'price_desc'
   | 'retail_desc'
   | 'pct_asc'
-  | 'bids_desc';
+  | 'bids_desc'
+  | 'brand_model_asc';
 
 export type SoldFilter = 'all' | 'sold' | 'unsold';
 

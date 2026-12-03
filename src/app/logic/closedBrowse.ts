@@ -14,6 +14,7 @@ export const CLOSED_SORTS: Record<ClosedSort, string> = {
   retail_desc: 'Highest retail',
   pct_asc: 'Lowest % of retail',
   bids_desc: 'Most bids',
+  brand_model_asc: 'Brand + model A–Z',
 };
 
 export const CLOSED_DATE_RANGES = [
@@ -77,6 +78,7 @@ const CLOSED_SORT_KEYS: readonly ClosedSort[] = [
   'retail_desc',
   'pct_asc',
   'bids_desc',
+  'brand_model_asc',
 ];
 
 function parseNumParam(raw: string | null): number | null {

@@ -560,6 +560,13 @@ describe('/api/closed-lots', () => {
       await request('/api/closed-lots?includeUnconfirmed=1&sold=sold&sort=pct_asc')
     ).json();
     expect(byPct.items.map((i: { id: number }) => i.id)).toEqual([102, 104, 101]);
+
+    // Sort by brand + model A-Z (falling back to title when missing, newest first within same model):
+    // 104 ("Area Rug 8x10", no brand/model) -> 101 (DeWalt DCD771, newer) -> 102 (DEWALT DCD771, older) -> 103 (Milwaukee 2853-20).
+    const byBrandModel = await (
+      await request('/api/closed-lots?includeUnconfirmed=1&sort=brand_model_asc')
+    ).json();
+    expect(byBrandModel.items.map((i: { id: number }) => i.id)).toEqual([104, 101, 102, 103]);
   });
 
   test('/api/closed-lots/:id returns details, other closed sales, and open matches', async () => {

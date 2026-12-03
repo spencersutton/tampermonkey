@@ -275,6 +275,10 @@ const CLOSED_ORDER: Record<ClosedSort, string> = {
   pct_asc:
     'CASE WHEN c.retail > 0 AND c.price IS NOT NULL THEN c.price / c.retail ELSE NULL END ASC NULLS LAST, c.id DESC',
   bids_desc: 'c.bid_count DESC NULLS LAST, c.id DESC',
+  brand_model_asc:
+    "CASE WHEN NULLIF(btrim(d.brand), '') IS NOT NULL AND NULLIF(btrim(d.model), '') IS NOT NULL THEN lower(regexp_replace(btrim(d.brand), '\\s+', ' ', 'g')) ELSE lower(btrim(c.title)) END ASC, " +
+    "CASE WHEN NULLIF(btrim(d.brand), '') IS NOT NULL AND NULLIF(btrim(d.model), '') IS NOT NULL THEN lower(regexp_replace(btrim(d.model), '\\s+', ' ', 'g')) ELSE '' END ASC, " +
+    'c.ends_at DESC NULLS LAST, c.id DESC',
 };
 
 const CLOSED_BROWSE_SELECT = `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at AS "endsAt",

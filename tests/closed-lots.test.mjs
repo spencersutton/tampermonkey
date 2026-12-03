@@ -615,7 +615,15 @@ test('closed-lots browse URL encoding, decoding, and helper calculations', async
   assert.deepEqual(parsed, nav);
   assert.equal(activeClosedFilterCount(parsed.filters), 14);
 
-  // Unknown sort/days/page values fall back cleanly to defaults.
+  assert.equal(closedNavFromUrl('?sort=brand_model_asc').filters.sort, 'brand_model_asc');
+  assert.equal(
+    closedNavToUrl({
+      filters: { ...DEFAULT_CLOSED_FILTERS, sort: 'brand_model_asc' },
+      page: 1,
+      openId: null,
+    }),
+    '/closed?sort=brand_model_asc',
+  );
   const fallback = closedNavFromUrl('?sort=bogus&days=999&page=-5&lot=0&sold=maybe');
   assert.deepEqual(fallback, { filters: DEFAULT_CLOSED_FILTERS, page: 1, openId: null });
   assert.equal(closedNavToUrl(fallback), '/closed');

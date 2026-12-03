@@ -97,6 +97,7 @@ const CLOSED_SORT_ENTRIES: readonly (readonly [ClosedSort, string])[] = [
   ['retail_desc', CLOSED_SORTS.retail_desc],
   ['pct_asc', CLOSED_SORTS.pct_asc],
   ['bids_desc', CLOSED_SORTS.bids_desc],
+  ['brand_model_asc', CLOSED_SORTS.brand_model_asc],
 ];
 
 const SOLD_OPTIONS: { value: SoldFilter; label: string }[] = [

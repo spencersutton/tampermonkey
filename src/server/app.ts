@@ -131,6 +131,7 @@ const CLOSED_SORT_LIST: readonly ClosedSort[] = [
   'retail_desc',
   'pct_asc',
   'bids_desc',
+  'brand_model_asc',
 ];
 
 function parseClosedSort(raw: string | undefined): ClosedSort {
