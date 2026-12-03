@@ -2,12 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { attrKey, extractAttrs } from '../../shared/attrs';
 import { CDN } from '../../shared/constants';
-import { costBreakdown } from '../../shared/cost';
+import { costBreakdown, maxBidForTotal, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
-import { lotHref } from '../../shared/keys';
+import { brandModelKey, lookupNote } from '../../shared/identity';
+import { KEYS, lotHref } from '../../shared/keys';
 import { endsAtMs, type LotMetadata } from '../../shared/lot';
 import { bidBlocker, isLeading, maxBidError, minMaxBid, quickBidAmount } from '../logic/bid';
-import { cleanDescription, openSimilarLots, pastPrice } from '../logic/catalog';
+import {
+  cleanDescription,
+  openSimilarLots,
+  pastConditionSummary,
+  pastPrice,
+} from '../logic/catalog';
 import { errorMessage, parseNum } from '../logic/util';
 import type { Row } from '../logic/view';
 import { isAuthenticated } from '../server/auth';
@@ -24,7 +30,9 @@ import {
 } from '../server/catalog';
 import { siteConditions } from '../server/conditions';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
+import { getSetting } from '../server/settings';
 import { fetchPastCloses } from '../server/source';
+import { toast } from '../server/toast';
 import { canWatch, toggleWatch } from '../server/watch';
 import type { LotDetail, PastCloseDetail } from '../types';
 import { LoginLink } from './Auth';
@@ -37,7 +45,16 @@ import { ItemTypeActions } from './ItemType';
 import { ListingRow } from './ListingRow';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
 import { CollapseRail } from './Sidebar/Collapsible';
-import { modal, modalActions, openLot, setView, storedView, toggleHide } from './state';
+import {
+  hideItemType,
+  modal,
+  modalActions,
+  openLot,
+  saveItemNote,
+  setView,
+  storedView,
+  toggleHide,
+} from './state';
 
 interface Props {
   row: Row;
@@ -183,9 +200,47 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
     } else if (e.key === 'w' && canWatch(lot)) {
       e.preventDefault();
       void toggleWatch(lot.id);
-    } else if (e.key === 'h') {
+    } else if (e.key === 'h' || (e.key === 'H' && e.shiftKey)) {
       e.preventDefault();
-      toggleHide(lot);
+      if (e.shiftKey) {
+        if (!row.hidden) {
+          toggleHide(lot);
+        }
+        if (onNext) {
+          onNext();
+        } else if (onPrev) {
+          onPrev();
+        } else {
+          onClose();
+        }
+      } else {
+        toggleHide(lot);
+      }
+    } else if ((e.key === 'x' || (e.key === 'X' && e.shiftKey)) && lot.itemType) {
+      e.preventDefault();
+      const temporary = e.shiftKey;
+      hideItemType(lot.itemType, null, temporary);
+      toast(
+        'info',
+        temporary
+          ? `Excluded “${lot.itemType}” from this view`
+          : `Filtered item type “${lot.itemType}”`,
+      );
+      if (onNext) {
+        onNext();
+      } else if (onPrev) {
+        onPrev();
+      }
+    } else if (e.key === 'b') {
+      const box =
+        e.currentTarget instanceof HTMLElement
+          ? e.currentTarget.querySelector<HTMLInputElement>('input[data-bid-input]')
+          : null;
+      if (box) {
+        e.preventDefault();
+        box.focus();
+        box.select();
+      }
     } else if (e.key === 't' && getLot(lot.id)) {
       e.preventDefault();
       modalActions.editType(lot);
@@ -332,6 +387,12 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
             <span class="muted small">Next min bid {format.dollars(lot.next_min_increment)}</span>
           </div>
           <BidPanel key={`${lot.id}:${lot.your_standing?.your_max_bid}`} row={row} />
+          <ItemNotePanel
+            key={`${lot.id}:${brand ?? ''}:${model ?? ''}`}
+            lot={lot}
+            brand={brand}
+            model={model}
+          />
           <div class="row-gap">
             <a
               class="btn btn-text"
@@ -600,6 +661,11 @@ function PastCloses({ lot }: { lot: Lot }) {
     return () => void (live = false);
   }, [open, closes, error, lot.id, lot.pastCloses?.n, matchedIds]);
   const p = pastPrice(lot);
+  const condSummary = closes ? pastConditionSummary(closes) : [];
+  const range =
+    p && p.count > 1 && p.min !== p.max
+      ? ` (${format.dollars(p.min)}–${format.dollars(p.max)})`
+      : '';
   return (
     <div>
       <h3>
@@ -615,7 +681,8 @@ function PastCloses({ lot }: { lot: Lot }) {
               <span class="muted small">
                 {' '}
                 · usually {format.dollars(p.median)}
-                {p.sameCondition ? ` (${lot.condition.display_name})` : ''}
+                {range}
+                {p.sameCondition ? ` · ${lot.condition.display_name}` : ''}
               </span>
             )}
           </span>
@@ -626,6 +693,13 @@ function PastCloses({ lot }: { lot: Lot }) {
         <CollapseRail label="past closes" onCollapse={() => setOpen(false)}>
           {error && <p class="error">Couldn’t load past closes: {error}</p>}
           {!closes && !error && <p class="muted small">Loading…</p>}
+          {condSummary.length > 1 && (
+            <p class="past-summary muted small">
+              {condSummary
+                .map(s => `${s.condition}: ${format.dollars(s.median)} (${s.count})`)
+                .join(' · ')}
+            </p>
+          )}
           {closes && (
             <ol class="past">
               {closes.map(c => {
@@ -639,6 +713,12 @@ function PastCloses({ lot }: { lot: Lot }) {
                     <span class="price" title={priceTitle}>
                       {c.sold ? format.dollars(c.price) : 'No sale'}
                       {!c.final && '*'}
+                      {c.sold && (
+                        <span class="muted small past-total">
+                          {' '}
+                          ≈ {format.money(totalCost(c.price))}
+                        </span>
+                      )}
                     </span>
                     <span class="past-what muted small">
                       {c.title !== lot.title && (
@@ -674,6 +754,109 @@ function PastCloses({ lot }: { lot: Lot }) {
   );
 }
 
+/** Personal note & target max bid panel, keyed by brand+model (survives relistings) or lot id. */
+function ItemNotePanel({
+  lot,
+  brand,
+  model,
+}: {
+  lot: Lot;
+  brand: string | null;
+  model: string | null;
+}) {
+  const notes = getSetting(KEYS.itemNotes);
+  const saved = lookupNote(notes, { id: lot.id, brand, model });
+  const [note, setNote] = useState(saved?.value.note ?? '');
+  const [target, setTarget] = useState(
+    saved?.value.targetMaxBid != null ? String(saved.value.targetMaxBid) : '',
+  );
+  const [open, setOpen] = useState(Boolean(saved));
+  const shared = Boolean(brandModelKey({ title: lot.title, brand, model }));
+  const parsedTarget = parseNum(target);
+  const cleanTarget = parsedTarget != null && parsedTarget > 0 ? Math.trunc(parsedTarget) : null;
+  const dirty =
+    note.trim() !== (saved?.value.note ?? '') ||
+    cleanTarget !== (saved?.value.targetMaxBid ?? null);
+
+  const commit = () => {
+    saveItemNote({ id: lot.id, brand, model }, note, cleanTarget);
+    toast('good', note.trim() || cleanTarget != null ? 'Note saved' : 'Note cleared');
+  };
+
+  if (!open) {
+    return (
+      <div class="item-note-collapsed">
+        <button type="button" class="btn-text" onClick={() => setOpen(true)}>
+          <Icon name="edit" size={14} /> Add note / target max bid
+        </button>
+      </div>
+    );
+  }
+
+  const targetBid = saved?.value.targetMaxBid ?? cleanTarget;
+  const under = targetBid != null && lot.current_price <= targetBid;
+  return (
+    <form
+      class="item-note-panel"
+      onSubmit={e => {
+        e.preventDefault();
+        commit();
+      }}
+    >
+      <div class="item-note-head">
+        <span class="small muted">
+          Personal note {shared ? '(shared by brand + model)' : '(this lot)'}
+        </span>
+        {targetBid != null && (
+          <span class={`small note-target ${under ? 'under' : 'over'}`}>
+            {under
+              ? `Under ${format.dollars(targetBid)} target`
+              : `Over ${format.dollars(targetBid)} target`}
+          </span>
+        )}
+      </div>
+      <div class="item-note-inputs">
+        <label class="bid-calc-field small">
+          <span class="muted">Target max $</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Target max bid"
+            placeholder="e.g. 25"
+            value={target}
+            onInput={e => setTarget(e.currentTarget.value)}
+          />
+        </label>
+        <input
+          type="text"
+          class="item-note-text"
+          aria-label="Personal note"
+          placeholder="e.g. $89 on Amazon, missing battery…"
+          value={note}
+          onInput={e => setNote(e.currentTarget.value)}
+        />
+        <button type="submit" class="btn btn-small" disabled={!dirty}>
+          Save
+        </button>
+        {saved && (
+          <button
+            type="button"
+            class="btn-text small"
+            onClick={() => {
+              setNote('');
+              setTarget('');
+              saveItemNote({ id: lot.id, brand, model }, '', null);
+              setOpen(false);
+            }}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
 /** Bid controls in the popup: next-increment bid and a custom max bid. */
 function BidPanel({ row }: { row: Row }) {
   const { lot } = row;
@@ -681,6 +864,7 @@ function BidPanel({ row }: { row: Row }) {
   const pending = bidPending(lot.id);
   const authed = isAuthenticated();
   const [value, setValue] = useState('');
+  const [targetTotal, setTargetTotal] = useState('');
 
   const blocker = bidBlocker(row, authed, now);
   if (blocker) {
@@ -707,6 +891,9 @@ function BidPanel({ row }: { row: Row }) {
   const quick = quickBidAmount(lot);
   const n = parseNum(value);
   const error = maxBidError(value, n, min);
+  const targetNum = parseNum(targetTotal);
+  const calcBid =
+    targetNum != null && targetNum > 0 ? maxBidForTotal(targetNum, row.transferFee) : null;
 
   let hint = 'A max bid bids for you automatically, only as much as needed to keep you winning.';
   if (pending) {
@@ -732,6 +919,7 @@ function BidPanel({ row }: { row: Row }) {
           <input
             type="text"
             inputMode="numeric"
+            data-bid-input="1"
             aria-label="Max bid amount"
             placeholder={`${min} or more`}
             value={value}
@@ -757,6 +945,34 @@ function BidPanel({ row }: { row: Row }) {
           >
             Bid {format.dollars(quick)}
           </button>
+        )}
+      </div>
+      <div class="bid-calc small muted">
+        <label class="bid-calc-field">
+          <span>Target total $</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            aria-label="Target out-the-door total"
+            placeholder="e.g. 50"
+            value={targetTotal}
+            onInput={e => setTargetTotal(e.currentTarget.value)}
+          />
+        </label>
+        {calcBid != null && calcBid >= min && (
+          <span>
+            → max bid <b>{format.dollars(calcBid)}</b> (≈{' '}
+            {format.money(totalCost(calcBid, row.transferFee))}){' '}
+            <button type="button" class="btn-text" onClick={() => setValue(String(calcBid))}>
+              Use {format.dollars(calcBid)}
+            </button>
+          </span>
+        )}
+        {calcBid != null && calcBid < min && (
+          <span>
+            → max bid {calcBid > 0 ? format.dollars(calcBid) : '$0'} (below min{' '}
+            {format.dollars(min)})
+          </span>
         )}
       </div>
       <div class={`small ${error ? 'error' : 'muted'}`}>{hint}</div>

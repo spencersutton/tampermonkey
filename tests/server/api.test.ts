@@ -113,6 +113,26 @@ describe('/api/settings', () => {
       400,
     );
   });
+
+  test('itemNotes validates its shape and persists to item_notes', async () => {
+    const { request, send, store } = await setup();
+    const sample = {
+      'bm:dewalt\ndcd771': { note: '$89 on Amazon', targetMaxBid: 25, ts: 1_795_471_903_166 },
+    };
+    expect(await (await send('PUT', '/api/settings/itemNotes', { value: sample })).json()).toEqual({
+      rev: 1,
+    });
+    expect(await (await request('/api/settings')).json()).toEqual({
+      rev: 1,
+      values: { itemNotes: sample },
+    });
+    expect(await store.itemNotes()).toEqual(sample);
+    expect((await send('PUT', '/api/settings/itemNotes', { value: [] })).status).toBe(400);
+    expect(
+      (await send('PUT', '/api/settings/itemNotes', { value: { 'lot:1': { note: 123, ts: 1 } } }))
+        .status,
+    ).toBe(400);
+  });
 });
 
 describe('/api/lot-metadata', () => {

@@ -33,7 +33,7 @@ const LISTS = [
   'conditions',
   'locations',
 ] as const;
-const NUMBERS = ['priceMin', 'priceMax', 'totalMax', 'retailMin'] as const;
+const NUMBERS = ['priceMin', 'priceMax', 'totalMax', 'retailMin', 'retailPctMax'] as const;
 /** URL parameter for each list field. */
 const LIST_PARAM = {
   categories: 'category',
@@ -61,6 +61,9 @@ export function navToUrl(
     view[f].forEach((v: string | number) => put(LIST_PARAM[f], v));
   }
   put('reachable', view.reachable ? 1 : null);
+  put('noBids', view.noBids ? 1 : null);
+  put('hasPast', view.hasPastSales ? 1 : null);
+  put('multiUnit', view.multiUnit ? 1 : null);
   for (const f of NUMBERS) {
     put(f, view[f]);
   }
@@ -98,6 +101,9 @@ export function navFromUrl(search: string): NavState | null {
     conditions: q.getAll('condition').map(Number).filter(Number.isFinite),
     locations: q.getAll('location'),
     reachable: q.has('reachable') && q.get('reachable') !== '0',
+    noBids: q.has('noBids') && q.get('noBids') !== '0',
+    hasPastSales: q.has('hasPast') && q.get('hasPast') !== '0',
+    multiUnit: q.has('multiUnit') && q.get('multiUnit') !== '0',
     ...Object.fromEntries(NUMBERS.map(f => [f, num(f)])),
     ending: q.get('ending') ?? undefined,
     mine: q.get('mine') ?? undefined,

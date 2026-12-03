@@ -13,4 +13,5 @@ export interface ItemDetails {
   brands: ReadonlyMap<number, string | null>;
   models: ReadonlyMap<number, string | null>;
   descriptions?: ReadonlyMap<number, string | null>;
+  quantities?: ReadonlyMap<number, number | null>;
 }

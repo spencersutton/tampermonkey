@@ -14,6 +14,8 @@ import {
   closedTransferFee,
   collectByDate,
   filterClosedLots,
+  groupPendingPickups,
+  isPendingPickup,
   relistedRowsFor,
 } from '../logic/closed';
 import { errorMessage } from '../logic/util';
@@ -49,6 +51,7 @@ export function ClosedLots({ section }: { section: ClosedSection }) {
   const pickup = pickupName.value;
   const exclusions = exclusionRules.value;
   const [filter, setFilter] = useState('');
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [opening, setOpening] = useState<number | null>(null);
   const [modalLot, setModalLot] = useState<Lot | null>(null);
   const now = clock(EVERY_30_SECONDS);
@@ -58,7 +61,18 @@ export function ClosedLots({ section }: { section: ClosedSection }) {
     [data?.lots, catalogLots.value, rev.value, now, pickup, exclusions],
   );
 
-  const lots = filterClosedLots(data?.lots ?? [], filter);
+  const pickupGroups = useMemo(
+    () => (section === 'won' ? groupPendingPickups(data?.lots ?? [], pickup, now) : []),
+    [section, data?.lots, pickup, now],
+  );
+  const pendingCount = pickupGroups.sumBy(g => g.lots.length);
+  const pendingTotal = pickupGroups.sumBy(g => g.total);
+
+  const baseLots =
+    section === 'won' && pendingOnly
+      ? (data?.lots ?? []).filter(isPendingPickup)
+      : (data?.lots ?? []);
+  const lots = filterClosedLots(baseLots, filter);
   const { bids, total } = closedTotals(lots, pickup);
 
   const openClosedLot = (c: ClosedLot) => {
@@ -113,6 +127,42 @@ export function ClosedLots({ section }: { section: ClosedSection }) {
       )}
       {authed && (
         <>
+          {section === 'won' && pickupGroups.length > 0 && (
+            <div class="pickup-planner">
+              <div class="pickup-head">
+                <strong>
+                  Pending pickup ({format.plural(pendingCount, 'lot')} · ≈{' '}
+                  {format.money(pendingTotal)})
+                </strong>
+                <button
+                  type="button"
+                  class={`btn-text small ${pendingOnly ? 'on' : ''}`}
+                  aria-pressed={pendingOnly}
+                  onClick={() => setPendingOnly(p => !p)}
+                >
+                  {pendingOnly ? 'Showing pending only' : 'Show pending only'}
+                </button>
+              </div>
+              <ul class="pickup-groups">
+                {pickupGroups.map(g => (
+                  <li key={g.key} class={`pickup-group ${g.urgent ? 'urgent' : ''}`}>
+                    <span class="pickup-when">
+                      {g.date
+                        ? `Collect by ${format.shortDate(collectByDate(g.date))}`
+                        : 'No deadline'}
+                    </span>
+                    <span class="pickup-where">
+                      {g.location}
+                      {g.location !== pickup ? ` (transfer to ${pickup})` : ''}
+                    </span>
+                    <span class="muted small">
+                      {format.plural(g.lots.length, 'lot')} · ≈ {format.money(g.total)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div class="closed-tools">
             <input
               type="search"

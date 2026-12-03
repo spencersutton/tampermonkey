@@ -577,6 +577,33 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
         </select>
       </label>
 
+      <Collapsible id="f-quick" title="Quick filters">
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={view.noBids}
+            onChange={() => setView({ noBids: !view.noBids })}
+          />
+          <span>No bids yet</span>
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={view.hasPastSales}
+            onChange={() => setView({ hasPastSales: !view.hasPastSales })}
+          />
+          <span>Has past sales</span>
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={view.multiUnit}
+            onChange={() => setView({ multiUnit: !view.multiUnit })}
+          />
+          <span>Multi-unit (Qty &gt; 1)</span>
+        </label>
+      </Collapsible>
+
       <Collapsible id="f-location" title="Location">
         <CheckList
           facets={facets.locations}
@@ -715,6 +742,18 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
             onChange={retailMin => setView({ retailMin })}
           />
         </div>
+        <NumberInput
+          label="Max % of retail"
+          value={view.retailPctMax}
+          parse={text => {
+            const n = parseNum(text);
+            return n != null && n > 0 ? Math.min(100, Math.round(n)) : null;
+          }}
+          onChange={retailPctMax => setView({ retailPctMax })}
+          type="text"
+          inputMode="numeric"
+          placeholder="%"
+        />
       </Collapsible>
     </section>
   );

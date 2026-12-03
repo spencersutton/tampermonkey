@@ -6,6 +6,7 @@ import { Centrifuge, type SubscribedContext, type Subscription } from 'centrifug
 
 import { endsAtMs, type Standing } from '../../shared/lot';
 import { ms } from '../../shared/time';
+import { notifyOutbid } from './alerts';
 import { fetchWsToken } from './api';
 import { isAuthenticated, onAuthChange } from './auth';
 import { getLot, loadDetail, loaded, updateLot } from './catalog';
@@ -94,7 +95,11 @@ function onUserPublication(d: {
     };
   }
   if (standing) {
+    const wasLeading = Boolean(lot.your_standing?.is_leading);
     updateLot(lotId, { your_standing: standing, has_bid: true }, { force: true });
+    if (!standing.is_leading && (wasLeading || d.type === 'outbid')) {
+      notifyOutbid(getLot(lotId) ?? lot);
+    }
   }
 }
 

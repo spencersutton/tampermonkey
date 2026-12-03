@@ -24,6 +24,7 @@ export const DEFAULT_MODEL = 'mistralai/ministral-14b-instruct-2512';
 const BATCH = 40; // titles per request
 const VOCAB = 100; // types already in use sent with each request
 const MAX_DESCRIPTION = 1500; // max description chars sent for single-lot regeneration
+const MAX_BATCH_DESCRIPTION = 140; // max description snippet chars sent per item in a batch
 const RETRY = Duration.from({ minutes: 15 }); // how often to try again after a failure, with no pull to wake it
 const TIMEOUT = Duration.from({ minutes: 1 });
 
@@ -39,7 +40,7 @@ const RULES = `Rules:
 
 const PROMPT = `You name the kind of item in lot titles from a liquidation auction (customer returns and overstock from home improvement and big-box stores).
 
-For each numbered title, reply with the same number and its item type: the plain, generic name a shopper would use for what the item is, so that every lot of the same kind gets exactly the same name.
+For each numbered item (title, plus optional brand, model, or description snippet), reply with the same number and its item type: the plain, generic name a shopper would use for what the item is, so that every lot of the same kind gets exactly the same name. Trust the title and description over the site category, which can be coarse or wrong.
 
 ${RULES}
 
@@ -152,6 +153,7 @@ export class Labeller {
             labels.get(value) ?? 'Other',
             batch.map(lot => lot.title),
             await this.store.commonTypes(value, VOCAB),
+            batch,
           );
           await this.store.saveLotTypes(
             types.entries().map(([i, t]): [Lot, string] => [batch[i - 1]!, t]),
@@ -236,13 +238,37 @@ export class Labeller {
   }
 
   /** {1-based index into titles: type} from the model. */
-  async ask(category: string, titles: string[], vocab: string[]): Promise<Map<number, string>> {
+  async ask(
+    category: string,
+    titles: string[],
+    vocab: string[],
+    details?: (Pick<Lot, 'brand' | 'model' | 'description'> | undefined)[],
+  ): Promise<Map<number, string>> {
+    const formatBatchLine = (title: string, i: number) => {
+      const info = details?.[i];
+      const brand = info?.brand?.trim();
+      const model = info?.model?.trim();
+      const desc = info?.description?.replace(/\s+/g, ' ').trim();
+      const meta = [brand ? `Brand: ${brand}` : '', model ? `Model: ${model}` : ''].filter(Boolean);
+      const parts = [`${i + 1}: ${title}`];
+      if (meta.length) {
+        parts.push(`[${meta.join(' | ')}]`);
+      }
+      if (desc) {
+        const snippet =
+          desc.length > MAX_BATCH_DESCRIPTION
+            ? `${desc.slice(0, MAX_BATCH_DESCRIPTION - 1).trimEnd()}…`
+            : desc;
+        parts.push(`— ${snippet}`);
+      }
+      return parts.join(' ');
+    };
     const user = [
       `Site category: ${category}`,
       `Types already in use: ${vocab.length ? vocab.join(', ') : '(none yet)'}`,
       '',
       'Titles:',
-      ...titles.map((t, i) => `${i + 1}: ${t}`),
+      ...titles.map(formatBatchLine),
     ].join('\n');
     const body = {
       model: this.model,

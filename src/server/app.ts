@@ -88,6 +88,26 @@ function isValidHiddenLots(value: unknown): boolean {
     );
   });
 }
+
+function isValidItemNotes(value: unknown): boolean {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return Object.entries(value).every(
+    ([k, v]) =>
+      k.length > 0 &&
+      k.length <= 300 &&
+      isRecord(v) &&
+      typeof v['note'] === 'string' &&
+      (v['targetMaxBid'] === undefined ||
+        v['targetMaxBid'] === null ||
+        (typeof v['targetMaxBid'] === 'number' &&
+          Number.isFinite(v['targetMaxBid']) &&
+          v['targetMaxBid'] > 0)) &&
+      typeof v['ts'] === 'number' &&
+      Number.isFinite(v['ts']),
+  );
+}
 const MAX_ID = Number.MAX_SAFE_INTEGER;
 const PAGES: Record<string, string> = {
   '/': 'index.html',
@@ -317,6 +337,11 @@ export function createApp(deps: Deps) {
     }
     if (key === KEYS.hidden && !isValidHiddenLots(value)) {
       throw new BadRequest('Expected an object of { [lotId]: { ts } } for hiddenLots');
+    }
+    if (key === KEYS.itemNotes && !isValidItemNotes(value)) {
+      throw new BadRequest(
+        'Expected an object of { [key]: { note, targetMaxBid?, ts } } for itemNotes',
+      );
     }
     return json({ rev: await store.putSetting(key, value) });
   });

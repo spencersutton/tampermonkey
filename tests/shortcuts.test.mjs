@@ -271,6 +271,8 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
     .map(n => n.props.children);
   assert.deepEqual(labels, [
     '/',
+    'j',
+    'k',
     'Alt+Shift+F',
     'Alt+Shift+R',
     'Alt+Shift+H',
@@ -287,6 +289,10 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
     'k',
     'w',
     'h',
+    'Shift+H',
+    'x',
+    'Shift+X',
+    'b',
     't',
     'o',
     'Esc',
@@ -375,4 +381,9 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.deepEqual(modal.value, { kind: 'itemType', lot: lot1 });
   assert.equal(press('h'), false);
   modal.value = null;
+
+  // Shift+H hides the lot and advances to the next lot.
+  assert.equal(press('H', { shiftKey: true }), true);
+  assert.ok(getSetting(KEYS.hidden)[1]);
+  assert.deepEqual(openedLots, [2, 2]);
 });

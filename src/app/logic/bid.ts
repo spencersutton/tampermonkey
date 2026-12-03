@@ -65,6 +65,21 @@ export function maxBidError(text: string, n: number | null, min: number): string
 /** Shorten a title for toast messages. */
 export const shortTitle = (s: string) => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
 
+/** Bid or watchlisted open lots closing within `windowMs`, ending soonest first. */
+export function closingSoonLots(lots: Iterable<Lot>, now: number, windowMs = 30 * 60_000): Lot[] {
+  const out: Lot[] = [];
+  for (const lot of lots) {
+    if (!hasBidOn(lot) && !lot.is_watchlisted) {
+      continue;
+    }
+    const left = endsAtMs(lot) - now;
+    if (left > 0 && left <= windowMs) {
+      out.push(lot);
+    }
+  }
+  return out.toSorted((a, b) => endsAtMs(a) - endsAtMs(b) || a.id - b.id);
+}
+
 /** Compute the catalog patch to apply after an accepted bid response. */
 export function bidOutcomePatch(cur: Lot, amount: number, result: BidOutcome): Partial<Lot> {
   const patch: Partial<Lot> = {

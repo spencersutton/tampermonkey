@@ -19,6 +19,7 @@
 
 .card:focus-within {
   border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
 }
 
 .card.dim {
@@ -448,6 +449,47 @@
 
 .card-past b {
   color: var(--text);
+}
+
+.past-pct.past-deal {
+  color: var(--good);
+  font-weight: 600;
+}
+
+.card-note {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.card-note .note-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-target {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.note-target.under {
+  color: var(--good);
+}
+
+.note-target.over {
+  color: var(--bad);
   font-weight: 600;
 }
 

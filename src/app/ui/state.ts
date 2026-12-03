@@ -1,5 +1,6 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 
+import { noteKey } from '../../shared/identity';
 import { KEYS } from '../../shared/keys';
 import { ms, within } from '../../shared/time';
 // App-wide UI state as signals, the values derived from it, and the actions
@@ -25,10 +26,11 @@ import {
   savedSearchStats,
   type ViewState,
 } from '../logic/view';
+import { startAlerts } from '../server/alerts';
 import { fetchPickupLocation } from '../server/api';
 import { isAuthenticated } from '../server/auth';
 import type { BidRequest } from '../server/bid';
-import { lotBrands, lotDescriptions, lotModels, lots, rev } from '../server/catalog';
+import { lotBrands, lotDescriptions, lotModels, lotQuantities, lots, rev } from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { getSetting, setSetting } from '../server/settings';
 import { settingsReady } from '../server/source';
@@ -104,6 +106,33 @@ export function openFilteredPattern(pattern: string) {
 
 export function toggleHide(lot: Lot) {
   setSetting(KEYS.hidden, toggleHiddenLot(getSetting(KEYS.hidden), lot));
+}
+
+/** Save or clear a personal note and target max bid for a lot (keyed by brand+model when known). */
+export function saveItemNote(
+  lot: { id: number; brand?: Nullable<string>; model?: Nullable<string> },
+  note: string,
+  targetMaxBid: number | null,
+) {
+  const cur = getSetting(KEYS.itemNotes);
+  const key = noteKey(lot);
+  const lotFallbackKey = `lot:${lot.id}`;
+  const trimmed = note.trim();
+  const target = targetMaxBid != null && targetMaxBid > 0 ? Math.trunc(targetMaxBid) : null;
+  const next = { ...cur };
+  if (key !== lotFallbackKey) {
+    delete next[lotFallbackKey];
+  }
+  if (!trimmed && target == null) {
+    delete next[key];
+  } else {
+    next[key] = {
+      note: trimmed,
+      ...(target == null ? {} : { targetMaxBid: target }),
+      ts: Date.now(),
+    };
+  }
+  setSetting(KEYS.itemNotes, next);
 }
 
 // Modal state and actions
@@ -266,6 +295,7 @@ const searchDetails = computed(() => ({
   brands: lotBrands.value,
   models: lotModels.value,
   descriptions: lotDescriptions.value,
+  quantities: lotQuantities.value,
 }));
 /** The grid: lots through the view's filters and sort, recomputed on every lot update. */
 export const gridView = computed(() => {
@@ -400,6 +430,7 @@ function trackVisits() {
 /** Start the app-wide effects; call once. */
 export function startApp() {
   trackVisits();
+  startAlerts(openLot);
   effect(() => resetSearch(committedSearch.value));
 
   effect(() => {

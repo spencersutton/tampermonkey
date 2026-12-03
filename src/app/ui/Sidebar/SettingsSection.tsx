@@ -5,6 +5,7 @@ import {
 } from '../../../shared/constants';
 import { KEYS } from '../../../shared/keys';
 import { parseNum } from '../../logic/util';
+import { notificationsSupported, setBrowserAlerts } from '../../server/alerts';
 import { useSetting } from '../../server/settings';
 import { AccountSettings } from '../Auth';
 import { Collapsible } from './Collapsible';
@@ -14,6 +15,7 @@ import { NumberInput } from './NumberInput';
 export function SettingsSection() {
   const [minutes, setMinutes] = useSetting(KEYS.syncMinutes);
   const [titleLines, setTitleLines] = useSetting(KEYS.titleLines);
+  const [alertsEnabled] = useSetting(KEYS.alertsEnabled);
   return (
     <section class="panel">
       <Collapsible id="settings" title={<h2>Settings</h2>}>
@@ -37,6 +39,20 @@ export function SettingsSection() {
           min={0}
           step={1}
         />
+        {notificationsSupported() && (
+          <label
+            class="switch-row"
+            title="Show browser notifications when outbid or a bid/watchlisted lot enters its final 5 minutes"
+          >
+            <span>Browser alerts (outbid &amp; &lt;5m)</span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={alertsEnabled}
+              onChange={e => void setBrowserAlerts(e.currentTarget.checked)}
+            />
+          </label>
+        )}
         <AccountSettings />
       </Collapsible>
     </section>

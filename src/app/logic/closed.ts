@@ -54,3 +54,59 @@ export function closedTotals(lots: ClosedLot[], pickup: string): { bids: number;
     total: lots.sumBy(c => totalCost(c.final_price, closedTransferFee(c, pickup))),
   };
 }
+
+/** Whether a won lot has not yet been picked up. */
+export function isPendingPickup(c: ClosedLot): boolean {
+  const status = c.fulfillment_status?.trim().toLowerCase() ?? '';
+  if (status) {
+    return status !== 'picked up' && status !== 'cancelled' && status !== 'canceled';
+  }
+  return Boolean(c.collect_by_date);
+}
+
+export interface PickupGroup {
+  key: string;
+  date: string | null; // YYYY-MM-DD or null
+  location: string;
+  lots: ClosedLot[];
+  bids: number;
+  total: number;
+  urgent: boolean; // due today, tomorrow, or overdue
+}
+
+/** Group uncollected won lots by collect-by date and location, earliest deadline first. */
+export function groupPendingPickups(
+  lots: ClosedLot[],
+  pickup: string,
+  now = Date.now(),
+): PickupGroup[] {
+  const pending = lots.filter(isPendingPickup);
+  const byKey = new Map<string, { date: string | null; location: string; lots: ClosedLot[] }>();
+  for (const c of pending) {
+    const date = c.collect_by_date || null;
+    const key = `${date ?? ''}\0${c.location_name}`;
+    byKey
+      .getOrInsertComputed(key, () => ({ date, location: c.location_name, lots: [] }))
+      .lots.push(c);
+  }
+  const urgentCutoff = now + 48 * 3_600_000;
+  return [...byKey.entries()]
+    .map(([key, g]) => {
+      const { bids, total } = closedTotals(g.lots, pickup);
+      const dueMs = g.date ? collectByDate(g.date) : Infinity;
+      return {
+        key,
+        date: g.date,
+        location: g.location,
+        lots: g.lots,
+        bids,
+        total,
+        urgent: g.date !== null && dueMs <= urgentCutoff,
+      };
+    })
+    .toSorted(
+      (a, b) =>
+        (a.date ?? '9999-99-99').localeCompare(b.date ?? '9999-99-99') ||
+        a.location.localeCompare(b.location),
+    );
+}

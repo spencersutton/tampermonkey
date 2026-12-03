@@ -122,23 +122,53 @@ const median = (xs: number[]) => {
 };
 
 /**
- * What a lot's past closes say it usually goes for: the median of the recent ones that sold,
- * counting only those in the same condition when there are any.
+ * What a lot's past closes say it usually goes for: the median (and min/max) of the recent ones
+ * that sold, counting only those in the same condition when there are any.
  */
-export function pastPrice(
-  lot: Lot,
-): { median: number; count: number; sameCondition: boolean } | null {
+export function pastPrice(lot: Lot): {
+  median: number;
+  min: number;
+  max: number;
+  count: number;
+  sameCondition: boolean;
+} | null {
   const sold = lot.pastCloses?.recent.filter(c => c.sold) ?? [];
   const same = sold.filter(c => c.condition === lot.condition.display_name);
   const use = same.length ? same : sold;
   if (!use.length) {
     return null;
   }
+  const prices = use.map(c => c.price);
   return {
-    median: median(use.map(c => c.price)),
+    median: median(prices),
+    min: Math.min(...prices),
+    max: Math.max(...prices),
     count: use.length,
     sameCondition: same.length > 0,
   };
+}
+
+/** Sold price medians grouped by condition, most common condition first. */
+export function pastConditionSummary(
+  closes: readonly PastClose[],
+): { condition: string; median: number; min: number; max: number; count: number }[] {
+  const byCondition = new Map<string, number[]>();
+  for (const c of closes) {
+    if (!c.sold) {
+      continue;
+    }
+    const label = c.condition ?? 'Unknown';
+    byCondition.getOrInsertComputed(label, () => []).push(c.price);
+  }
+  return [...byCondition.entries()]
+    .map(([condition, prices]) => ({
+      condition,
+      median: median(prices),
+      min: Math.min(...prices),
+      max: Math.max(...prices),
+      count: prices.length,
+    }))
+    .toSorted((a, b) => b.count - a.count || collator.compare(a.condition, b.condition));
 }
 
 const STRIPPED_DESC_LINE = /^\s*(?:quantity|lot number|brand|model)\s*:.*$/i;

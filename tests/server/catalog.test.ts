@@ -278,6 +278,29 @@ describe('item type labeller', () => {
     ]);
   });
 
+  test('batch labelling includes brand, model, and truncated description snippet when available', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([rawLot({ id: 1, title: 'Compact Kit' })]);
+    await store.saveLotDetail({
+      id: 1,
+      brand: 'DeWalt',
+      model: 'DCD771',
+      description: `Line one.\nLine two. ${'x'.repeat(200)}`,
+    });
+    const bodies: { messages: { content: string }[] }[] = [];
+    const llm = (async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ choices: [{ message: { content: '1: drill driver' } }] });
+    }) as typeof fetch;
+    await new Labeller(store, 'key', undefined, undefined, llm).labelAll();
+    const userPrompt = bodies[0]?.messages[1]?.content ?? '';
+    expect(userPrompt).toContain(
+      '1: Compact Kit [Brand: DeWalt | Model: DCD771] — Line one. Line two.',
+    );
+    expect(userPrompt).toContain('…');
+    expect((await store.lot(1))?.itemType).toBe('drill driver');
+  });
+
   test('a failed request stops the run and leaves the rest untyped', async () => {
     const store = await db.openStore();
     await store.replaceAll([rawLot({ id: 1, title: 'Saw' })]);

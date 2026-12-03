@@ -110,6 +110,22 @@ export function chipsFor(v: ViewState, facets: Facets, pickup: string): Chip[] {
       remove: { retailMin: null },
     });
   }
+  if (v.retailPctMax != null) {
+    chips.push({
+      key: 'retailPctMax',
+      label: `≤ ${format.num(v.retailPctMax)}% of retail`,
+      remove: { retailPctMax: null },
+    });
+  }
+  if (v.noBids) {
+    chips.push({ key: 'noBids', label: 'No bids', remove: { noBids: false } });
+  }
+  if (v.hasPastSales) {
+    chips.push({ key: 'hasPastSales', label: 'Has past sales', remove: { hasPastSales: false } });
+  }
+  if (v.multiUnit) {
+    chips.push({ key: 'multiUnit', label: 'Multi-unit (Qty > 1)', remove: { multiUnit: false } });
+  }
   if (v.ending) {
     chips.push({
       key: 'ending',

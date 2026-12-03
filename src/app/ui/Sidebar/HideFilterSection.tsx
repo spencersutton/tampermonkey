@@ -1,10 +1,13 @@
-import { useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 
-import { compileFilter } from '../../../shared/filters';
+import { compileFilter, countFilterMatches, pruneRedundantFilters } from '../../../shared/filters';
 import * as format from '../../../shared/format';
 import { KEYS, lotHref } from '../../../shared/keys';
+import { endsAtMs } from '../../../shared/lot';
 import { lots } from '../../server/catalog';
+import { clock, EVERY_30_SECONDS } from '../../server/reactive';
 import { useSetting } from '../../server/settings';
+import { toast } from '../../server/toast';
 import { openHandler } from '../dom';
 import { Icon } from '../icons';
 import {
@@ -190,6 +193,53 @@ export function HideFilterSection({
   const typeSuggestions = filterFacets.value.types
     .map(t => t.value)
     .filter(t => !filteredSet.has(t.trim().toLowerCase()));
+  const catalog = lots.value;
+  const now30 = clock(EVERY_30_SECONDS);
+  const openTitles = useMemo(
+    () =>
+      catalog
+        .values()
+        .filter(l => endsAtMs(l) > now30)
+        .map(l => l.title)
+        .toArray(),
+    [catalog, now30],
+  );
+  const draftPreview = useMemo(
+    () => (input.trim() ? countFilterMatches(input, openTitles) : undefined),
+    [input, openTitles],
+  );
+  const prunePlan = useMemo(
+    () => (openTitles.length && words.length ? pruneRedundantFilters(words, openTitles) : null),
+    [words, openTitles],
+  );
+  const redundantCount = prunePlan?.removed.length ?? 0;
+
+  const pruneRedundant = () => {
+    if (!prunePlan || !prunePlan.removed.length) {
+      return;
+    }
+    if (
+      !confirm(
+        `Remove ${format.plural(prunePlan.removed.length, 'redundant or 0-match filter')}? Coverage of open lots stays identical.`,
+      )
+    ) {
+      return;
+    }
+    setWords(prunePlan.kept);
+    toast('good', `Removed ${format.plural(prunePlan.removed.length, 'redundant filter')}`);
+  };
+
+  let patternHelp = 'Case-insensitive, whole words: \\b(?:pattern)\\b.';
+  let patternHelpBad = false;
+  if (inputError) {
+    patternHelp = inputError;
+    patternHelpBad = true;
+  } else if (draftPreview === null) {
+    patternHelp = 'Invalid regex';
+    patternHelpBad = true;
+  } else if (draftPreview !== undefined) {
+    patternHelp = `Matches ${format.plural(draftPreview, 'open lot')}`;
+  }
 
   return (
     <section class="panel">
@@ -225,9 +275,17 @@ export function HideFilterSection({
             Add
           </button>
         </div>
-        <p class={inputError ? 'error small' : 'muted small'}>
-          {inputError ?? 'Case-insensitive, whole words: \\b(?:pattern)\\b.'}
-        </p>
+        <p class={patternHelpBad ? 'error small' : 'muted small'}>{patternHelp}</p>
+        {redundantCount > 0 && (
+          <button
+            type="button"
+            class="btn-text small"
+            title="Remove patterns with 0 matches or fully covered by other filters"
+            onClick={pruneRedundant}
+          >
+            Prune {format.num(redundantCount)} redundant / 0-match
+          </button>
+        )}
         <ul class="filter-list filter-list-scroll">
           {words.toSorted().map(w => (
             <FilterRow

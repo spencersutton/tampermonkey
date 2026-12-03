@@ -24,6 +24,7 @@ import {
 import { byCode, collator } from '../../shared/sortKey';
 import { ms } from '../../shared/time';
 import { hasBidOn } from './bid';
+import { pastPrice } from './catalog';
 import { groupCategories, groupFacets, type CategoryGroup } from './categories';
 import { memoize, memoizeWeak, memoLast } from './util';
 
@@ -35,6 +36,7 @@ export interface Row {
   pickupOnly: boolean; // at another location and not transferable
   total: number;
   retailPct: number | null;
+  pastPct: number | null; // current bid as a share of usual past sold median
   matched: string | null; // regex filter that matched the title
   hidden: boolean;
   others: Row[]; // listings of the same item folded into this card (best condition, then cheapest, first)
@@ -76,6 +78,12 @@ export const SORTS = {
     label: 'Best deal (% of retail)',
     compare: (a, b) =>
       (a.retailPct ?? Infinity) - (b.retailPct ?? Infinity) ||
+      b.lot.estimated_retail_price - a.lot.estimated_retail_price,
+  },
+  'past-pct-asc': {
+    label: 'Best deal (% of usual)',
+    compare: (a, b) =>
+      (a.pastPct ?? Infinity) - (b.pastPct ?? Infinity) ||
       b.lot.estimated_retail_price - a.lot.estimated_retail_price,
   },
   'retail-desc': {
@@ -143,6 +151,10 @@ export interface ViewState {
   priceMax: number | null;
   totalMax: number | null;
   retailMin: number | null;
+  retailPctMax: number | null; // percentage 1..100 (e.g. 25 = <= 25% of retail)
+  noBids: boolean; // only lots with 0 bids
+  hasPastSales: boolean; // only lots with matching past sold closes
+  multiUnit: boolean; // only lots with quantity > 1
   ending: EndingId;
   mine: MineId;
   newSince: number | null; // epoch ms; only lots first seen after this time (not saved with searches)
@@ -166,6 +178,10 @@ export const DEFAULT_VIEW: ViewState = {
   priceMax: null,
   totalMax: null,
   retailMin: null,
+  retailPctMax: null,
+  noBids: false,
+  hasPastSales: false,
+  multiUnit: false,
   ending: '',
   mine: '',
   newSince: null,
@@ -188,6 +204,12 @@ export function normalizeView(v: unknown): ViewState {
       .filter(s => parseAttrKey(s) != null)
       .toUnique(),
     newSince: typeof view.newSince === 'number' ? view.newSince : null,
+    retailPctMax:
+      typeof view.retailPctMax === 'number' &&
+      Number.isFinite(view.retailPctMax) &&
+      view.retailPctMax > 0
+        ? view.retailPctMax
+        : null,
     sort: Object.hasOwn(SORTS, view.sort) ? view.sort : DEFAULT_VIEW.sort,
     ending: Object.hasOwn(ENDING, view.ending) ? view.ending : DEFAULT_VIEW.ending,
     mine: Object.hasOwn(MINE, view.mine) ? view.mine : DEFAULT_VIEW.mine,
@@ -214,6 +236,10 @@ export const activeFilterCount = (v: ViewState) =>
     v.priceMin != null || v.priceMax != null,
     v.totalMax != null,
     v.retailMin != null,
+    v.retailPctMax != null,
+    v.noBids,
+    v.hasPastSales,
+    v.multiUnit,
     v.ending,
     v.mine,
     v.newSince != null,
@@ -407,6 +433,9 @@ export function makeRow(lot: Lot, pickup: string, ex: Exclusions): Row {
       Math.round((preTaxCost(lot.current_price, transferFee) / lot.estimated_retail_price) * 100) /
       100;
   }
+  const past = pastPrice(lot);
+  const pastPct =
+    past && past.median > 0 ? Math.round((lot.current_price / past.median) * 100) / 100 : null;
   let matched: string | null = null;
   if (ex.filterOn) {
     matched = lotMatcher(ex.words)(lot)[0] ?? matchedType(lot, ex.filterTypes);
@@ -418,6 +447,7 @@ export function makeRow(lot: Lot, pickup: string, ex: Exclusions): Row {
     pickupOnly: elsewhere && !lot.is_transferable,
     total: totalCost(lot.current_price, transferFee),
     retailPct,
+    pastPct,
     matched,
     hidden: Boolean(ex.hidden[lot.id]),
     others: [],
@@ -1016,14 +1046,22 @@ function makePredicates(
   return {
     search: makeSearch(v, details),
     dims,
-    base: ({ lot, total, pickupOnly }) =>
-      (!excludedTypes.size || lot.itemType == null || !excludedTypes.has(lot.itemType)) &&
-      (newSince == null || firstSeenAfter(lot, newSince)) &&
-      !(v.reachable && pickupOnly) &&
-      (v.totalMax == null || total <= v.totalMax) &&
-      (v.retailMin == null || lot.estimated_retail_price >= v.retailMin) &&
-      (!win || (endsAtMs(lot) >= win[0] && endsAtMs(lot) < win[1])) &&
-      mine(lot),
+    base: ({ lot, total, pickupOnly, retailPct, pastPct }) => {
+      const qty = details?.quantities?.has(lot.id) ? details.quantities.get(lot.id) : lot.quantity;
+      return (
+        (!excludedTypes.size || lot.itemType == null || !excludedTypes.has(lot.itemType)) &&
+        (newSince == null || firstSeenAfter(lot, newSince)) &&
+        !(v.reachable && pickupOnly) &&
+        (v.totalMax == null || total <= v.totalMax) &&
+        (v.retailMin == null || lot.estimated_retail_price >= v.retailMin) &&
+        (v.retailPctMax == null || (retailPct != null && retailPct <= v.retailPctMax / 100)) &&
+        (!v.noBids || lot.bid_count === 0) &&
+        (!v.hasPastSales || pastPct != null) &&
+        (!v.multiUnit || (qty != null && qty > 1)) &&
+        (!win || (endsAtMs(lot) >= win[0] && endsAtMs(lot) < win[1])) &&
+        mine(lot)
+      );
+    },
   };
 }
 
@@ -1315,6 +1353,10 @@ export function suggestName(v: ViewState, facets: Facets): string {
     v.locations.join('/'),
     v.priceMax != null && `≤ $${v.priceMax}`,
     v.totalMax != null && `total ≤ $${v.totalMax}`,
+    v.retailPctMax != null && `≤ ${v.retailPctMax}% retail`,
+    v.noBids && '0 bids',
+    v.hasPastSales && 'has past sales',
+    v.multiUnit && 'multi-unit',
   ];
   return parts.filter(Boolean).join(' · ') || 'Saved search';
 }

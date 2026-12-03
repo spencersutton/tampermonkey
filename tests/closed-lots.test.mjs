@@ -396,3 +396,172 @@ test('aborting one loadDetail caller does not abort a concurrent caller sharing 
   release();
   assert.equal((await p2).id, 9876);
 });
+
+test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick filters work', async () => {
+  const { maxBidForTotal } = await vite.ssrLoadModule('/src/shared/cost.ts');
+  const { pastConditionSummary, pastPrice } = await vite.ssrLoadModule('/src/app/logic/catalog.ts');
+  const { closingSoonLots } = await vite.ssrLoadModule('/src/app/logic/bid.ts');
+  const { groupPendingPickups } = await vite.ssrLoadModule('/src/app/logic/closed.ts');
+  const { computeView, DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+  const { navFromUrl, navToUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');
+  const { countFilterMatches } = await vite.ssrLoadModule('/src/shared/filters.ts');
+
+  const bid50 = maxBidForTotal(50, 0);
+  assert.ok(totalCost(bid50, 0) <= 50);
+  assert.ok(totalCost(bid50 + 1, 0) > 50);
+  const bid50Transfer = maxBidForTotal(50, 5);
+  assert.ok(bid50Transfer < bid50);
+  assert.ok(totalCost(bid50Transfer, 5) <= 50);
+  assert.equal(maxBidForTotal(0), 0);
+
+  const now = Date.now();
+  const future = new Date(now + 10 * 60_000).toISOString();
+  const later = new Date(now + 90 * 60_000).toISOString();
+  const lotA = rawDetail({
+    id: 10,
+    title: 'Alpha Drill',
+    current_price: 10,
+    estimated_retail_price: 100,
+    bid_count: 0,
+    ends_at: future,
+    is_watchlisted: true,
+    has_bid: false,
+    condition: { value: 1, display_name: 'New' },
+    quantity: 3,
+    pastCloses: {
+      n: 3,
+      recent: [
+        { id: 1, price: 20, endsAt: 1, condition: 'New', sold: true, final: true },
+        { id: 2, price: 40, endsAt: 2, condition: 'New', sold: true, final: true },
+        { id: 3, price: 15, endsAt: 3, condition: 'Used', sold: true, final: true },
+      ],
+    },
+  });
+  const lotB = rawDetail({
+    id: 11,
+    title: 'Beta Saw',
+    current_price: 50,
+    estimated_retail_price: 100,
+    bid_count: 4,
+    ends_at: later,
+    is_watchlisted: false,
+    has_bid: true,
+    condition: { value: 1, display_name: 'New' },
+    quantity: 1,
+  });
+
+  assert.deepEqual(pastPrice(lotA), {
+    median: 30,
+    min: 20,
+    max: 40,
+    count: 2,
+    sameCondition: true,
+  });
+  assert.deepEqual(
+    pastConditionSummary(lotA.pastCloses.recent).map(s => [s.condition, s.median, s.count]),
+    [
+      ['New', 30, 2],
+      ['Used', 15, 1],
+    ],
+  );
+  assert.deepEqual(
+    closingSoonLots([lotA, lotB], now).map(l => l.id),
+    [10],
+  );
+
+  const ex = {
+    words: [],
+    filterOn: false,
+    removeFiltered: false,
+    hidden: {},
+    showHidden: false,
+    customCategories: [],
+  };
+  assert.deepEqual(
+    computeView([lotA, lotB], { ...DEFAULT_VIEW, noBids: true }, 'Raleigh', ex, now).rows.map(
+      r => r.lot.id,
+    ),
+    [10],
+  );
+  assert.deepEqual(
+    computeView([lotA, lotB], { ...DEFAULT_VIEW, hasPastSales: true }, 'Raleigh', ex, now).rows.map(
+      r => r.lot.id,
+    ),
+    [10],
+  );
+  assert.deepEqual(
+    computeView([lotA, lotB], { ...DEFAULT_VIEW, multiUnit: true }, 'Raleigh', ex, now).rows.map(
+      r => r.lot.id,
+    ),
+    [10],
+  );
+  assert.deepEqual(
+    computeView([lotA, lotB], { ...DEFAULT_VIEW, retailPctMax: 20 }, 'Raleigh', ex, now).rows.map(
+      r => r.lot.id,
+    ),
+    [10],
+  );
+  assert.deepEqual(
+    computeView(
+      [lotB, lotA],
+      { ...DEFAULT_VIEW, sort: 'past-pct-asc' },
+      'Raleigh',
+      ex,
+      now,
+    ).rows.map(r => r.lot.id),
+    [10, 11],
+  );
+
+  // URL round-trip for quick filters
+  const url = navToUrl({
+    view: { ...DEFAULT_VIEW, noBids: true, hasPastSales: true, multiUnit: true, retailPctMax: 25 },
+    page: 1,
+    openId: null,
+    closed: null,
+    filteredOnly: false,
+  });
+  const parsed = navFromUrl(url.slice(url.indexOf('?')));
+  assert.equal(parsed.view.noBids, true);
+  assert.equal(parsed.view.hasPastSales, true);
+  assert.equal(parsed.view.multiUnit, true);
+  assert.equal(parsed.view.retailPctMax, 25);
+
+  // Live regex preview count
+  assert.equal(countFilterMatches('drill', ['Alpha Drill', 'Beta Saw']), 1);
+  assert.equal(countFilterMatches('[bad', ['Alpha Drill']), null);
+
+  // Pickup grouping on Won lots
+  const groups = groupPendingPickups(
+    [
+      {
+        lot_id: 1,
+        auction_period: 'p',
+        title: 'A',
+        lot_number: '1',
+        location_name: 'Raleigh',
+        final_price: 20,
+        hero_image: null,
+        user_id: 1,
+        fulfillment_status: 'Picked Up',
+        collect_by_date: '2026-12-01',
+      },
+      {
+        lot_id: 2,
+        auction_period: 'p',
+        title: 'B',
+        lot_number: '2',
+        location_name: 'Durham',
+        final_price: 10,
+        hero_image: null,
+        user_id: 1,
+        fulfillment_status: 'Ready for Pickup',
+        collect_by_date: '2026-12-04',
+      },
+    ],
+    'Raleigh',
+    Date.parse('2026-12-03T12:00:00Z'),
+  );
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].location, 'Durham');
+  assert.equal(groups[0].urgent, true);
+});

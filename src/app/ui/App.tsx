@@ -1,10 +1,11 @@
 // oxlint-disable typescript/no-unsafe-type-assertion
 import { batch } from '@preact/signals';
-import { useRef } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
+import { closingSoonLots, isLeading, quickBidAmount, shortTitle } from '../logic/bid';
 import { ago, countdown } from '../logic/util';
 import {
   activeFilterCount,
@@ -19,7 +20,7 @@ import {
   type ViewState,
 } from '../logic/view';
 import { isAuthenticated } from '../server/auth';
-import { error, fetchedAt, getLot, loaded, lots, progress } from '../server/catalog';
+import { error, fetchedAt, getLot, loaded, lots, progress, rev } from '../server/catalog';
 import { liveState, type LiveState } from '../server/live';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { getSetting, setSetting } from '../server/settings';
@@ -32,7 +33,7 @@ import { Dialog } from './Dialog';
 import { closeLot } from './history';
 import { Icon } from './icons';
 import { ItemTypeEditor } from './ItemType';
-import { LotCard } from './LotCard';
+import { LotCard, StandingBadge, TimeLeft } from './LotCard';
 import { LotModal } from './LotModal';
 import { Refinements } from './Refinements';
 import { SearchBox } from './SearchBox';
@@ -81,6 +82,7 @@ export function App() {
         <AppSidebar gridTop={gridTop} authed={authed} />
         <main class="main">
           <StatusBar />
+          {authed && <ClosingSoonTray />}
           {!authed && (
             <p class="notice">
               Not logged in: your bids, standings and watchlist aren’t shown.{' '}
@@ -429,6 +431,10 @@ function AppDialogs() {
                 </dt>
                 <dd>Jump to the search box (outside text fields)</dd>
                 <dt>
+                  <kbd>j</kbd> / <kbd>k</kbd>
+                </dt>
+                <dd>Focus next / previous lot card (Enter opens)</dd>
+                <dt>
                   <kbd>Alt+Shift+F</kbd>
                 </dt>
                 <dd>Toggle “Apply filters”</dd>
@@ -480,9 +486,17 @@ function AppDialogs() {
                 </dt>
                 <dd>Watch / unwatch lot</dd>
                 <dt>
-                  <kbd>h</kbd>
+                  <kbd>h</kbd> / <kbd>Shift+H</kbd>
                 </dt>
-                <dd>Hide / unhide lot</dd>
+                <dd>Hide / unhide lot (Shift: hide and advance)</dd>
+                <dt>
+                  <kbd>x</kbd> / <kbd>Shift+X</kbd>
+                </dt>
+                <dd>Filter item type and advance (Shift: this view only)</dd>
+                <dt>
+                  <kbd>b</kbd>
+                </dt>
+                <dd>Focus max bid input</dd>
                 <dt>
                   <kbd>t</kbd>
                 </dt>
@@ -519,6 +533,77 @@ const LIVE_LABELS: Record<LiveState, string> = {
   off: 'Live off',
   disconnected: 'Offline',
 };
+
+/** Sticky strip of bid/watchlisted lots closing within 30 minutes, with quick bid and open. */
+function ClosingSoonTray() {
+  void rev.value;
+  const now = clock(EVERY_30_SECONDS);
+  const [minimized, setMinimized] = useState(false);
+  const items = closingSoonLots(lots.value.values(), now);
+  if (!items.length) {
+    return null;
+  }
+  return (
+    <section class="closing-tray" aria-label="Closing soon">
+      <div class="closing-tray-head">
+        <strong>Closing soon ({items.length})</strong>
+        <span class="muted small">Your bids &amp; watchlist within 30m</span>
+        <button
+          type="button"
+          class="btn-text small"
+          aria-expanded={!minimized}
+          onClick={() => setMinimized(m => !m)}
+        >
+          {minimized ? 'Show' : 'Hide'}
+        </button>
+      </div>
+      {!minimized && (
+        <ul class="closing-tray-list">
+          {items.map(lot => {
+            const leading = isLeading(lot);
+            const quick = quickBidAmount(lot);
+            return (
+              <li key={lot.id} class="closing-tray-item">
+                <button
+                  type="button"
+                  class="closing-tray-open"
+                  title={lot.title}
+                  onClick={() => openLot(lot)}
+                >
+                  <StandingBadge lot={lot} />
+                  {!lot.has_bid && !lot.your_standing && lot.is_watchlisted && (
+                    <span class="pill pill-watch" title="Watchlist">
+                      <Icon name="star" size={12} />
+                    </span>
+                  )}
+                  <span class="closing-tray-title">{shortTitle(lot.title)}</span>
+                  <span class="closing-tray-price">{format.dollars(lot.current_price)}</span>
+                  <TimeLeft endsAt={endsAtMs(lot)} />
+                </button>
+                {!leading && (
+                  <button
+                    type="button"
+                    class="btn btn-small"
+                    title="Bid the next increment (asks to confirm)"
+                    onClick={() =>
+                      modalActions.startBid({
+                        lotId: lot.id,
+                        amount: quick,
+                        type: 'next_increment',
+                      })
+                    }
+                  >
+                    Bid {format.dollars(quick)}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 /** Catalog freshness, pull progress, live connection state and the manual refresh button. */
 function StatusBar() {

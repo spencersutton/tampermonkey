@@ -3,6 +3,7 @@ import { collapsedCategoriesUpdate } from '../../logic/categories';
 import { DEFAULT_VIEW } from '../../logic/view';
 import { getSetting, setSetting } from '../../server/settings';
 import {
+  closed,
   filteredOnly,
   filterFacets,
   modal,
@@ -50,6 +51,30 @@ export function catalogShortcuts(element: HTMLDivElement | null) {
       event.preventDefault();
       search.focus();
       search.select();
+      return;
+    }
+    if (!event.altKey && !event.shiftKey && (event.key === 'j' || event.key === 'k')) {
+      if (inField() || closed.peek() != null) {
+        return;
+      }
+      const cards = [...doc.querySelectorAll<HTMLElement>('article[data-lot]')];
+      if (!cards.length) {
+        return;
+      }
+      const activeCard = doc.activeElement?.closest<HTMLElement>('article[data-lot]') ?? null;
+      const curIndex = activeCard ? cards.indexOf(activeCard) : -1;
+      let nextIndex = 0;
+      if (event.key === 'j') {
+        nextIndex = curIndex < 0 ? 0 : Math.min(cards.length - 1, curIndex + 1);
+      } else {
+        nextIndex = curIndex <= 0 ? 0 : curIndex - 1;
+      }
+      const link = cards[nextIndex]?.querySelector<HTMLElement>('.card-title');
+      if (link) {
+        event.preventDefault();
+        link.focus({ preventScroll: true });
+        cards[nextIndex]?.scrollIntoView({ block: 'nearest' });
+      }
       return;
     }
     if (!event.altKey || !event.shiftKey) {

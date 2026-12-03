@@ -4,7 +4,8 @@ import { useCallback, useState } from 'preact/hooks';
 import { CDN } from '../../shared/constants';
 import { costBreakdown } from '../../shared/cost';
 import * as format from '../../shared/format';
-import { lotHref } from '../../shared/keys';
+import { lookupNote } from '../../shared/identity';
+import { KEYS, lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { bidBlocker, hasBidOn, isLeading, quickBidAmount } from '../logic/bid';
 import { pastCloseText, pastPrice } from '../logic/catalog';
@@ -13,9 +14,10 @@ import { timeLabel } from '../logic/util';
 import type { Row } from '../logic/view';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
-import { lotQuantities } from '../server/catalog';
+import { lotBrands, lotModels, lotQuantities } from '../server/catalog';
 import { siteConditions } from '../server/conditions';
 import { clock } from '../server/reactive';
+import { getSetting } from '../server/settings';
 import { canWatch, toggleWatch, watchPending } from '../server/watch';
 import { LoginLink } from './Auth';
 import { CardBrandModel } from './Brands';
@@ -248,13 +250,35 @@ export const LotCard = memo(function LotCard({ row, isNew }: Props) {
             <span>{format.plural(lot.bid_count, 'bid')}</span>
             {retail}
           </div>
-          {lot.pastCloses && <PastCloses lot={lot} onOpen={open} />}
+          {lot.pastCloses && <PastCloses row={row} onOpen={open} />}
           {row.cheaper && <CheaperNote lead={row} cheaper={row.cheaper} />}
+          <CardNote lot={lot} onOpen={open} />
         </div>
       </div>
     </article>
   );
 });
+
+function CardNote({ lot, onOpen }: { lot: Lot; onOpen: (e: MouseEvent) => void }) {
+  const brand = lotBrands.value.has(lot.id) ? lotBrands.value.get(lot.id) : lot.brand;
+  const model = lotModels.value.has(lot.id) ? lotModels.value.get(lot.id) : lot.model;
+  const hit = lookupNote(getSetting(KEYS.itemNotes), { id: lot.id, brand, model });
+  if (!hit) {
+    return null;
+  }
+  const { note, targetMaxBid } = hit.value;
+  const under = targetMaxBid != null && lot.current_price <= targetMaxBid;
+  return (
+    <button type="button" class="card-note" onClick={onOpen} title={note || undefined}>
+      {targetMaxBid != null && (
+        <span class={`note-target ${under ? 'under' : 'over'}`}>
+          Max {format.dollars(targetMaxBid)}
+        </span>
+      )}
+      {note && <span class="note-preview">{note}</span>}
+    </button>
+  );
+}
 
 /** Multi-unit quantity badge on the card image; hidden for single-unit or unknown quantities. */
 function CardQuantity({ lot }: { lot: Lot }) {
@@ -313,10 +337,11 @@ function CheaperNote({ lead, cheaper }: { lead: Row; cheaper: Row }) {
 }
 
 /**
- * "Sold before for $12 (median of 4)", with the recent closes on hover; opens the popup, which
- * lists them all.
+ * "Sold before for $12 (median of 4) · 35% of usual", with the recent closes on hover; opens the
+ * popup, which lists them all.
  */
-function PastCloses({ lot, onOpen }: { lot: Lot; onOpen: (e: MouseEvent) => void }) {
+function PastCloses({ row, onOpen }: { row: Row; onOpen: (e: MouseEvent) => void }) {
+  const { lot, pastPct } = row;
   const { n, recent } = lot.pastCloses!;
   const p = pastPrice(lot);
   const more = n > recent.length ? `\n…and ${n - recent.length} more` : '';
@@ -328,6 +353,12 @@ function PastCloses({ lot, onOpen }: { lot: Lot; onOpen: (e: MouseEvent) => void
           Sold before for <b>{format.dollars(p.median)}</b>
           {p.count > 1 && ` (median of ${p.count})`}
           {!p.sameCondition && ' in another condition'}
+          {pastPct != null && (
+            <span class={`past-pct ${pastPct <= 0.6 ? 'past-deal' : ''}`}>
+              {' '}
+              · {Math.round(pastPct * 100)}% of usual
+            </span>
+          )}
         </>
       )}
       {!p && `No sale the last ${recent.length === 1 ? 'time' : `${recent.length} times`}`}
