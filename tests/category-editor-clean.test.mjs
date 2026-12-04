@@ -5,9 +5,14 @@ import { createTestServer } from './vite.mjs';
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { buildEditorTree, categoryDraftError, clean, removeDraft } = await vite.ssrLoadModule(
-  '/src/app/logic/categories.ts',
-);
+const {
+  addTypesToDraft,
+  assignLotsToDrafts,
+  buildEditorTree,
+  categoryDraftError,
+  clean,
+  removeDraft,
+} = await vite.ssrLoadModule('/src/app/logic/categories.ts');
 
 test('category drafts save id, trimmed names, optional parent, and item types', () => {
   assert.deepEqual(
@@ -110,4 +115,35 @@ test('buildEditorTree groups site-parented drafts under site headers with nested
       ['draft', 'Cordless', 2],
     ],
   );
+});
+
+test('addTypesToDraft moves item types out of other drafts so lots move to the target category', () => {
+  const powerTools = {
+    key: 1,
+    id: 'power',
+    from: 'custom:power',
+    name: 'Power Tools',
+    parent: null,
+    types: ['drill', 'saw'],
+  };
+  const workshop = {
+    key: 2,
+    id: 'workshop',
+    from: 'custom:workshop',
+    name: 'Workshop',
+    parent: null,
+    types: ['workbench'],
+  };
+  const next = addTypesToDraft([powerTools, workshop], workshop.key, 'Drill, clamp');
+  assert.deepEqual(next[0].types, ['saw']);
+  assert.deepEqual(next[1].types, ['workbench', 'drill', 'clamp']);
+
+  // Verify lots of type 'drill' now assign to Workshop even though Power Tools sorts earlier.
+  const drillLot = { id: 1, itemType: 'drill', category: { value: 'tools', label: 'Tools' } };
+  const taken = assignLotsToDrafts(next, [drillLot]);
+  assert.deepEqual(taken.get(powerTools.key), []);
+  assert.deepEqual(taken.get(workshop.key), [drillLot]);
+
+  // Adding an already-assigned type is a no-op.
+  assert.equal(addTypesToDraft(next, workshop.key, 'drill'), next);
 });

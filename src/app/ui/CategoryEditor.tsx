@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import * as format from '../../shared/format';
 import { KEYS, type CustomCategory } from '../../shared/keys';
 import {
+  addTypesToDraft,
   assignLotsToDrafts,
   buildCategoryRenames,
   buildEditorTree,
@@ -14,7 +15,6 @@ import {
   draftValue,
   newCategoryId,
   normalizeType,
-  parseAddedTypes,
   removeDraft,
   siteCategoriesFromLots,
   type CategoryDraft,
@@ -153,6 +153,8 @@ export function CategoryEditor({
   const update = (key: number, patch: Partial<Draft>) =>
     setDrafts(ds => ds.map(d => (d.key === key ? { ...d, ...patch } : d)));
 
+  const addTypes = (key: number, raw: string) => setDrafts(ds => addTypesToDraft(ds, key, raw));
+
   const add = (parent: string | null = null) => {
     const d: Draft = {
       key: nextKey++,
@@ -271,6 +273,7 @@ export function CategoryEditor({
               takenLots={takenLots}
               autoFocusName={false}
               onUpdate={patch => update(sel.key, patch)}
+              onAddTypes={raw => addTypes(sel.key, raw)}
             />
           </div>
 
@@ -483,6 +486,7 @@ export function CategoryEditor({
                     }
                   }}
                   onUpdate={patch => update(sel.key, patch)}
+                  onAddTypes={raw => addTypes(sel.key, raw)}
                 />
               </>
             ) : (
@@ -538,6 +542,7 @@ function CategoryDetailPane({
   autoFocusName,
   onClearAutoFocus,
   onUpdate,
+  onAddTypes,
 }: {
   draft: Draft;
   drafts: Draft[];
@@ -552,6 +557,7 @@ function CategoryDetailPane({
   autoFocusName: boolean;
   onClearAutoFocus?: () => void;
   onUpdate: (patch: Partial<Draft>) => void;
+  onAddTypes: (raw: string) => void;
 }) {
   const [typeQuery, setTypeQuery] = useState('');
   const val = draftValue(draft);
@@ -571,18 +577,12 @@ function CategoryDetailPane({
   }, [typeSuggestions, assignedSet, q]);
 
   const addRawTypes = (raw: string) => {
-    const next = parseAddedTypes(raw, draft.types);
-    if (next !== draft.types) {
-      onUpdate({ types: next });
-    }
+    onAddTypes(raw);
     setTypeQuery('');
   };
 
   const addSingleType = (type: string) => {
-    const next = parseAddedTypes(type, draft.types);
-    if (next !== draft.types) {
-      onUpdate({ types: next });
-    }
+    onAddTypes(type);
   };
 
   const removeType = (type: string) => {
@@ -727,7 +727,7 @@ function CategoryDetailPane({
                     <Icon name="add" size={14} />
                     <span class="cat-type-opt-name">{type}</span>
                     {owner && (
-                      <span class="cat-type-owner muted small" title={`Also in ${owner}`}>
+                      <span class="cat-type-owner muted small" title={`Move from ${owner}`}>
                         in {owner}
                       </span>
                     )}

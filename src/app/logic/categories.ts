@@ -461,6 +461,35 @@ export function parseAddedTypes(raw: string, existing: string[]): string[] {
   return fresh.length ? [...existing, ...fresh].toUnique() : existing;
 }
 
+/**
+ * Add comma-separated item types to the draft with `key`, removing those types from any other draft
+ * so lots actually move into the target category.
+ */
+export function addTypesToDraft(
+  drafts: CategoryDraft[],
+  key: number,
+  raw: string,
+): CategoryDraft[] {
+  const target = drafts.find(d => d.key === key);
+  if (!target) {
+    return drafts;
+  }
+  const nextTypes = parseAddedTypes(raw, target.types);
+  if (nextTypes === target.types) {
+    return drafts;
+  }
+  const added = nextTypes.slice(target.types.length).map(normalizeType).toSet();
+  return drafts.map(d => {
+    if (d.key === key) {
+      return { ...d, types: nextTypes };
+    }
+    if (!d.types.some(t => added.has(normalizeType(t)))) {
+      return d;
+    }
+    return { ...d, types: d.types.filter(t => !added.has(normalizeType(t))) };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Type-to-category dialog logic
 // ---------------------------------------------------------------------------
