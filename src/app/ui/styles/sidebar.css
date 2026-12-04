@@ -390,18 +390,67 @@
   opacity: 0.55;
 }
 
-@media (hover: hover) {
-  .cat-row .facet-hide,
-  .cat-parent .facet-hide {
-    opacity: 0;
-  }
-}
-
 .check-row:hover .facet-hide,
 .cat-row:hover .facet-hide,
 .cat-parent:hover .facet-hide,
 .facet-hide:focus-visible {
   opacity: 1;
+}
+
+.cat-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+@media (hover: hover) {
+  .cat-row,
+  .cat-parent {
+    position: relative;
+  }
+
+  .cat-actions {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding-left: 8px;
+    border-radius: 6px;
+    background: var(--paper);
+    mask-image: linear-gradient(to right, transparent, black 8px);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .cat-row:hover .cat-actions,
+  .cat-parent:hover .cat-actions {
+    background: linear-gradient(var(--hover), var(--hover)), var(--paper);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .cat-row:has(.cat-item.active) .cat-actions,
+  .cat-parent:has(.cat-item.active) .cat-actions {
+    background: linear-gradient(var(--primary-soft), var(--primary-soft)), var(--paper);
+  }
+
+  .cat-actions:focus-within {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .cat-row:hover .cat-item:not(.active),
+  .cat-parent:hover .cat-item:not(.active) {
+    background: var(--hover);
+  }
+
+  .cat-row:hover .cat-item .count,
+  .cat-parent:hover .cat-item .count,
+  .cat-row:has(.cat-actions:focus-within) .cat-item .count,
+  .cat-parent:has(.cat-actions:focus-within) .cat-item .count {
+    opacity: 0;
+  }
 }
 
 .facet-hide:hover {

@@ -277,11 +277,18 @@ function CategoryTreeNode(props: {
     </button>
   );
 
+  const actions = (editButton || hideButton) && (
+    <span class="cat-actions">
+      {editButton}
+      {hideButton}
+    </span>
+  );
+
   if (group.subs.length === 0) {
     const item = (
       <button
         type="button"
-        class={`cat-item ${onToggleHide || editButton ? '' : 'cat-leaf'} ${active ? 'active' : ''} ${count || active ? '' : 'zero'}`}
+        class={`cat-item ${actions ? '' : 'cat-leaf'} ${active ? 'active' : ''} ${count || active ? '' : 'zero'}`}
         aria-current={active ? 'true' : undefined}
         onClick={() => onChange(active ? [] : values)}
       >
@@ -291,14 +298,13 @@ function CategoryTreeNode(props: {
         <span class="count">{format.num(count)}</span>
       </button>
     );
-    if (!onToggleHide && !editButton) {
+    if (!actions) {
       return item;
     }
     return (
       <div class="cat-row cat-leaf">
         {item}
-        {editButton}
-        {hideButton}
+        {actions}
       </div>
     );
   }
@@ -337,8 +343,7 @@ function CategoryTreeNode(props: {
           <span class="cat-label">{group.facet.label}</span>
           <span class="count">{format.num(count)}</span>
         </button>
-        {editButton}
-        {hideButton}
+        {actions}
       </div>
       {open && (
         <CollapseRail
