@@ -11,10 +11,12 @@ globalThis.localStorage = {
 const vite = await createTestServer();
 after(() => vite.close());
 const search = await vite.ssrLoadModule('/src/shared/search.ts');
+const { attrNoneKey } = await vite.ssrLoadModule('/src/shared/attrs.ts');
 const { DEFAULT_VIEW, computeView, computeFacets, contextualFacets, normalizeView, savedFilters } =
   await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
 const { suggest } = await vite.ssrLoadModule('/src/app/logic/suggest.ts');
-const { navFromUrl } = await vite.ssrLoadModule('/src/app/ui/history.ts');
+const { navFromUrl, navToUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');
 
 const now = Date.now();
 const ex = {
@@ -312,4 +314,132 @@ test('contextual attributes stay hidden when unfiltered and surface with natural
 
   const nav = navFromUrl('?type=garden+hose&attr=hose+length%3A50+ft');
   assert.deepEqual(nav.view.attrs, ['hose length:50 ft']);
+});
+
+test('visible attributes include a "None" option for lots missing that attribute', () => {
+  const items = [
+    lot('Flexzilla 50 ft. 5/8 in. Garden Hose', { itemType: 'garden hose' }),
+    lot('Flexzilla 100 ft. 5/8 in. Garden Hose', { itemType: 'garden hose' }),
+    lot('Zero-G 25 ft. 3/4 in. Garden Hose', { itemType: 'garden hose' }),
+    lot('Heavy Duty Garden Hose', { itemType: 'garden hose' }),
+    lot('Flexible 5/8 in. Garden Hose', { itemType: 'garden hose' }),
+  ];
+  const all = computeFacets(items, now);
+  const hoseView = { ...DEFAULT_VIEW, types: ['garden hose'] };
+  const noneLength = attrNoneKey('Hose length');
+
+  // Unfiltered by attribute: "None" appears last with the count of lots lacking Hose length.
+  const hoseFacets = contextualFacets(all, run(items, hoseView).facetCounts, hoseView);
+  const lengthGroup = hoseFacets.attrs.find(g => g.key === 'hose length');
+  assert.ok(lengthGroup);
+  assert.deepEqual(
+    lengthGroup.facets.map(f => [f.value, f.label, f.count]),
+    [
+      ['hose length:25 ft', '25 ft', 1],
+      ['hose length:50 ft', '50 ft', 1],
+      ['hose length:100 ft', '100 ft', 1],
+      [noneLength, 'None', 2],
+    ],
+  );
+
+  // Selecting only "None" shows lots without Hose length and keeps disjunctive counts intact.
+  const noneView = { ...hoseView, attrs: [noneLength] };
+  const noneRes = run(items, noneView);
+  assert.deepEqual(titles(noneRes).toSorted(), [
+    'Flexible 5/8 in. Garden Hose',
+    'Heavy Duty Garden Hose',
+  ]);
+  const noneFacets = contextualFacets(all, noneRes.facetCounts, noneView);
+  assert.deepEqual(
+    noneFacets.attrs.find(g => g.key === 'hose length').facets.map(f => [f.label, f.count]),
+    [
+      ['25 ft', 1],
+      ['50 ft', 1],
+      ['100 ft', 1],
+      ['None', 2],
+    ],
+  );
+  assert.ok(chipsFor(noneView, noneFacets, 'Raleigh').some(c => c.label === 'Hose length: None'));
+
+  // Selecting a regular value still preserves disjunctive "None" count in the same group.
+  const fiftyView = { ...hoseView, attrs: ['hose length:50 ft'] };
+  const fiftyFacets = contextualFacets(all, run(items, fiftyView).facetCounts, fiftyView);
+  assert.deepEqual(
+    fiftyFacets.attrs.find(g => g.key === 'hose length').facets.map(f => [f.label, f.count]),
+    [
+      ['25 ft', 1],
+      ['50 ft', 1],
+      ['100 ft', 1],
+      ['None', 2],
+    ],
+  );
+
+  // OR with a regular value in the same group, AND across groups with disjunctive counts.
+  const comboView = {
+    ...hoseView,
+    attrs: [noneLength, 'hose length:50 ft', 'hose diameter:5/8 in'],
+  };
+  const comboRes = run(items, comboView);
+  assert.deepEqual(titles(comboRes).toSorted(), [
+    'Flexible 5/8 in. Garden Hose',
+    'Flexzilla 50 ft. 5/8 in. Garden Hose',
+  ]);
+  const comboFacets = contextualFacets(all, comboRes.facetCounts, comboView);
+  assert.deepEqual(
+    comboFacets.attrs.find(g => g.key === 'hose length').facets.map(f => [f.label, f.count]),
+    [
+      ['50 ft', 1],
+      ['100 ft', 1],
+      ['None', 1],
+    ],
+  );
+  assert.deepEqual(
+    comboFacets.attrs.find(g => g.key === 'hose diameter').facets.map(f => [f.label, f.count]),
+    [
+      ['5/8 in', 2],
+      ['None', 1],
+    ],
+  );
+
+  // URL round-trip preserves the "None" selection.
+  const url = navToUrl({
+    view: noneView,
+    page: 1,
+    openId: null,
+    closed: null,
+    filteredOnly: false,
+  });
+  const parsed = navFromUrl(url.slice(url.indexOf('?')));
+  assert.deepEqual(parsed.view.attrs, [noneLength]);
+
+  // A literal "None" attribute value stays distinct from the missing-attribute "None" option.
+  const descItems = [
+    lot('Pump A', {
+      itemType: 'pump',
+      description: 'Included: None. Material: Brass. Pack Size: 1.',
+    }),
+    lot('Pump B', {
+      itemType: 'pump',
+      description: 'Included: Hose. Material: Steel. Pack Size: 1.',
+    }),
+    lot('Pump C', { itemType: 'pump' }),
+  ];
+  const pumpView = { ...DEFAULT_VIEW, types: ['pump'] };
+  const pumpFacets = contextualFacets(
+    computeFacets(descItems, now),
+    run(descItems, pumpView).facetCounts,
+    pumpView,
+  );
+  assert.deepEqual(
+    pumpFacets.attrs.find(g => g.key === 'included').facets.map(f => [f.value, f.label, f.count]),
+    [
+      ['included:hose', 'Hose', 1],
+      ['included:none', 'None', 1],
+      [attrNoneKey('Included'), 'None', 1],
+    ],
+  );
+  assert.deepEqual(titles(run(descItems, { ...pumpView, attrs: ['included:none'] })), ['Pump A']);
+  assert.deepEqual(titles(run(descItems, { ...pumpView, attrs: [attrNoneKey('Included')] })), [
+    'Pump C',
+  ]);
 });

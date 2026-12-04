@@ -59,6 +59,15 @@ const normNum = (s: string) => {
 export const attrKey = (name: string, value: string) =>
   `${name.toLowerCase()}:${value.toLowerCase()}`;
 
+/** Sentinel value for the special "None" option matching lots without an attribute. */
+export const ATTR_NONE = '__none__';
+
+/** Build the canonical selection key for lots missing the named attribute. */
+export const attrNoneKey = (name: string) => attrKey(name, ATTR_NONE);
+
+/** Whether a canonical attribute key represents the special "None" (missing attribute) option. */
+export const isAttrNoneKey = (key: string) => parseAttrKey(key)?.value === ATTR_NONE;
+
 /**
  * Split a canonical selection key back into its lowercase attribute `name` and `value` on the first
  * `:` delimiter.

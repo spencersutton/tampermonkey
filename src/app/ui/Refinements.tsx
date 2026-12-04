@@ -3,6 +3,7 @@
 // contextual attribute dropdowns, and the item types among the results.
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { isAttrNoneKey } from '../../shared/attrs';
 import * as format from '../../shared/format';
 import { chipsFor, type Chip } from '../logic/refinements';
 import { DEFAULT_VIEW, type AttrFacetGroup } from '../logic/view';
@@ -71,8 +72,12 @@ function AttrMenu({
         <div class="attr-menu-panel" role="group" aria-label={group.label}>
           {group.facets.map(f => {
             const checked = selected.includes(f.value);
+            const isNone = isAttrNoneKey(f.value);
             return (
-              <label key={f.value} class={`check ${f.count || checked ? '' : 'zero'}`}>
+              <label
+                key={f.value}
+                class={`check${isNone ? ' attr-none' : ''}${f.count || checked ? '' : ' zero'}`}
+              >
                 <input type="checkbox" checked={checked} onChange={() => onToggle(f.value)} />
                 <span>{f.label}</span>
                 <span class="count">{format.num(f.count)}</span>

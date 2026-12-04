@@ -2,6 +2,7 @@ import { dequal } from 'dequal';
 
 import {
   attrKey,
+  attrNoneKey,
   compareAttrValues,
   extractAttrs,
   parseAttrKey,
@@ -490,6 +491,7 @@ export interface FacetCounts {
   attr: Map<string, Map<string, { label: string; count: number }>>; // group key -> attrKey -> count
   attrLabels: Map<string, string>; // group key -> display label (e.g. "hose length" -> "Hose length")
   attrLots: Map<string, number>; // group key -> matching lots having this attribute
+  attrExtra: Map<string, number>; // group key -> lots failing only this attribute's filter
 }
 
 const emptyCounts = (): FacetCounts => ({
@@ -503,6 +505,7 @@ const emptyCounts = (): FacetCounts => ({
   attr: new Map(),
   attrLabels: new Map(),
   attrLots: new Map(),
+  attrExtra: new Map(),
 });
 
 const bump = <K>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
@@ -572,6 +575,7 @@ function tallyRow(counts: FacetCounts, row: Row, only: Dim | null, details?: Ite
     }
   } else if (only.startsWith('attr:')) {
     const target = only.slice(5);
+    bump(counts.attrExtra, target);
     for (const [label, values] of Object.entries(lotAttrs(lot, details))) {
       if (label.toLowerCase() === target) {
         tallyAttrGroup(counts, target, label, values);
@@ -1030,6 +1034,7 @@ function makePredicates(
       }
     }
     for (const [groupKey, wanted] of byGroup) {
+      const wantNone = wanted.has(attrNoneKey(groupKey));
       dims.push([
         `attr:${groupKey}`,
         r => {
@@ -1038,7 +1043,7 @@ function makePredicates(
               return values.some(val => wanted.has(attrKey(label, val)));
             }
           }
-          return false;
+          return wantNone;
         },
       ]);
     }
@@ -1259,7 +1264,10 @@ export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewSta
     }
     const label =
       counts.attrLabels.get(groupKey) ?? groupKey.replace(/\b[a-z]/g, c => c.toUpperCase());
-    const keys = [...(valueMap?.keys() ?? []), ...selected].toSet();
+    const noneKey = attrNoneKey(groupKey);
+    const noneSelected = selected.includes(noneKey);
+    const regularSelected = selected.filter(k => k !== noneKey);
+    const keys = [...(valueMap?.keys() ?? []), ...regularSelected].toSet();
     const facets = Array.from(keys, key => {
       const entry = valueMap?.get(key);
       return {
@@ -1268,6 +1276,11 @@ export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewSta
         count: entry?.count ?? 0,
       };
     }).toSorted((a, b) => compareAttrValues(a.label, b.label));
+    const groupTotal = counts.total + (counts.attrExtra.get(groupKey) ?? 0);
+    const noneCount = Math.max(0, groupTotal - lotCount);
+    if (noneCount > 0 || noneSelected) {
+      facets.push({ value: noneKey, label: 'None', count: noneCount });
+    }
     attrGroups.push({
       key: groupKey,
       label,

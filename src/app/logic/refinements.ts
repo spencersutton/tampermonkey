@@ -1,3 +1,4 @@
+import { isAttrNoneKey, parseAttrKey } from '../../shared/attrs';
 import * as format from '../../shared/format';
 import { groupCategories, groupFacets, type CategoryGroup } from './categories';
 import { CATEGORY_PATH_SEP, ENDING, MINE, type Facets, type ViewState } from './view';
@@ -72,9 +73,18 @@ export function chipsFor(v: ViewState, facets: Facets, pickup: string): Chip[] {
   for (const a of v.attrs) {
     const group = facets.attrs.find(g => g.facets.some(f => f.value === a));
     const item = group?.facets.find(f => f.value === a);
+    let label = a;
+    if (group && item) {
+      label = `${group.label}: ${item.label}`;
+    } else if (isAttrNoneKey(a)) {
+      const parsed = parseAttrKey(a);
+      if (parsed) {
+        label = `${parsed.name}: None`;
+      }
+    }
     chips.push({
       key: `attr:${a}`,
-      label: group && item ? `${group.label}: ${item.label}` : a,
+      label,
       remove: { attrs: without(v.attrs, a) },
     });
   }
