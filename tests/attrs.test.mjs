@@ -7,7 +7,7 @@ import { createTestServer } from './vite.mjs';
 const server = await createTestServer();
 after(() => server.close());
 
-const { compareAttrValues, extractAttrs, extractDescriptionAttrs } =
+const { attrKey, compareAttrValues, extractAttrs, extractDescriptionAttrs, parseAttrKey } =
   await server.ssrLoadModule('/src/shared/attrs.ts');
 
 const APOLLO_PEX_DESC =
@@ -149,5 +149,46 @@ describe('extractAttrs', () => {
     assert.deepEqual(extractAttrs(rawLot({ title: 'Modern Gold Chandelier' }))['Finish Family'], [
       'Gold',
     ]);
+  });
+
+  it('aliases Wire Gauge to Gauge and merges with title gauge', () => {
+    const desc = 'Wire Gauge: 16. Color: Black. Pack Size: 1.';
+    assert.deepEqual(extractDescriptionAttrs(desc), {
+      Gauge: ['16'],
+      Color: ['Black'],
+      'Pack Size': ['1'],
+    });
+    assert.deepEqual(
+      extractAttrs(rawLot({ title: '16-Gauge Extension Cord', description: desc }))['Gauge'],
+      ['16'],
+    );
+    assert.equal(attrKey('Wire Gauge', '16'), 'gauge:16');
+    assert.deepEqual(parseAttrKey('wire gauge:16'), { name: 'gauge', value: '16' });
+  });
+
+  it('extracts AWG wire gauges including aught sizes', () => {
+    assert.deepEqual(
+      extractAttrs(
+        rawLot({
+          title:
+            '## 1/0 AWG Pure Copper Welding Cable, 10 ft Red + 10 ft Black, OFC for Batteries and Automotive',
+        }),
+      )['Gauge'],
+      ['1/0'],
+    );
+    assert.deepEqual(
+      extractAttrs(rawLot({ title: 'One-Hole Compression Lug, 4/0 AWG Max, 1/2 in Stud' }))[
+        'Gauge'
+      ],
+      ['4/0'],
+    );
+    assert.deepEqual(
+      extractAttrs(rawLot({ title: '40 ft 30 Amp 250V Generator Cord, 10 AWG STW' }))['Gauge'],
+      ['10'],
+    );
+    assert.equal(
+      extractAttrs(rawLot({ title: 'Non-Metallic Cable Splice, 12-14 AWG' }))['Gauge'],
+      undefined,
+    );
   });
 });

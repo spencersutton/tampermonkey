@@ -49,6 +49,13 @@ const normNum = (s: string) => {
   return Number.isFinite(n) ? String(n) : s;
 };
 
+/** Attribute name aliases (lowercase alias -> canonical display name). */
+const ATTR_ALIASES: Record<string, string> = {
+  'wire gauge': 'Gauge',
+};
+
+const canonicalAttrName = (name: string) => ATTR_ALIASES[name.toLowerCase()] ?? name;
+
 /**
  * Build the canonical lowercase selection key (`"<name>:<value>"`) for an attribute value, used in
  * filter state, URL params, and case-insensitive matching.
@@ -57,7 +64,7 @@ const normNum = (s: string) => {
  *   attrKey('Hose length', '50 ft'); // => 'hose length:50 ft'
  */
 export const attrKey = (name: string, value: string) =>
-  `${name.toLowerCase()}:${value.toLowerCase()}`;
+  `${canonicalAttrName(name).toLowerCase()}:${value.toLowerCase()}`;
 
 /** Sentinel value for the special "None" option matching lots without an attribute. */
 export const ATTR_NONE = '__none__';
@@ -79,7 +86,10 @@ export function parseAttrKey(key: string): { name: string; value: string } | nul
   if (i <= 0 || i === key.length - 1) {
     return null;
   }
-  return { name: key.slice(0, i).toLowerCase(), value: key.slice(i + 1).toLowerCase() };
+  return {
+    name: canonicalAttrName(key.slice(0, i)).toLowerCase(),
+    value: key.slice(i + 1).toLowerCase(),
+  };
 }
 
 /**
@@ -250,18 +260,18 @@ const RULES: Rule[] = [
   unit('CFM', /\b(\d[\d,]*)\s*CFM\b/i, 'CFM'),
   unit('PSI', /\b([\d,]+)\s*PSI\b/i, 'PSI'),
   unit('Volume', /\b(\d+(?:\.\d+)?)\s*-?Cu\.?[ -]ft\.?\b/i, 'cu ft'),
+  unit('Gauge', /\b(\d+)\/\d+.*\bSPT-1\b/i, ''),
+  unit('Number of conductors', /\b\d+\/(\d+).*\bSPT-1\b/i, ''),
   unit('GPM', /\b(\d+(?:\.\d+)?)\s*GPM\b/i, 'GPM'),
-  unit('Gauge', /\b(\d+)[ -]Ga(?:uge)?\b/i, 'Gauge'),
+  unit('Gauge', /\b(\d+)[ -]Ga(?:uge)?\b/i, ''),
   unit('Capacity (Ah)', /\b(\d+(?:\.\d+)?)\s*Ah\b/i, 'Ah'),
   // Negative lookbehind avoids matching partial decimals (e.g. ".5-amp" inside "1.5-amp").
   unit('Amps', /(?<![\d.])(\d+(?:\.\d+)?)[ -]amps?\b/i, 'A'),
   unit('Lumens', /\b([\d,]+)[ -]*(?:lumens?|lm)\b/i, 'lm'),
-  // Normalizes half-gauge notation ("15-1/2 gauge" -> "15.5 Gauge"); lookbehind avoids fractions/ranges.
-  [
-    'Gauge',
-    /(?<![\d/.-])(\d+(?:\.5|-1\/2)?)[ -]?gauge\b/i,
-    m => `${m[1]!.replace('-1/2', '.5')} Gauge`,
-  ],
+  // Normalizes half-gauge notation ("15-1/2 gauge" -> "15.5"); lookbehind avoids fractions/ranges.
+  ['Gauge', /(?<![\d/.-])(\d+(?:\.5|-1\/2)?)[ -]?gauge\b/i, m => m[1]!.replace('-1/2', '.5')],
+  // Wire gauges in AWG notation (e.g. "10 AWG", "1/0 AWG", "4/0 AWG"); lookbehind avoids ranges.
+  ['Gauge', /(?<![\d/.-])(\d+(?:\/0)?)[ -]?AWG\b/i, m => m[1]!],
   // Chuck size excludes "drill bit" titles where the fraction is bit diameter, not chuck capacity.
   unit('Chuck size', /(\d+\/\d+)\s*-?\s*(?:in\.?|")/i, 'in', /\b(?:drill|driver)\b(?! bit)/i),
   unit('Blade size', /\b(\d+(?:-\d+\/\d+|\.\d+)?)\s*-?\s*in\b/i, 'in', /\bcircular saw\b/i),
@@ -315,8 +325,9 @@ function add(out: Attrs, name: string, value: string | string[]) {
   if (!items.length) {
     return;
   }
-  const lower = name.toLowerCase();
-  const key = Object.keys(out).find(k => k.toLowerCase() === lower) ?? name;
+  const canonical = canonicalAttrName(name);
+  const lower = canonical.toLowerCase();
+  const key = Object.keys(out).find(k => k.toLowerCase() === lower) ?? canonical;
   const list = (out[key] ??= []);
   for (const v of items) {
     if (!list.some(x => x.toLowerCase() === v.toLowerCase())) {

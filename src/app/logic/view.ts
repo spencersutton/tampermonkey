@@ -201,8 +201,9 @@ export function normalizeView(v: unknown): ViewState {
     types: strings(view.types),
     brands: strings(view.brands),
     attrs: strings(view.attrs)
-      .map(s => s.toLowerCase())
-      .filter(s => parseAttrKey(s) != null)
+      .map(s => parseAttrKey(s))
+      .filter(p => p != null)
+      .map(p => attrKey(p.name, p.value))
       .toUnique(),
     newSince: typeof view.newSince === 'number' ? view.newSince : null,
     retailPctMax:
