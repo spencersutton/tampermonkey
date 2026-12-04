@@ -5,6 +5,7 @@
 export const DROP_VIEWS_SQL = [
   'DROP VIEW IF EXISTS all_lots_view',
   'DROP VIEW IF EXISTS lots_view',
+  'DROP VIEW IF EXISTS manual_attrs_view',
 ];
 
 const CREATE_ALL_LOTS_VIEW_SQL = `CREATE VIEW all_lots_view AS
@@ -667,16 +668,162 @@ BEGIN
 END;
 $fn$`;
 
+const CREATE_MANUAL_ATTRS_VIEW_SQL = `CREATE VIEW manual_attrs_view AS
+SELECT
+  m.id,
+  CASE
+    WHEN m.lot_id IS NOT NULL THEN 'lot'
+    WHEN m.brand IS NOT NULL THEN 'item'
+    ELSE 'title'
+  END AS scope,
+  m.lot_id,
+  l.lot_number,
+  COALESCE(m.title, l.title, c.title) AS title,
+  COALESCE(m.brand, NULLIF(btrim(d.brand), '')) AS brand,
+  COALESCE(m.model, NULLIF(btrim(d.model), '')) AS model,
+  m.name,
+  m.value
+FROM manual_attrs m
+LEFT JOIN lots l ON l.id = m.lot_id
+LEFT JOIN closed_lots c ON c.id = m.lot_id
+LEFT JOIN lot_details d ON d.lot_id = m.lot_id`;
+
+const CREATE_MANUAL_ATTRS_VIEW_FN_SQL = `CREATE OR REPLACE FUNCTION manual_attrs_view_dml() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_name text;
+  v_value text;
+  v_scope text;
+  v_lot_id bigint;
+  t_lot_id bigint;
+  t_brand text;
+  t_model text;
+  t_title text;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    DELETE FROM manual_attrs WHERE id = OLD.id;
+    RETURN OLD;
+  END IF;
+
+  v_name := NULLIF(btrim(COALESCE(NEW.name, '')), '');
+  v_value := NULLIF(btrim(COALESCE(NEW.value, '')), '');
+  IF v_name IS NULL OR v_value IS NULL THEN
+    RAISE EXCEPTION 'name and value are required';
+  END IF;
+
+  v_scope := lower(NULLIF(btrim(COALESCE(NEW.scope, '')), ''));
+  IF v_scope IS NOT NULL AND v_scope NOT IN ('lot', 'item', 'title') THEN
+    RAISE EXCEPTION 'Invalid scope: % (expected lot, item, or title)', NEW.scope;
+  END IF;
+
+  IF (TG_OP = 'INSERT' AND NEW.lot_id IS NULL AND NULLIF(btrim(COALESCE(NEW.lot_number, '')), '') IS NOT NULL)
+     OR (TG_OP = 'UPDATE' AND NEW.lot_number IS DISTINCT FROM OLD.lot_number AND NULLIF(btrim(COALESCE(NEW.lot_number, '')), '') IS NOT NULL) THEN
+    SELECT id INTO v_lot_id FROM lots WHERE lot_number = btrim(NEW.lot_number) ORDER BY id DESC LIMIT 1;
+    IF v_lot_id IS NULL THEN
+      RAISE EXCEPTION 'No open lot found with lot_number: %', NEW.lot_number;
+    END IF;
+  ELSE
+    v_lot_id := NEW.lot_id;
+  END IF;
+
+  IF v_scope IS NULL THEN
+    IF v_lot_id IS NOT NULL THEN
+      v_scope := 'lot';
+    ELSIF NULLIF(btrim(COALESCE(NEW.brand, '')), '') IS NOT NULL
+          AND NULLIF(btrim(COALESCE(NEW.model, '')), '') IS NOT NULL THEN
+      v_scope := 'item';
+    ELSIF NULLIF(btrim(COALESCE(NEW.title, '')), '') IS NOT NULL THEN
+      v_scope := 'title';
+    ELSE
+      RAISE EXCEPTION 'Specify lot_id, lot_number, brand+model, or title';
+    END IF;
+  END IF;
+
+  IF v_scope = 'lot' THEN
+    IF v_lot_id IS NULL THEN
+      RAISE EXCEPTION 'scope=lot requires lot_id or lot_number';
+    END IF;
+    t_lot_id := v_lot_id;
+  ELSIF v_scope = 'item' THEN
+    t_brand := NULLIF(btrim(COALESCE(NEW.brand, '')), '');
+    t_model := NULLIF(btrim(COALESCE(NEW.model, '')), '');
+    IF (t_brand IS NULL OR t_model IS NULL) AND v_lot_id IS NOT NULL THEN
+      SELECT NULLIF(btrim(d.brand), ''), NULLIF(btrim(d.model), '')
+      INTO t_brand, t_model
+      FROM lot_details d
+      WHERE d.lot_id = v_lot_id;
+    END IF;
+    IF t_brand IS NULL OR t_model IS NULL THEN
+      t_brand := NULL;
+      t_model := NULL;
+      IF v_lot_id IS NOT NULL THEN
+        SELECT COALESCE(l.title, c.title) INTO t_title
+        FROM (SELECT v_lot_id AS id) x
+        LEFT JOIN lots l ON l.id = x.id
+        LEFT JOIN closed_lots c ON c.id = x.id;
+      ELSE
+        t_title := NULLIF(btrim(COALESCE(NEW.title, '')), '');
+      END IF;
+      IF t_title IS NULL THEN
+        RAISE EXCEPTION 'scope=item requires brand and model (or lot_id/lot_number)';
+      END IF;
+    END IF;
+  ELSE
+    t_title := NULLIF(btrim(COALESCE(NEW.title, '')), '');
+    IF t_title IS NULL AND v_lot_id IS NOT NULL THEN
+      SELECT COALESCE(l.title, c.title) INTO t_title
+      FROM (SELECT v_lot_id AS id) x
+      LEFT JOIN lots l ON l.id = x.id
+      LEFT JOIN closed_lots c ON c.id = x.id;
+    END IF;
+    IF t_title IS NULL THEN
+      RAISE EXCEPTION 'scope=title requires title (or lot_id/lot_number)';
+    END IF;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO manual_attrs (lot_id, brand, model, title, name, value)
+    VALUES (t_lot_id, t_brand, t_model, t_title, v_name, v_value)
+    RETURNING id INTO NEW.id;
+  ELSE
+    IF NEW.id IS DISTINCT FROM OLD.id THEN
+      RAISE EXCEPTION 'Cannot change manual_attrs id';
+    END IF;
+    UPDATE manual_attrs
+    SET lot_id = t_lot_id,
+        brand = t_brand,
+        model = t_model,
+        title = t_title,
+        name = v_name,
+        value = v_value
+    WHERE id = OLD.id;
+  END IF;
+
+  NEW.scope := CASE WHEN t_lot_id IS NOT NULL THEN 'lot' WHEN t_brand IS NOT NULL THEN 'item' ELSE 'title' END;
+  NEW.lot_id := t_lot_id;
+  NEW.brand := t_brand;
+  NEW.model := t_model;
+  NEW.title := t_title;
+  NEW.name := v_name;
+  NEW.value := v_value;
+  RETURN NEW;
+END;
+$fn$`;
+
 export const CREATE_VIEWS_SQL = [
   CREATE_ALL_LOTS_VIEW_SQL,
   CREATE_LOTS_VIEW_SQL,
+  CREATE_MANUAL_ATTRS_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_FN_SQL,
   CREATE_LOTS_VIEW_FN_SQL,
   CREATE_MANUAL_ATTRS_FN_SQL,
+  CREATE_MANUAL_ATTRS_VIEW_FN_SQL,
   'DROP TRIGGER IF EXISTS all_lots_view_dml_trg ON all_lots_view',
   'CREATE TRIGGER all_lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON all_lots_view FOR EACH ROW EXECUTE FUNCTION all_lots_view_dml()',
   'DROP TRIGGER IF EXISTS lots_view_dml_trg ON lots_view',
   'CREATE TRIGGER lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON lots_view FOR EACH ROW EXECUTE FUNCTION lots_view_dml()',
   'DROP TRIGGER IF EXISTS manual_attrs_touch_lots_trg ON manual_attrs',
   'CREATE TRIGGER manual_attrs_touch_lots_trg AFTER INSERT OR UPDATE OR DELETE ON manual_attrs FOR EACH ROW EXECUTE FUNCTION manual_attrs_touch_lots()',
+  'DROP TRIGGER IF EXISTS manual_attrs_view_dml_trg ON manual_attrs_view',
+  'CREATE TRIGGER manual_attrs_view_dml_trg INSTEAD OF INSERT OR UPDATE OR DELETE ON manual_attrs_view FOR EACH ROW EXECUTE FUNCTION manual_attrs_view_dml()',
 ];

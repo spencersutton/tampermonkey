@@ -774,6 +774,112 @@ describe('settings and sessions', () => {
       ),
     ).rejects.toThrow();
   });
+
+  test('manual_attrs_view supports INSERT, UPDATE, and DELETE by lot_number, lot_id, item, and title', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([
+      rawLot({ id: 10, lot_number: 'A-100', title: 'Welding Cable' }),
+      rawLot({ id: 11, lot_number: 'A-101', title: 'Cordless Drill' }),
+      rawLot({ id: 12, lot_number: 'A-102', title: 'Cordless Drill 2' }),
+    ]);
+    await store.saveLotDetail({ id: 11, brand: 'DeWalt', model: 'DCD771' });
+    await store.saveLotDetail({ id: 12, brand: 'DeWalt', model: 'DCD771' });
+
+    const meta = [
+      ...(await store.sql.unsafe(
+        `SELECT is_trigger_insertable_into, is_trigger_updatable, is_trigger_deletable
+         FROM information_schema.views
+         WHERE table_schema = current_schema() AND table_name = 'manual_attrs_view'`,
+      )),
+    ];
+    expect(meta).toEqual([
+      {
+        is_trigger_insertable_into: 'YES',
+        is_trigger_updatable: 'YES',
+        is_trigger_deletable: 'YES',
+      },
+    ]);
+
+    // Insert by lot_number (defaults to scope='lot').
+    await store.sql.unsafe(
+      `INSERT INTO manual_attrs_view (lot_number, name, value) VALUES ('A-100', 'Gauge', '1/0')`,
+    );
+    // Insert by lot_number with scope='item' resolves brand+model so both DeWalt lots get it.
+    await store.sql.unsafe(
+      `INSERT INTO manual_attrs_view (lot_number, scope, name, value) VALUES ('A-101', 'item', 'Chuck size', '1/2 in')`,
+    );
+    // Insert by lot_number with scope='item' when brand/model is missing falls back to title.
+    await store.sql.unsafe(
+      `INSERT INTO manual_attrs_view (lot_number, scope, name, value) VALUES ('A-100', 'item', 'Material', 'Copper')`,
+    );
+
+    const rows = [
+      ...(await store.sql.unsafe(
+        'SELECT scope, lot_id, lot_number, title, brand, model, name, value FROM manual_attrs_view ORDER BY id',
+      )),
+    ];
+    expect(rows).toEqual([
+      {
+        scope: 'lot',
+        lot_id: '10',
+        lot_number: 'A-100',
+        title: 'Welding Cable',
+        brand: null,
+        model: null,
+        name: 'Gauge',
+        value: '1/0',
+      },
+      {
+        scope: 'item',
+        lot_id: null,
+        lot_number: null,
+        title: null,
+        brand: 'DeWalt',
+        model: 'DCD771',
+        name: 'Chuck size',
+        value: '1/2 in',
+      },
+      {
+        scope: 'title',
+        lot_id: null,
+        lot_number: null,
+        title: 'Welding Cable',
+        brand: null,
+        model: null,
+        name: 'Material',
+        value: 'Copper',
+      },
+    ]);
+
+    expect((await store.lot(10))?.manualAttrs).toEqual({ Gauge: ['1/0'], Material: ['Copper'] });
+    expect((await store.lot(11))?.manualAttrs).toEqual({ 'Chuck size': ['1/2 in'] });
+    expect((await store.lot(12))?.manualAttrs).toEqual({ 'Chuck size': ['1/2 in'] });
+
+    // Promote a lot-scoped row to title scope and change its value in one UPDATE.
+    await store.sql.unsafe(
+      `UPDATE manual_attrs_view SET scope = 'title', value = '2/0' WHERE lot_number = 'A-100' AND name = 'Gauge'`,
+    );
+    expect((await store.lot(10))?.manualAttrs).toEqual({ Gauge: ['2/0'], Material: ['Copper'] });
+
+    // DELETE through the view removes the underlying row and bumps seq.
+    const seqBefore = (await store.changes(0)).seq;
+    await store.sql.unsafe(`DELETE FROM manual_attrs_view WHERE name = 'Chuck size'`);
+    const afterDelete = await store.changes(seqBefore);
+    expect(afterDelete.lots.map(l => l.id).toSorted((a, b) => a - b)).toEqual([11, 12]);
+    expect((await store.lot(11))?.manualAttrs).toBeUndefined();
+
+    // Unknown lot_number or invalid scope raises a clear error.
+    await expect(
+      store.sql.unsafe(
+        `INSERT INTO manual_attrs_view (lot_number, name, value) VALUES ('NOPE', 'Gauge', '12')`,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      store.sql.unsafe(
+        `INSERT INTO manual_attrs_view (lot_number, scope, name, value) VALUES ('A-100', 'bogus', 'Gauge', '12')`,
+      ),
+    ).rejects.toThrow();
+  });
 });
 
 describe('normalized closed_lots and editable views', () => {
