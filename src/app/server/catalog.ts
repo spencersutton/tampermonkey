@@ -5,6 +5,7 @@
 // (cached for DETAIL_TTL).
 import { batch, signal } from '@preact/signals';
 
+import type { Attrs } from '../../shared/attrs';
 import { parseLotDescription, type LotMetadata } from '../../shared/lot';
 import { within } from '../../shared/time';
 import type { LotDetail } from '../types';
@@ -60,6 +61,24 @@ export function updateItemType(ids: Iterable<number>, itemType: string) {
     const lot = next.get(id);
     if (lot) {
       next.set(id, { ...lot, itemType });
+    }
+  }
+  lots.value = next;
+}
+
+/** Apply updated manual attributes to the open lots the server says they cover. */
+export function updateManualAttrs(updates: Iterable<{ id: number; manualAttrs: Attrs | null }>) {
+  const next = new Map(lots.peek());
+  for (const { id, manualAttrs } of updates) {
+    const lot = next.get(id);
+    if (!lot) {
+      continue;
+    }
+    if (manualAttrs) {
+      next.set(id, { ...lot, manualAttrs });
+    } else {
+      const { manualAttrs: _removed, ...rest } = lot;
+      next.set(id, rest);
     }
   }
   lots.value = next;

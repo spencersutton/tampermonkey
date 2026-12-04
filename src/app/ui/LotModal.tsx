@@ -31,7 +31,7 @@ import {
 import { siteConditions } from '../server/conditions';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { getSetting } from '../server/settings';
-import { fetchPastCloses } from '../server/source';
+import { addManualAttr, deleteManualAttr, fetchPastCloses } from '../server/source';
 import { toast } from '../server/toast';
 import { canWatch, toggleWatch } from '../server/watch';
 import type { LotDetail, PastCloseDetail } from '../types';
@@ -52,6 +52,7 @@ import {
   openLot,
   saveItemNote,
   setView,
+  sidebarFacets,
   storedView,
   toggleHide,
 } from './state';
@@ -349,6 +350,7 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
           <LotAttrs
             lot={lot}
             description={description || lot.description}
+            allowEdit={Boolean(getLot(lot.id))}
             onSelect={key => {
               const cur = storedView.value.attrs;
               setView({ attrs: cur.includes(key) ? cur : [...cur, key] });
@@ -462,19 +464,37 @@ export function LotAttrs({
   lot,
   description,
   onSelect,
+  allowEdit = false,
 }: {
   lot: Lot;
   description?: Nullable<string>;
   onSelect: (key: string) => void;
+  allowEdit?: boolean;
 }) {
   const desc = description ?? lot.description;
   const entries = Object.entries(extractAttrs(lot, desc));
+  const manualKeys = new Set<string>();
+  if (lot.manualAttrs) {
+    for (const [name, values] of Object.entries(lot.manualAttrs)) {
+      for (const val of values) {
+        manualKeys.add(attrKey(name, val));
+      }
+    }
+  }
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [attrName, setAttrName] = useState('');
+  const [attrValue, setAttrValue] = useState('');
+  const [saving, setSaving] = useState(false);
   const listRef = useRef<HTMLDListElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
     setExpanded(false);
+    setAdding(false);
+    setAttrName('');
+    setAttrValue('');
   }, [lot.id]);
 
   useLayoutEffect(() => {
@@ -492,7 +512,7 @@ export function LotAttrs({
     return () => ro.disconnect();
   }, [lot.id, desc, entries.length, expanded]);
 
-  if (!entries.length) {
+  if (!entries.length && !allowEdit) {
     return null;
   }
 
@@ -507,47 +527,156 @@ export function LotAttrs({
     }
   };
 
+  const submit = async () => {
+    const name = attrName.trim();
+    const value = attrValue.trim();
+    if (saving || !name || !value) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await addManualAttr(lot.id, name, value);
+      setAttrName('');
+      setAttrValue('');
+      nameRef.current?.focus();
+    } catch (err) {
+      toast('bad', `Couldn’t add attribute: ${errorMessage(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (name: string, val: string) => {
+    if (saving) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await deleteManualAttr(lot.id, name, val);
+    } catch (err) {
+      toast('bad', `Couldn’t remove attribute: ${errorMessage(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const attrSuggestions = allowEdit ? sidebarFacets.value.attrs.map(g => g.label) : [];
+
   return (
     <div class="lot-attrs-wrap">
-      <dl
-        ref={listRef}
-        class={`lot-attrs${clamped ? ' clamped' : ''}${clamped && overflows ? ' overflows' : ''}`}
-        aria-label="Attributes"
-        onFocusIn={onFocusIn}
-      >
-        {entries.map(([name, values]) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>
-              {values.map((val, i) => {
-                const key = attrKey(name, val);
-                return (
-                  <>
-                    {i > 0 && ', '}
-                    <button
-                      type="button"
-                      class="lot-attr-val"
-                      title={`Filter by ${name}: ${val}`}
-                      onClick={() => onSelect(key)}
-                    >
-                      {val}
-                    </button>
-                  </>
-                );
-              })}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {(overflows || expanded) && (
-        <button
-          type="button"
-          class="btn-text lot-attrs-toggle"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(e => !e)}
+      {entries.length > 0 && (
+        <dl
+          ref={listRef}
+          class={`lot-attrs${clamped ? ' clamped' : ''}${clamped && overflows ? ' overflows' : ''}`}
+          aria-label="Attributes"
+          onFocusIn={onFocusIn}
         >
-          {expanded ? 'Show less' : 'Show more'}
-        </button>
+          {entries.map(([name, values]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>
+                {values.map((val, i) => {
+                  const key = attrKey(name, val);
+                  const isManual = allowEdit && manualKeys.has(key);
+                  return (
+                    <>
+                      {i > 0 && ', '}
+                      <button
+                        type="button"
+                        class="lot-attr-val"
+                        title={`Filter by ${name}: ${val}`}
+                        onClick={() => onSelect(key)}
+                      >
+                        {val}
+                      </button>
+                      {isManual && (
+                        <button
+                          type="button"
+                          class="lot-attr-del"
+                          title={`Remove ${name}: ${val}`}
+                          aria-label={`Remove ${name}: ${val}`}
+                          disabled={saving}
+                          onClick={() => void remove(name, val)}
+                        >
+                          <Icon name="close" size={12} />
+                        </button>
+                      )}
+                    </>
+                  );
+                })}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div class="lot-attrs-actions">
+        {(overflows || expanded) && (
+          <button
+            type="button"
+            class="btn-text lot-attrs-toggle"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(e => !e)}
+          >
+            {expanded ? 'Show less' : 'Show more'}
+          </button>
+        )}
+        {allowEdit && !adding && (
+          <button type="button" class="btn-text lot-attrs-add" onClick={() => setAdding(true)}>
+            + Add attribute
+          </button>
+        )}
+      </div>
+      {allowEdit && adding && (
+        <form
+          class="lot-attr-form"
+          onSubmit={e => {
+            e.preventDefault();
+            void submit();
+          }}
+          onKeyDown={e => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setAdding(false);
+            }
+          }}
+        >
+          <input
+            ref={nameRef}
+            type="text"
+            placeholder="Attribute"
+            aria-label="Attribute name"
+            maxLength={65}
+            list="lot-attr-names"
+            value={attrName}
+            disabled={saving}
+            autoFocus
+            onInput={e => setAttrName(e.currentTarget.value)}
+          />
+          <datalist id="lot-attr-names">
+            {attrSuggestions.map(label => (
+              <option key={label} value={label} />
+            ))}
+          </datalist>
+          <input
+            type="text"
+            placeholder="Value"
+            aria-label="Attribute value"
+            maxLength={100}
+            value={attrValue}
+            disabled={saving}
+            onInput={e => setAttrValue(e.currentTarget.value)}
+          />
+          <button
+            type="submit"
+            class="btn"
+            disabled={saving || !attrName.trim() || !attrValue.trim()}
+          >
+            Add
+          </button>
+          <button type="button" class="btn-text" disabled={saving} onClick={() => setAdding(false)}>
+            Done
+          </button>
+        </form>
       )}
     </div>
   );

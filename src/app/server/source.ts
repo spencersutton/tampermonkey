@@ -12,8 +12,10 @@ import {
   fetchPastCloses,
   fetchServerSettings,
   regenerateItemType,
+  removeManualAttr,
   requestPull,
   saveItemType,
+  saveManualAttr,
   saveServerSetting,
   type CatalogReply,
   type PullStatus,
@@ -30,6 +32,7 @@ import {
   lots,
   progress,
   updateItemType,
+  updateManualAttrs,
 } from './catalog';
 import { observableSet } from './reactive';
 import { applySetting, setSaveHook, type Key } from './settings';
@@ -165,6 +168,18 @@ export async function setItemType(lotId: number, itemType: string): Promise<stri
   const reply = await saveItemType(lotId, itemType);
   applyItemTypeReply(lotId, reply);
   return reply.itemType;
+}
+
+/** Persist a manually added attribute and update matching open lots immediately. */
+export async function addManualAttr(lotId: number, name: string, value: string): Promise<void> {
+  const reply = await saveManualAttr(lotId, name, value);
+  updateManualAttrs(reply.lots);
+}
+
+/** Delete a manually added attribute and update matching open lots immediately. */
+export async function deleteManualAttr(lotId: number, name: string, value: string): Promise<void> {
+  const reply = await removeManualAttr(lotId, name, value);
+  updateManualAttrs(reply.lots);
 }
 
 /** Ask the server to regenerate this lot's item type and update the catalog immediately. */

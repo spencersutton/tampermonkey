@@ -20,7 +20,7 @@
 import { SQL } from 'bun';
 import { dequal } from 'dequal';
 
-import { addAttr, type Attrs } from '../shared/attrs';
+import { addAttr, canonicalAttrName, type Attrs } from '../shared/attrs';
 import {
   type ClosedBrowseFacets,
   type ClosedBrowseItem,
@@ -1858,6 +1858,113 @@ export class Store {
         await this.run(stmt, [], tx);
       }
     });
+  }
+
+  /**
+   * Manually add an attribute for this lot's item (brand+model when known, else exact title).
+   * Returns updated open lots and the current catalog sequence.
+   */
+  async addManualAttr(
+    lot: Lot,
+    name: string,
+    value: string,
+  ): Promise<{ lots: { id: number; manualAttrs: Attrs | null }[]; seq: number }> {
+    const cleanName = canonicalAttrName(name.trim());
+    const cleanValue = value.trim();
+    return this.serializeCatalog(() =>
+      this.tx(async tx => {
+        const bm = brandModelKey(lot);
+        const brand = bm ? (lot.brand ?? '').trim().replace(/\s+/g, ' ') : null;
+        const model = bm ? (lot.model ?? '').trim().replace(/\s+/g, ' ') : null;
+        if (brand && model) {
+          await this.run(
+            `INSERT INTO manual_attrs (brand, model, name, value) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (
+               lower(regexp_replace(btrim(brand), '\\s+', ' ', 'g')),
+               lower(regexp_replace(btrim(model), '\\s+', ' ', 'g')),
+               lower(btrim(name)),
+               lower(btrim(value))
+             ) WHERE brand IS NOT NULL AND model IS NOT NULL DO NOTHING`,
+            [brand, model, cleanName, cleanValue],
+            tx,
+          );
+        } else {
+          await this.run(
+            `INSERT INTO manual_attrs (title, name, value) VALUES ($1, $2, $3)
+             ON CONFLICT (title, lower(btrim(name)), lower(btrim(value))) WHERE title IS NOT NULL DO NOTHING`,
+            [lot.title, cleanName, cleanValue],
+            tx,
+          );
+        }
+        return this.manualAttrResult(lot, tx);
+      }),
+    );
+  }
+
+  /**
+   * Remove a manually added attribute matching this lot (by lot_id, brand+model, or title). Returns
+   * updated open lots and the current catalog sequence.
+   */
+  async deleteManualAttr(
+    lot: Lot,
+    name: string,
+    value: string,
+  ): Promise<{ lots: { id: number; manualAttrs: Attrs | null }[]; seq: number }> {
+    const cleanName = canonicalAttrName(name.trim()).toLowerCase();
+    const cleanValue = value.trim().toLowerCase();
+    return this.serializeCatalog(() =>
+      this.tx(async tx => {
+        const bm = brandModelKey(lot);
+        const normBrand = bm ? (lot.brand ?? '').trim().toLowerCase().replace(/\s+/g, ' ') : null;
+        const normModel = bm ? (lot.model ?? '').trim().toLowerCase().replace(/\s+/g, ' ') : null;
+        await this.run(
+          `DELETE FROM manual_attrs
+           WHERE lower(btrim(name)) = $1 AND lower(btrim(value)) = $2
+             AND (
+               lot_id = $3
+               OR ($4::text IS NOT NULL AND $5::text IS NOT NULL
+                   AND brand IS NOT NULL AND model IS NOT NULL
+                   AND lower(regexp_replace(btrim(brand), '\\s+', ' ', 'g')) = $4
+                   AND lower(regexp_replace(btrim(model), '\\s+', ' ', 'g')) = $5)
+               OR title = $6
+             )`,
+          [cleanName, cleanValue, lot.id, normBrand, normModel, lot.title],
+          tx,
+        );
+        return this.manualAttrResult(lot, tx);
+      }),
+    );
+  }
+
+  private async manualAttrResult(
+    lot: Lot,
+    tx: Queryable,
+  ): Promise<{ lots: { id: number; manualAttrs: Attrs | null }[]; seq: number }> {
+    const bm = brandModelKey(lot);
+    const normBrand = bm ? (lot.brand ?? '').trim().toLowerCase().replace(/\s+/g, ' ') : null;
+    const normModel = bm ? (lot.model ?? '').trim().toLowerCase().replace(/\s+/g, ' ') : null;
+    const idRows = await this.all<{ id: string | number }>(
+      `SELECT l.id
+       FROM lots l
+       LEFT JOIN lot_details d ON d.lot_id = l.id
+       WHERE l.id = $1
+          OR ($2::text IS NOT NULL AND $3::text IS NOT NULL
+              AND lower(regexp_replace(btrim(COALESCE(d.brand, '')), '\\s+', ' ', 'g')) = $2
+              AND lower(regexp_replace(btrim(COALESCE(d.model, '')), '\\s+', ' ', 'g')) = $3)
+          OR l.title = $4`,
+      [lot.id, normBrand, normModel, lot.title],
+      tx,
+    );
+    const ids = idRows.map(r => toInt(r.id));
+    const loaded = ids.length
+      ? await this.load('WHERE l.id = ANY($1::bigint[])', [ids], tx)
+      : new Map<number, Lot>();
+    return {
+      lots: [...loaded.values()]
+        .sortBy(l => l.id)
+        .map(l => ({ id: l.id, manualAttrs: l.manualAttrs ?? null })),
+      seq: await this.int('seq', tx),
+    };
   }
 
   /**

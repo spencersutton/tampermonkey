@@ -332,6 +332,65 @@ describe('/api/item-type/regenerate', () => {
   });
 });
 
+describe('/api/manual-attr', () => {
+  const send = async (
+    s: Awaited<ReturnType<typeof setup>>,
+    method: 'POST' | 'DELETE',
+    body: unknown,
+  ) => {
+    const r = await s.request('/api/manual-attr', {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-TLX-Client': '1' },
+      body: JSON.stringify(body),
+    });
+    return [r.status, await r.json()] as const;
+  };
+
+  test('adds and removes manual attributes across matching brand+model and title lots', async () => {
+    const s = await setup();
+    await s.store.replaceAll([
+      lot(1, 'DeWalt Drill A'),
+      lot(2, 'DeWalt Drill B'),
+      lot(3, 'Welding Cable'),
+    ]);
+    await s.store.saveLotDetail({ id: 1, brand: 'DeWalt', model: 'DCD771' });
+    await s.store.saveLotDetail({ id: 2, brand: 'DeWalt', model: 'DCD771' });
+
+    const [addStatus, addBody] = await send(s, 'POST', {
+      lotId: 1,
+      name: 'Chuck size',
+      value: '1/2 in',
+    });
+    expect(addStatus).toBe(200);
+    expect(addBody.lots).toEqual([
+      { id: 1, manualAttrs: { 'Chuck size': ['1/2 in'] } },
+      { id: 2, manualAttrs: { 'Chuck size': ['1/2 in'] } },
+    ]);
+
+    const [aliasStatus, aliasBody] = await send(s, 'POST', {
+      lotId: 3,
+      name: 'Wire Gauge',
+      value: '1/0',
+    });
+    expect(aliasStatus).toBe(200);
+    expect(aliasBody.lots).toEqual([{ id: 3, manualAttrs: { Gauge: ['1/0'] } }]);
+
+    const [delStatus, delBody] = await send(s, 'DELETE', {
+      lotId: 2,
+      name: 'Chuck size',
+      value: '1/2 in',
+    });
+    expect(delStatus).toBe(200);
+    expect(delBody.lots).toEqual([
+      { id: 1, manualAttrs: null },
+      { id: 2, manualAttrs: null },
+    ]);
+
+    expect((await send(s, 'POST', { lotId: 99, name: 'Color', value: 'Red' }))[0]).toBe(404);
+    expect((await send(s, 'POST', { lotId: 1, name: '   ', value: 'Red' }))[0]).toBe(400);
+  });
+});
+
 describe('/api/history', () => {
   test('closed lots matching an open lot, most recent first', async () => {
     const { request, store } = await setup();

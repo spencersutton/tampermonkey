@@ -483,6 +483,39 @@ export function createApp(deps: Deps) {
       seq: await store.seq(),
     });
   });
+  const parseManualAttrBody = async (req: Request) => {
+    const body = await readJson(req);
+    const id = prop(body, 'lotId');
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0 || id > MAX_ID) {
+      throw new BadRequest('Expected a positive integer lotId');
+    }
+    const rawName = prop(body, 'name');
+    const rawValue = prop(body, 'value');
+    const name = typeof rawName === 'string' ? rawName.trim() : '';
+    const value = typeof rawValue === 'string' ? rawValue.trim() : '';
+    if (!name || name.length > 65 || UNPRINTABLE.test(name)) {
+      throw new BadRequest('Attribute name must be 1 to 65 characters');
+    }
+    if (!value || value.length > 100 || UNPRINTABLE.test(value)) {
+      throw new BadRequest('Attribute value must be 1 to 100 characters');
+    }
+    const lot = await store.lot(id);
+    return { lot, name, value };
+  };
+  app.post('/api/manual-attr', async c => {
+    const { lot, name, value } = await parseManualAttrBody(c.req.raw);
+    if (!lot) {
+      return error(404, 'No such catalog lot');
+    }
+    return json(await store.addManualAttr(lot, name, value));
+  });
+  app.delete('/api/manual-attr', async c => {
+    const { lot, name, value } = await parseManualAttrBody(c.req.raw);
+    if (!lot) {
+      return error(404, 'No such catalog lot');
+    }
+    return json(await store.deleteManualAttr(lot, name, value));
+  });
   app.post('/api/item-type/regenerate', async c => {
     const body = await readJson(c.req.raw);
     const id = prop(body, 'lotId');

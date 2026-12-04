@@ -1,5 +1,6 @@
 // Thin HTTP client for both the tlx server's /api endpoints and the proxied
 // site JSON API under /backend (which adds the server's login token).
+import type { Attrs } from '../../shared/attrs';
 import type { ClosedBrowseResult, ClosedLotDetailReply } from '../../shared/closed';
 import type { LotMetadata, RawLotDetail } from '../../shared/lot';
 import type { ClosedSection } from '../logic/history';
@@ -45,7 +46,7 @@ function send(
 
 /** Call a tlx server /api endpoint with a timeout and parse its JSON reply. */
 async function callServer<T>(
-  method: 'GET' | 'POST' | 'PUT',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
@@ -144,6 +145,17 @@ export const saveItemType = (lotId: number, itemType: string) =>
     lotId,
     itemType,
   });
+
+export interface ManualAttrReply {
+  lots: { id: number; manualAttrs: Attrs | null }[];
+  seq: number;
+}
+
+export const saveManualAttr = (lotId: number, name: string, value: string) =>
+  callServer<ManualAttrReply>('POST', '/api/manual-attr', { lotId, name, value });
+
+export const removeManualAttr = (lotId: number, name: string, value: string) =>
+  callServer<ManualAttrReply>('DELETE', '/api/manual-attr', { lotId, name, value });
 
 export const regenerateItemType = (lotId: number) =>
   callServer<{ lotIds: number[]; itemType: string; seq: number }>(

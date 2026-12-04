@@ -54,7 +54,7 @@ const ATTR_ALIASES: Record<string, string> = {
   'wire gauge': 'Gauge',
 };
 
-const canonicalAttrName = (name: string) => ATTR_ALIASES[name.toLowerCase()] ?? name;
+export const canonicalAttrName = (name: string) => ATTR_ALIASES[name.toLowerCase()] ?? name;
 
 /**
  * Build the canonical lowercase selection key (`"<name>:<value>"`) for an attribute value, used in

@@ -230,9 +230,66 @@
   mask-image: linear-gradient(to bottom, #000 62%, transparent);
 }
 
-.lot-attrs-toggle {
-  margin: 4px 0 0 -6px;
+.lot-attrs-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.lot-attrs-toggle,
+.lot-attrs-add {
+  margin-left: -6px;
   padding: 2px 6px;
+  font-size: 12.5px;
+}
+
+.lot-attrs-toggle + .lot-attrs-add {
+  margin-left: 0;
+}
+
+.lot-attr-del {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.lot-attr-del:hover {
+  color: var(--bad);
+}
+
+.lot-attr-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.lot-attr-form input {
+  flex: 1 1 110px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.lot-attr-form .btn {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.lot-attr-form .btn-text {
+  padding: 4px 6px;
   font-size: 12.5px;
 }
 
