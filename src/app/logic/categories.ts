@@ -1,6 +1,7 @@
 import type { CustomCategory } from '../../shared/keys';
 import { collator } from '../../shared/sortKey';
 import {
+  CATEGORY_PATH_SEP,
   categoryIndex,
   categoryPath,
   compareCategoryNames,
@@ -102,6 +103,32 @@ export const groupFacets = (g: CategoryGroup): Facet<string>[] => [
   g.facet,
   ...g.subs.flatMap(groupFacets),
 ];
+
+/**
+ * Split the category tree into visible groups (hidden subtrees pruned at any level) and hidden
+ * groups (each pruned of hidden descendants, which are listed on their own). A nested hidden
+ * group's label is its full path, e.g. "Tools › Drills".
+ */
+export function splitHiddenCategories(
+  groups: readonly CategoryGroup[],
+  hidden: ReadonlySet<string>,
+): { visible: CategoryGroup[]; hidden: CategoryGroup[] } {
+  const hiddenGroups: CategoryGroup[] = [];
+  const prune = (list: readonly CategoryGroup[], path: readonly string[]): CategoryGroup[] =>
+    list.flatMap(g => {
+      const here = [...path, g.facet.label];
+      const subs = prune(g.subs, here);
+      if (hidden.has(g.facet.value)) {
+        hiddenGroups.push({
+          facet: { ...g.facet, label: here.join(CATEGORY_PATH_SEP) },
+          subs,
+        });
+        return [];
+      }
+      return [{ ...g, subs }];
+    });
+  return { visible: prune(groups, []), hidden: hiddenGroups };
+}
 
 /** Filter values for selecting a category: itself plus any nested subcategories. */
 export function categorySelection(value: string, facets: Facets): string[] {
@@ -211,11 +238,10 @@ export function syncCategoryCollapse(
   }
   if (selected.length > 0 && hiddenCategories.length > 0 && next[HIDDEN_CATEGORIES_COLLAPSE_ID]) {
     const selectedSet = selected.toSet();
-    const hiddenSet = hiddenCategories.toSet();
     const hasSelectedHidden =
       hiddenCategories.some(v => selectedSet.has(v)) ||
-      groups.some(
-        g => hiddenSet.has(g.facet.value) && groupFacets(g).some(f => selectedSet.has(f.value)),
+      splitHiddenCategories(groups, hiddenCategories.toSet()).hidden.some(g =>
+        groupFacets(g).some(f => selectedSet.has(f.value)),
       );
     if (hasSelectedHidden) {
       next[HIDDEN_CATEGORIES_COLLAPSE_ID] = false;
@@ -690,13 +716,7 @@ export function computeCategoryUpdates(
   }
 
   if (snapshot.hiddenCategories?.length) {
-    const nested = categories
-      .filter(c => c.parent)
-      .map(customCategoryValue)
-      .toSet();
-    const nextHidden = fix(snapshot.hiddenCategories)
-      .filter(v => !nested.has(v))
-      .toUnique();
+    const nextHidden = fix(snapshot.hiddenCategories).toUnique();
     if (
       nextHidden.length !== snapshot.hiddenCategories.length ||
       nextHidden.some((v, i) => v !== snapshot.hiddenCategories![i])

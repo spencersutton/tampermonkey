@@ -10,6 +10,7 @@ import {
   groupCategories,
   groupFacets,
   HIDDEN_CATEGORIES_COLLAPSE_ID,
+  splitHiddenCategories,
   syncCategoryCollapse,
   type CategoryGroup,
 } from '../../logic/categories';
@@ -234,9 +235,11 @@ function CategoryTreeNode(props: {
   collapsed: Record<string, boolean>;
   setCollapsed: (next: Record<string, boolean>) => void;
   hidden?: boolean;
-  onToggleHide?: () => void;
+  onToggleHide?: (() => void) | undefined;
+  onHideSub?: ((sub: CategoryGroup) => void) | undefined;
 }) {
-  const { group, selected, onChange, collapsed, setCollapsed, hidden, onToggleHide } = props;
+  const { group, selected, onChange, collapsed, setCollapsed, hidden, onToggleHide, onHideSub } =
+    props;
   const isExact = (values: string[]) =>
     values.length > 0 &&
     selected.length === values.length &&
@@ -352,6 +355,8 @@ function CategoryTreeNode(props: {
               onChange={onChange}
               collapsed={collapsed}
               setCollapsed={setCollapsed}
+              onToggleHide={onHideSub && (() => onHideSub(sub))}
+              onHideSub={onHideSub}
             />
           ))}
           {showOwn && (
@@ -396,8 +401,10 @@ function CategoryTree(props: {
       setCollapsed(next);
     }
   }, [selectedKey, focusedKey, hiddenKey, hasGroups]);
-  const visibleGroups = groups.filter(g => !hiddenSet.has(g.facet.value));
-  const presentHidden = groups.filter(g => hiddenSet.has(g.facet.value));
+  const { visible: visibleGroups, hidden: presentHidden } = splitHiddenCategories(
+    groups,
+    hiddenSet,
+  );
   const presentHiddenValues = presentHidden.map(g => g.facet.value).toSet();
   const customByValue = new Map(
     getSetting(KEYS.customCategories).map(c => [customCategoryValue(c), c.name]),
@@ -414,6 +421,11 @@ function CategoryTree(props: {
     0,
   );
   const hiddenOpen = !collapsed[HIDDEN_CATEGORIES_COLLAPSE_ID];
+  const hideGroup = (g: CategoryGroup) =>
+    hideCategory(
+      g.facet.value,
+      groupFacets(g).map(f => f.value),
+    );
 
   return (
     <div class="cat-tree" role="navigation" aria-label="Categories">
@@ -434,12 +446,8 @@ function CategoryTree(props: {
           onChange={onChange}
           collapsed={collapsed}
           setCollapsed={setCollapsed}
-          onToggleHide={() =>
-            hideCategory(
-              g.facet.value,
-              groupFacets(g).map(f => f.value),
-            )
-          }
+          onToggleHide={() => hideGroup(g)}
+          onHideSub={hideGroup}
         />
       ))}
       {hiddenGroups.length > 0 && (
@@ -478,6 +486,7 @@ function CategoryTree(props: {
                   setCollapsed={setCollapsed}
                   hidden
                   onToggleHide={() => unhideCategory(g.facet.value)}
+                  onHideSub={hideGroup}
                 />
               ))}
             </CollapseRail>

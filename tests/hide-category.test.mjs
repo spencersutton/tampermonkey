@@ -279,4 +279,23 @@ test('hiding a top-level category excludes its lots and subcategories from All c
   assert.deepEqual(getSetting(KEYS.hiddenCategories), ['baby', 'custom:topcustom']);
   unhideAllCategories();
   assert.deepEqual(getSetting(KEYS.hiddenCategories), []);
+
+  // Hiding a subcategory hides only its lots (and its own subcategories), not its parent's.
+  hideCategory('custom:strollers', ['custom:strollers']);
+  assert.deepEqual(visibleIds(), [1, 3, 4, 5]);
+  const subSug = suggest(
+    'Fixture',
+    facets,
+    catalog,
+    now,
+    {},
+    undefined,
+    false,
+    getSetting(KEYS.hiddenCategories),
+    getSetting(KEYS.customCategories),
+  );
+  assert.deepEqual(
+    subSug.lots.map(l => l.id),
+    [1, 3, 4, 5],
+  );
 });

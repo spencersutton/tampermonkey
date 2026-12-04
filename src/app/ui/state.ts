@@ -239,7 +239,7 @@ export function hideItemType(type: string, from?: EventTarget | null, temporary 
   }
 }
 
-/** Hide a top-level category from "All categories"; deselects it if currently selected. */
+/** Hide a category (at any level) from "All categories"; deselects it if currently selected. */
 export function hideCategory(value: string, groupValues: string[] = [value]) {
   const cur = getSetting(KEYS.hiddenCategories);
   const next = cur.includes(value) ? cur : [...cur, value];
@@ -254,7 +254,7 @@ export function hideCategory(value: string, groupValues: string[] = [value]) {
   });
 }
 
-/** Unhide a previously hidden top-level category. */
+/** Unhide a previously hidden category. */
 export function unhideCategory(value: string) {
   const cur = getSetting(KEYS.hiddenCategories);
   if (cur.includes(value)) {

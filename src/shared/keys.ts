@@ -15,7 +15,7 @@ export const KEYS = {
   savedSearches: 'tlxSavedSearches', // SavedSearch[] (see app/view.ts)
   accountPickup: 'tlxAccountPickup', // { id, name, at } – pickup location from the account, cached a day
   customCategories: 'tlxCustomCategories', // CustomCategory[] – item types that move lots into a category of their own
-  hiddenCategories: 'tlxHiddenCategories', // string[] – top-level category values hidden from "All categories"
+  hiddenCategories: 'tlxHiddenCategories', // string[] – category values (any level) hidden, with their subcategories, from "All categories"
   pinnedAttrs: 'tlxPinnedAttrs', // string[] – canonical lowercase attribute group keys always shown in the attribute bar
   lastCategory: 'tlxLastCategory', // last category used or created in this browser
   titleLines: 'tlxTitleLines', // number – lines of a lot title shown in the grid before it's cut off; 0 = no limit

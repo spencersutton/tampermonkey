@@ -32,6 +32,11 @@ committing.
   (use `.slice()` if iterating a snapshot while mutating), and avoid mutating a
   captured flag inside callbacks like `.map()` or `batch()` (triggers
   `no-unnecessary-condition`).
+- `tsconfig` sets `exactOptionalPropertyTypes`: optional props that may be
+  passed a possibly-undefined value need an explicit `| undefined`.
+- `KEYS.hiddenCategories` may hold category values at any depth; a lot is
+  hidden when its category or any ancestor is (`inHiddenCategory()` in
+  `view.ts`; tree split by `splitHiddenCategories()` in `categories.ts`).
 
 ## Architecture & conventions
 

@@ -383,29 +383,22 @@ export function categoryIndex(lot: Lot, { byType }: CompiledCategories): number 
 
 const compiledCategories = memoLast(compileCategories);
 
-/** Top-level category value for `value` (its root site category or top-level custom category). */
-export function topLevelCategoryValue(
+/** Whether category `value` or any of its ancestor categories is in `hidden`. */
+export function inHiddenCategory(
   value: string,
   byValue: ReadonlyMap<string, CustomCategory>,
-): string {
-  if (!isCustomCategory(value)) {
-    return value;
-  }
-  let cur = value;
-  const seen = new Set([cur]);
-  let parent = byValue.get(cur)?.parent;
-  while (parent && !seen.has(parent)) {
-    seen.add(parent);
-    if (!isCustomCategory(parent)) {
-      return parent;
+  hidden: ReadonlySet<string>,
+): boolean {
+  let cur: string | undefined = value;
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur)) {
+    if (hidden.has(cur)) {
+      return true;
     }
-    if (!byValue.has(parent)) {
-      break;
-    }
-    cur = parent;
-    parent = byValue.get(cur)?.parent;
+    seen.add(cur);
+    cur = isCustomCategory(cur) ? byValue.get(cur)?.parent : undefined;
   }
-  return cur;
+  return false;
 }
 
 /** The lot's category: its custom category (see categoryIndex) if any, else the site's. */
@@ -995,7 +988,7 @@ function makePredicates(
   } else if (!v.mine && hiddenCategories?.length) {
     const hiddenSet = hiddenCategories.toSet();
     const { byValue } = compiledCategories(customCategories ?? []);
-    dims.push(['category', r => !hiddenSet.has(topLevelCategoryValue(r.category.value, byValue))]);
+    dims.push(['category', r => !inHiddenCategory(r.category.value, byValue, hiddenSet)]);
   }
   if (v.conditions.length) {
     const condition = oneOf(v.conditions);

@@ -10,7 +10,7 @@ import {
   categoryOf,
   compileCategories,
   makeSearch,
-  topLevelCategoryValue,
+  inHiddenCategory,
   type Facet,
   type Facets,
 } from './view';
@@ -118,7 +118,7 @@ export function suggest(
     }
     if (
       byValue &&
-      hiddenCatSet.has(topLevelCategoryValue(categoryOf(lot, customCategories).value, byValue))
+      inHiddenCategory(categoryOf(lot, customCategories).value, byValue, hiddenCatSet)
     ) {
       continue;
     }

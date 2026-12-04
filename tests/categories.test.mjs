@@ -18,7 +18,7 @@ const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { DEFAULT_VIEW, computeFacets, suggestName } =
   await vite.ssrLoadModule('/src/app/logic/view.ts');
-const { groupCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
+const { groupCategories, splitHiddenCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
   '/src/app/logic/categories.ts',
 );
 const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
@@ -274,7 +274,36 @@ test('saveCustomCategories updates hiddenCategories on rename, deletion, and rep
       ['B', null],
     ]),
   );
-  assert.deepEqual(getSetting(KEYS.hiddenCategories), ['pets', 'custom:A2']);
+  assert.deepEqual(getSetting(KEYS.hiddenCategories), ['pets', 'custom:A2', 'custom:C']);
+});
+
+test('splitHiddenCategories prunes hidden subcategories at any level and labels them by path', () => {
+  const groups = groupCategories(
+    facetsFor(
+      [
+        facet('Tools', 1, 'tools'),
+        facet('Drills', 1, 'custom:drills', 'tools'),
+        facet('Cordless', 1, 'custom:cordless', 'custom:drills'),
+        facet('Saws', 1, 'custom:saws', 'tools'),
+      ],
+      [facet('Tools', 0, 'tools')],
+    ),
+  );
+  const { visible, hidden } = splitHiddenCategories(
+    groups,
+    new Set(['custom:drills', 'custom:cordless']),
+  );
+  assert.deepEqual(
+    visible.map(g => [g.facet.value, g.subs.map(s => s.facet.value)]),
+    [['tools', ['custom:saws']]],
+  );
+  assert.deepEqual(
+    hidden.map(g => [g.facet.label, g.subs.length]),
+    [
+      ['Tools › Drills › Cordless', 0],
+      ['Tools › Drills', 0],
+    ],
+  );
 });
 
 test('syncCategoryCollapse expands focused categories, collapses unfocused ones, and respects a collapsed Category menu', () => {
