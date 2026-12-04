@@ -225,6 +225,10 @@ export function HideFilterSection({
     ) {
       return;
     }
+    console.log(
+      `Pruning ${format.plural(prunePlan.removed.length, 'redundant filter')}:`,
+      prunePlan.removed,
+    );
     setWords(prunePlan.kept);
     toast('good', `Removed ${format.plural(prunePlan.removed.length, 'redundant filter')}`);
   };

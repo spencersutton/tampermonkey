@@ -302,6 +302,24 @@ test('HideFilterSection prune button ignores 0-match filters and only prunes red
   const pruneBtn = nodes(pruneTree).find(n => n.type === 'button' && textOf(n).includes('Prune'));
   assert.ok(pruneBtn);
   assert.equal(textOf(pruneBtn), 'Prune 1 redundant');
+
+  // Confirming logs the pruned patterns to the console and keeps 0-match patterns.
+  const origConfirm = globalThis.confirm;
+  const origLog = console.log;
+  const logged = [];
+  console.log = (...args) => logged.push(args);
+  try {
+    globalThis.confirm = () => false;
+    pruneBtn.props.onClick();
+    assert.deepEqual(logged, []);
+
+    globalThis.confirm = () => true;
+    pruneBtn.props.onClick();
+    assert.deepEqual(logged, [['Pruning 1 redundant filter:', ['cordless drill']]]);
+  } finally {
+    globalThis.confirm = origConfirm;
+    console.log = origLog;
+  }
 });
 
 test('LotCard is dimmed in the main catalog but not in the filtered lots view', async () => {
