@@ -3,6 +3,7 @@ import { dequal } from 'dequal';
 import {
   attrKey,
   attrNoneKey,
+  canonicalAttrName,
   compareAttrValues,
   extractAttrs,
   parseAttrKey,
@@ -1213,12 +1214,31 @@ export function computeFacets(
   };
 }
 
+/** All attribute groups present in the current results, sorted by lot count descending. */
+export function availableAttrGroups(
+  counts: FacetCounts,
+): { key: string; label: string; count: number }[] {
+  return [...counts.attrLots.entries()]
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => ({
+      key,
+      label: counts.attrLabels.get(key) ?? key.replace(/\b[a-z]/g, c => c.toUpperCase()),
+      count,
+    }))
+    .toSorted((a, b) => b.count - a.count || collator.compare(a.label, b.label));
+}
+
 /**
  * The filter lists with counts from the current results (each facet ignoring its own selection),
  * like a shop's sidebar. Every category, condition and location stays listed; item types and brands
  * list only those with results, plus any selected.
  */
-export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewState): Facets {
+export function contextualFacets(
+  all: Facets,
+  counts: FacetCounts,
+  view: ViewState,
+  pinnedAttrs: readonly string[] = [],
+): Facets {
   const recount = <T>(facets: Facet<T>[], m: Map<T, number>) =>
     facets.map(f => ({ ...f, count: m.get(f.value) ?? 0 }));
   const present = (facets: Facet<string>[], m: Map<string, number>, selected: string[]) => {
@@ -1232,7 +1252,8 @@ export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewSta
   };
 
   // Show contextual attribute facets only when narrowed (search, category, type, brand, or an
-  // active attribute) and when an attribute covers >= 25% of matching lots with >= 2 values.
+  // active attribute) and when an attribute covers >= 25% of matching lots with >= 2 values,
+  // unless the attribute is actively selected or pinned by the user.
   const selectedByGroup = new Map<string, string[]>();
   for (const key of view.attrs) {
     const parsed = parseAttrKey(key);
@@ -1240,6 +1261,10 @@ export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewSta
       selectedByGroup.getOrInsertComputed(parsed.name, () => []).push(key);
     }
   }
+  const pinnedSet = pinnedAttrs
+    .map(k => canonicalAttrName(k.trim()).toLowerCase())
+    .filter(Boolean)
+    .toSet();
   const narrowed = Boolean(
     view.search.trim() ||
     view.categories.length ||
@@ -1247,10 +1272,12 @@ export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewSta
     view.brands.length ||
     view.attrs.length,
   );
-  const groupKeys = [...counts.attr.keys(), ...selectedByGroup.keys()].toSet();
-  const attrGroups: (AttrFacetGroup & { selected: boolean; coverage: number })[] = [];
+  const groupKeys = [...counts.attr.keys(), ...selectedByGroup.keys(), ...pinnedSet].toSet();
+  const attrGroups: (AttrFacetGroup & { selected: boolean; pinned: boolean; coverage: number })[] =
+    [];
   for (const groupKey of groupKeys) {
     const selected = selectedByGroup.get(groupKey) ?? [];
+    const pinned = pinnedSet.has(groupKey);
     const valueMap = counts.attr.get(groupKey);
     const lotCount = counts.attrLots.get(groupKey) ?? 0;
     const distinct = valueMap ? valueMap.size : 0;
@@ -1260,7 +1287,7 @@ export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewSta
       counts.total > 0 &&
       lotCount / counts.total >= 0.25 &&
       distinct >= 2;
-    if (!selected.length && !relevant) {
+    if (!selected.length && !pinned && !relevant) {
       continue;
     }
     const label =
@@ -1287,18 +1314,24 @@ export function contextualFacets(all: Facets, counts: FacetCounts, view: ViewSta
       label,
       facets,
       selected: selected.length > 0,
+      pinned,
       coverage: lotCount,
     });
   }
-  attrGroups.sort(
-    (a, b) =>
-      Number(b.selected) - Number(a.selected) ||
-      b.coverage - a.coverage ||
-      collator.compare(a.label, b.label),
-  );
-  const selectedCount = attrGroups.filter(g => g.selected).length;
-  const attrs: AttrFacetGroup[] = attrGroups
-    .slice(0, Math.max(4, selectedCount))
+  const mustShow = attrGroups.filter(g => g.selected || g.pinned);
+  const autoOnly = attrGroups
+    .filter(g => !g.selected && !g.pinned)
+    .toSorted((a, b) => b.coverage - a.coverage || collator.compare(a.label, b.label));
+  const attrs: AttrFacetGroup[] = [
+    ...mustShow,
+    ...autoOnly.slice(0, Math.max(0, 4 - mustShow.length)),
+  ]
+    .toSorted(
+      (a, b) =>
+        Number(b.selected) - Number(a.selected) ||
+        b.coverage - a.coverage ||
+        collator.compare(a.label, b.label),
+    )
     .map(({ key, label, facets }) => ({ key, label, facets }));
 
   return {

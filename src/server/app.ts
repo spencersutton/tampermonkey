@@ -362,7 +362,10 @@ export function createApp(deps: Deps) {
     }
     const value = body['value'];
     if (
-      (key === KEYS.words || key === KEYS.filterTypes || key === KEYS.hiddenCategories) &&
+      (key === KEYS.words ||
+        key === KEYS.filterTypes ||
+        key === KEYS.hiddenCategories ||
+        key === KEYS.pinnedAttrs) &&
       (!Array.isArray(value) || !value.every(v => typeof v === 'string'))
     ) {
       throw new BadRequest(`Expected an array of strings for ${key}`);

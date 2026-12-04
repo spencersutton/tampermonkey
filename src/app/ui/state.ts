@@ -323,7 +323,12 @@ export const filterFacets = computed(() =>
 );
 /** The sidebar's filter options, counted among the current results (each ignoring its own filter). */
 export const sidebarFacets = computed(() =>
-  contextualFacets(filterFacets.value, gridView.value.facetCounts, storedView.value),
+  contextualFacets(
+    filterFacets.value,
+    gridView.value.facetCounts,
+    storedView.value,
+    getSetting(KEYS.pinnedAttrs),
+  ),
 );
 /** The search that produced the grid: the typed one, or its spelling correction. */
 export const effectiveSearch = computed(() =>

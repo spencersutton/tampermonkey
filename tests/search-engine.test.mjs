@@ -12,8 +12,15 @@ const vite = await createTestServer();
 after(() => vite.close());
 const search = await vite.ssrLoadModule('/src/shared/search.ts');
 const { attrNoneKey } = await vite.ssrLoadModule('/src/shared/attrs.ts');
-const { DEFAULT_VIEW, computeView, computeFacets, contextualFacets, normalizeView, savedFilters } =
-  await vite.ssrLoadModule('/src/app/logic/view.ts');
+const {
+  DEFAULT_VIEW,
+  availableAttrGroups,
+  computeView,
+  computeFacets,
+  contextualFacets,
+  normalizeView,
+  savedFilters,
+} = await vite.ssrLoadModule('/src/app/logic/view.ts');
 const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
 const { suggest } = await vite.ssrLoadModule('/src/app/logic/suggest.ts');
 const { navFromUrl, navToUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');
@@ -442,4 +449,54 @@ test('visible attributes include a "None" option for lots missing that attribute
   assert.deepEqual(titles(run(descItems, { ...pumpView, attrs: [attrNoneKey('Included')] })), [
     'Pump C',
   ]);
+});
+
+test('pinned attributes stay visible regardless of automatic criteria and sort by lot count', () => {
+  const items = [
+    lot('10 AWG Welding Cable Red', { itemType: 'cable' }),
+    lot('12 AWG Welding Cable Blue', { itemType: 'cable' }),
+    lot('Heavy Duty Black Cable', { itemType: 'cable' }),
+    lot('Extra Long White Cable', { itemType: 'cable' }),
+    lot('Green Cable 500W', { itemType: 'cable' }),
+    lot('Yellow Cable', { itemType: 'cable' }),
+    lot('Orange Cable', { itemType: 'cable' }),
+    lot('Brown Cable', { itemType: 'cable' }),
+    lot('Gray Cable', { itemType: 'cable' }),
+  ];
+  const all = computeFacets(items, now);
+
+  // Unfiltered: automatic criteria hides all attributes, but pinned ones still appear sorted by lot count.
+  const unfilteredCounts = run(items, DEFAULT_VIEW).facetCounts;
+  assert.deepEqual(
+    availableAttrGroups(unfilteredCounts).map(g => [g.key, g.count]),
+    [
+      ['color', 9],
+      ['gauge', 2],
+      ['watts', 1],
+    ],
+  );
+  const pinnedFacets = contextualFacets(all, unfilteredCounts, DEFAULT_VIEW, [
+    'watts',
+    'gauge',
+    'psi',
+  ]);
+  assert.deepEqual(
+    pinnedFacets.attrs.map(g => g.key),
+    ['gauge', 'watts', 'psi'],
+  );
+  // Even a pinned attribute with 0 matching lots stays visible with "None".
+  assert.deepEqual(
+    pinnedFacets.attrs.find(g => g.key === 'psi').facets.map(f => [f.label, f.count]),
+    [['None', 9]],
+  );
+
+  // Narrowed: pinned attributes combine with automatic ones, sorted by lot count descending.
+  const cableView = { ...DEFAULT_VIEW, types: ['cable'] };
+  const narrowedFacets = contextualFacets(all, run(items, cableView).facetCounts, cableView, [
+    'watts',
+  ]);
+  assert.deepEqual(
+    narrowedFacets.attrs.map(g => g.key),
+    ['color', 'watts'],
+  );
 });
