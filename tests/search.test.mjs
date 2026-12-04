@@ -94,27 +94,39 @@ test('ordinary search spans title, lot number, brand and model with AND semantic
 
 test('brand/model qualifiers restrict matching to their fields, with optional spaces and quotes', () => {
   for (const query of [
-    'brand:black',
-    'BRAND: BLACK',
+    'brand:"Black & Decker"',
+    'BRAND: "black & decker"',
     'model:bcd-700',
     'model: "BCD-700 XL"',
     'brand:"Black & Decker" model:700 drill',
     'drill brand: "Black & Decker" model: XL',
-    'brand:black brand:decker',
+    'brand:"  Black  &  Decker  "',
   ]) {
     assert.equal(matches(query), true, query);
   }
   for (const query of [
+    'brand:black',
+    'BRAND: BLACK',
+    'brand:black brand:decker',
+    'brand:"Black &"',
     'brand:drill',
     'model:black',
     'brand:700',
     'brand:',
     'model:',
     'brand:""',
+    'brand:"   "',
     'brand:"Unknown Brand"',
   ]) {
     assert.equal(matches(query), false, query);
   }
+  assert.equal(matches('brand:dewalt', fixture({ brand: ' DEWALT ' })), true);
+  assert.equal(matches('brand:ge', fixture({ brand: 'GE' })), true);
+  assert.equal(matches('brand:ge', fixture({ brand: 'GE Appliances' })), false);
+  assert.equal(matches('drill -brand:black'), true, 'negated brand: requires an exact match');
+  assert.equal(matches('drill -brand:"black & decker"'), false);
+  assert.equal(matches('drill -brand:ge', fixture({ brand: 'GE' })), false);
+  assert.equal(matches('drill -brand:ge', fixture({ brand: 'GE Appliances' })), true);
   assert.equal(matches('brand:dewalt', fixture({ title: 'DeWalt drill', brand: null })), false);
   assert.equal(matches('model:700', fixture({ title: 'BCD-700 drill', model: null })), false);
   assert.equal(
@@ -147,17 +159,20 @@ test('quoted search values support literal quotes and backslashes', () => {
 });
 
 test('search still intersects with category and price filters', () => {
-  assert.equal(matches('brand:black', fixture(), { categories: ['tools'], priceMax: 20 }), true);
-  assert.equal(matches('brand:black', fixture(), { categories: ['garden'] }), false);
-  assert.equal(matches('brand:black', fixture(), { priceMax: 19 }), false);
+  assert.equal(
+    matches('brand:"Black & Decker"', fixture(), { categories: ['tools'], priceMax: 20 }),
+    true,
+  );
+  assert.equal(matches('brand:"Black & Decker"', fixture(), { categories: ['garden'] }), false);
+  assert.equal(matches('brand:"Black & Decker"', fixture(), { priceMax: 19 }), false);
 });
 
 test('newer detail maps override stale lot fields, including explicitly missing values', () => {
   const details = { brands: new Map([[1, 'DeWalt']]), models: new Map([[1, null]]) };
   assert.equal(matches('brand:dewalt', fixture(), {}, details), true);
-  assert.equal(matches('brand:black', fixture(), {}, details), false);
+  assert.equal(matches('brand:"Black & Decker"', fixture(), {}, details), false);
   assert.equal(matches('model:700', fixture(), {}, details), false);
-  assert.equal(matches('brand:black', fixture({ id: 2 }), {}, details), true);
+  assert.equal(matches('brand:"Black & Decker"', fixture({ id: 2 }), {}, details), true);
 });
 
 test('cached details and subsequent changes update grid and saved-search counts without fetching', t => {

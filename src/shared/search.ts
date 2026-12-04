@@ -4,7 +4,8 @@
 // Query syntax (case-insensitive, every term must match):
 //   cordless drill           words anywhere in title, lot number, brand, model or item type
 //   "cordless drill"         an exact phrase
-//   brand:dewalt model:dcd   restrict a term to one field (quote multi-word values)
+//   brand:dewalt             exact (case-insensitive) brand match (quote multi-word values)
+//   model:dcd                restrict a term to the model
 //   type:"pressure washer"   restrict a term to the item type
 //   desc:brushless           restrict a term to the lot description
 //   -refurbished             exclude lots containing the word
@@ -133,12 +134,18 @@ export interface PreparedDoc {
 }
 
 const stemWords = (text: string) => text.replace(/[\p{L}\p{N}]+/gu, stem);
+const normalizeBrand = (s: string) => s.trim().replace(/\s+/g, ' ');
+
+function brandMatches(docBrand: string, queryBrand: string): boolean {
+  const wanted = normalizeBrand(queryBrand);
+  return Boolean(wanted) && docBrand === wanted;
+}
 
 export function prepareDoc(doc: SearchDoc): PreparedDoc {
   // Fields are typed as present, but stored lots from older servers can lack them.
   const title = ((doc.title as string | undefined) ?? '').toLowerCase();
   const lotNumber = ((doc.lotNumber as string | undefined) ?? '').toLowerCase();
-  const brand = (doc.brand ?? '').toLowerCase();
+  const brand = normalizeBrand((doc.brand ?? '').toLowerCase());
   const model = (doc.model ?? '').toLowerCase();
   const itemType = (doc.itemType ?? '').toLowerCase();
   const description = (doc.description ?? '').toLowerCase();
@@ -178,8 +185,11 @@ function termFieldScore(term: Term, text: string, stems: string | undefined, wei
   if (!text) {
     return 0;
   }
+  if (term.field === 'brand') {
+    return brandMatches(text, term.value) ? weight : 0;
+  }
   const exact = termQuality(text, term.value);
-  if (term.phrase || term.field === 'brand' || term.field === 'model') {
+  if (term.phrase || term.field === 'model') {
     return exact * weight;
   }
   let best = exact;
@@ -247,6 +257,12 @@ export function compileQuery(query: string, opts: SearchOptions = {}): CompiledQ
         total += s;
       }
       for (const term of negative) {
+        if (term.field === 'brand') {
+          if (brandMatches(doc.brand, term.value)) {
+            return null;
+          }
+          continue;
+        }
         const allText = includeDesc ? doc.allWithDesc : doc.all;
         const text = term.field ? doc[FIELD_OF[term.field]] : allText;
         if (matchQuality(text, term.value) >= 0.7) {
