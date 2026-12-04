@@ -558,6 +558,62 @@ export function sortCategoryChoices(
   );
 }
 
+/**
+ * Filter and rank category choices for the quick type-to-category menu. With an empty query, boosts
+ * `preferredValue` (last used) then `currentValue` to the top. With a query, requires every
+ * whitespace-separated word to match the full path and ranks exact/prefix/name matches ahead of
+ * ancestor-path matches.
+ */
+export function filterCategoryChoices(
+  choices: readonly CustomCategory[],
+  query: string,
+  cats: readonly CustomCategory[],
+  siteLabels?: ReadonlyMap<string, string>,
+  preferredValue?: string | null,
+  currentValue?: string | null,
+): CustomCategory[] {
+  const trimmed = query.trim().toLowerCase();
+  const tokens = trimmed ? trimmed.split(/\s+/) : [];
+  if (!tokens.length) {
+    const boost = (c: CustomCategory) => {
+      const v = customCategoryValue(c);
+      if (preferredValue && v === preferredValue) {
+        return 0;
+      }
+      if (currentValue && v === currentValue) {
+        return 1;
+      }
+      return 2;
+    };
+    return choices.toSorted((a, b) => boost(a) - boost(b));
+  }
+  const ranked: { cat: CustomCategory; tier: number; preferred: boolean; index: number }[] = [];
+  for (const [index, cat] of choices.entries()) {
+    const path = categoryPath(cat, cats, siteLabels).toLowerCase();
+    if (!tokens.every(tok => path.includes(tok))) {
+      continue;
+    }
+    const name = cat.name.trim().toLowerCase();
+    let tier = 3;
+    if (name === trimmed) {
+      tier = 0;
+    } else if (name.startsWith(trimmed)) {
+      tier = 1;
+    } else if (tokens.every(tok => name.includes(tok))) {
+      tier = 2;
+    }
+    ranked.push({
+      cat,
+      tier,
+      preferred: Boolean(preferredValue && customCategoryValue(cat) === preferredValue),
+      index,
+    });
+  }
+  return ranked
+    .toSorted((a, b) => a.tier - b.tier || +b.preferred - +a.preferred || a.index - b.index)
+    .map(r => r.cat);
+}
+
 export function defaultCategoryName(type: string): string {
   return categoryName(type);
 }

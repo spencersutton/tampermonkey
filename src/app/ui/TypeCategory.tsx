@@ -1,23 +1,49 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import * as format from '../../shared/format';
-import { KEYS } from '../../shared/keys';
-// Dialog behind the + button next to the item type on a lot card: make a custom category of
-// that type (plus any similar types picked), or add the types to an existing one.
+import { KEYS, type CustomCategory } from '../../shared/keys';
+// Quick command-palette dialog behind the + button next to the item type on a lot card:
+// pick an existing category or create a new one (optionally with similar item types) in one step.
 import {
   categoryError,
   defaultCategoryName,
   defaultCategoryParent,
+  filterCategoryChoices,
   findSimilarTypes,
   planTypeCategory,
   siteCategoriesFromLots,
   sortCategoryChoices,
 } from '../logic/categories';
-import { categoryIndex, categoryPath, compileCategories, customCategoryValue } from '../logic/view';
+import {
+  CATEGORY_PATH_SEP,
+  categoryIndex,
+  categoryPath,
+  compileCategories,
+  customCategoryValue,
+} from '../logic/view';
 import { saveCustomCategories } from '../server/categories';
 import { getSetting, setSetting } from '../server/settings';
 import { toast } from '../server/toast';
 import { Dialog } from './Dialog';
+import { Icon } from './icons';
+
+const CREATE_KEY = '__create__';
+
+type Option =
+  | { key: string; kind: 'add'; category: CustomCategory; path: string }
+  | { key: typeof CREATE_KEY; kind: 'new'; name: string };
+
+/** Split "Tools › Power › Drills" into muted ancestor prefix and leaf name. */
+function splitPath(path: string): { prefix: string; leaf: string } {
+  const idx = path.lastIndexOf(CATEGORY_PATH_SEP);
+  if (idx < 0) {
+    return { prefix: '', leaf: path };
+  }
+  return {
+    prefix: path.slice(0, idx + CATEGORY_PATH_SEP.length),
+    leaf: path.slice(idx + CATEGORY_PATH_SEP.length),
+  };
+}
 
 export function TypeCategory({
   lot,
@@ -32,6 +58,9 @@ export function TypeCategory({
   const site = lot.category;
   const cats = getSetting(KEYS.customCategories);
   const lastCategory = getSetting(KEYS.lastCategory);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
   const siteCategories = useMemo(() => {
     const list = siteCategoriesFromLots(lots);
     if (!list.some(s => s.value === site.value)) {
@@ -43,51 +72,112 @@ export function TypeCategory({
     () => new Map(siteCategories.map(s => [s.value, s.label])),
     [siteCategories],
   );
-  // The lot's custom category is the default parent.
+
+  // The lot's custom category (if any) and the last-used category.
   const current = cats[categoryIndex(lot, compileCategories(cats))];
+  const currentValue = current ? customCategoryValue(current) : null;
+  const last = cats.find(c => customCategoryValue(c) === lastCategory || c.name === lastCategory);
+  const lastValue = last ? customCategoryValue(last) : null;
+
   // Categories nested under this lot's site category first, then A–Z.
   const choices = useMemo(
     () => sortCategoryChoices(cats, site.value, siteLabels),
     [cats, site.value, siteLabels],
   );
-  const preferred =
-    cats.find(c => customCategoryValue(c) === lastCategory || c.name === lastCategory) ??
-    current ??
-    choices[0];
-  const [mode, setMode] = useState<'new' | 'add'>(() => (cats.length ? 'add' : 'new'));
-  const preferredValue = preferred ? customCategoryValue(preferred) : '';
-  const [selectedCategory, setPick] = useState(preferredValue);
-  const [categorySearch, setCategorySearch] = useState('');
-  const labelOf = (c: (typeof cats)[number]) => categoryPath(c, cats, siteLabels);
-  const filteredChoices = choices.filter(c =>
-    labelOf(c).toLowerCase().includes(categorySearch.trim().toLowerCase()),
-  );
-  let selected = preferredValue;
-  if (cats.some(c => customCategoryValue(c) === selectedCategory)) {
-    selected = selectedCategory;
-  }
-  const pick = filteredChoices.some(c => customCategoryValue(c) === selected) ? selected : '';
+  const [query, setQuery] = useState('');
   const [parent, setParent] = useState<string | null>(() =>
     defaultCategoryParent(current, site.value),
   );
-  const [name, setName] = useState(() => defaultCategoryName(type));
   const [extra, setExtra] = useState<string[]>([]);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
 
-  const existing = mode === 'add' ? cats.find(c => customCategoryValue(c) === pick) : undefined;
-  // Other types sharing a word with this one, those sharing its last word ("washer") first.
-  const similar = useMemo(() => findSimilarTypes(lots, type), [lots, type]);
+  const labelOf = (c: CustomCategory) => categoryPath(c, cats, siteLabels);
+  const parentLabel = useMemo(() => {
+    if (!parent) {
+      return 'Top level';
+    }
+    const custom = cats.find(c => customCategoryValue(c) === parent);
+    if (custom) {
+      return categoryPath(custom, cats, siteLabels);
+    }
+    return siteLabels.get(parent) ?? parent;
+  }, [parent, cats, siteLabels]);
 
-  // The categories after saving, and the open lots the target would then take.
-  const { next, target, taken, losing, types } = useMemo(
-    () => planTypeCategory({ cats, mode, existing, name, parent, type, extra, lots }),
-    [cats, mode, existing, name, parent, type, extra, lots],
+  const filtered = useMemo(
+    () => filterCategoryChoices(choices, query, cats, siteLabels, lastValue, currentValue),
+    [choices, query, cats, siteLabels, lastValue, currentValue],
   );
 
-  const error = categoryError(mode, existing, name, cats, parent);
-  const save = () => {
-    if (error) {
+  const newName = query.trim() || defaultCategoryName(type);
+  const createError = categoryError('new', undefined, newName, cats, parent);
+  const canCreate = createError === null;
+
+  const options = useMemo<Option[]>(() => {
+    const list: Option[] = filtered.map(category => ({
+      key: customCategoryValue(category),
+      kind: 'add',
+      category,
+      path: categoryPath(category, cats, siteLabels),
+    }));
+    if (canCreate) {
+      list.push({ key: CREATE_KEY, kind: 'new', name: newName });
+    }
+    return list;
+  }, [filtered, cats, siteLabels, canCreate, newName]);
+
+  const activeOption =
+    (activeKey ? options.find(o => o.key === activeKey) : undefined) ?? options[0] ?? null;
+  const activeIndex = activeOption ? options.indexOf(activeOption) : -1;
+
+  const mainCount = useMemo(() => lots.filter(l => l.itemType === type).length, [lots, type]);
+  const similar = useMemo(() => findSimilarTypes(lots, type), [lots, type]);
+
+  // Preview the impact of the currently highlighted option.
+  const preview = useMemo(() => {
+    if (!activeOption) {
+      return null;
+    }
+    return planTypeCategory({
+      cats,
+      mode: activeOption.kind,
+      existing: activeOption.kind === 'add' ? activeOption.category : undefined,
+      name: activeOption.kind === 'new' ? activeOption.name : '',
+      parent: activeOption.kind === 'new' ? parent : null,
+      type,
+      extra,
+      lots,
+    });
+  }, [cats, activeOption, parent, type, extra, lots]);
+
+  useEffect(() => {
+    const activeEl = listRef.current?.querySelector('.is-active');
+    if (activeEl instanceof HTMLElement && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeOption?.key]);
+
+  const commit = (option: Option) => {
+    const existing = option.kind === 'add' ? option.category : undefined;
+    const err = categoryError(
+      option.kind,
+      existing,
+      option.kind === 'new' ? option.name : '',
+      cats,
+      option.kind === 'new' ? parent : null,
+    );
+    if (err) {
       return;
     }
+    const { next, target, taken } = planTypeCategory({
+      cats,
+      mode: option.kind,
+      existing,
+      name: option.kind === 'new' ? option.name : '',
+      parent: option.kind === 'new' ? parent : null,
+      type,
+      extra,
+      lots,
+    });
     const category = next[target];
     if (!category) {
       throw new Error('Selected category is missing');
@@ -101,23 +191,56 @@ export function TypeCategory({
     onClose();
   };
 
+  const moveActive = (delta: number) => {
+    if (!options.length) {
+      return;
+    }
+    const idx = activeIndex < 0 ? 0 : (activeIndex + delta + options.length) % options.length;
+    setActiveKey(options[idx]!.key);
+  };
+
+  const startSubcategory = (parentValue: string) => {
+    setParent(parentValue);
+    setQuery('');
+    setActiveKey(CREATE_KEY);
+    inputRef.current?.focus();
+  };
+
+  const allSimilarSelected = similar.length > 0 && similar.every(s => extra.includes(s.t));
+  const targetTypes = activeOption?.kind === 'add' ? activeOption.category.types : [];
+
   return (
     <Dialog
       onClose={onClose}
       aria-labelledby="type-cat-title"
       onKeyDownCapture={e => {
-        if (e.key !== 'Enter' || e.isComposing) {
+        if (e.isComposing) {
+          return;
+        }
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          e.preventDefault();
+          if (!e.repeat && activeOption) {
+            commit(activeOption);
+          }
           return;
         }
         if (
           !(e.target instanceof HTMLElement) ||
-          !e.target.matches('dialog, form, input[type="text"], input[type="search"]')
+          !e.target.matches('dialog, form, input[type="search"]')
         ) {
           return;
         }
-        e.preventDefault();
-        if (!e.repeat) {
-          save();
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          moveActive(1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveActive(-1);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          if (!e.repeat && activeOption) {
+            commit(activeOption);
+          }
         }
       }}
     >
@@ -126,57 +249,187 @@ export function TypeCategory({
         tabIndex={-1}
         onSubmit={e => {
           e.preventDefault();
-          save();
+          if (activeOption) {
+            commit(activeOption);
+          }
         }}
       >
-        <h2 id="type-cat-title">Make a category of “{type}”</h2>
-        <div class="confirm-body">
-          <div class="type-cat-mode" role="radiogroup" aria-label="New or existing category">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'new'}
-              onClick={() => setMode('new')}
-            >
-              New category
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'add'}
-              disabled={!cats.length}
-              title={cats.length ? undefined : 'No custom categories yet'}
-              onClick={() => setMode('add')}
-            >
-              Add to existing
-            </button>
-          </div>
-          {mode === 'add' && (
-            <>
-              <label class="field">
-                <span>Search categories</span>
-                <input
-                  type="search"
-                  placeholder="Filter by category name"
-                  value={categorySearch}
-                  onInput={e => setCategorySearch(e.currentTarget.value)}
-                />
-              </label>
-              <label class="field">
-                <span id="type-cat-category-label">Category</span>
-                <select
-                  aria-labelledby="type-cat-category-label"
-                  class="type-cat-choices"
-                  size={6}
-                  value={pick}
-                  onChange={e => setPick(e.currentTarget.value)}
+        <div class="type-cat-head">
+          <h2 id="type-cat-title">Categorize “{type}”</h2>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Close"
+            title="Close (Esc)"
+            onClick={onClose}
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        <div class="type-cat-types-bar">
+          <div class="type-cat-chips" role="group" aria-label="Item types to include">
+            <span class="type-cat-chip is-primary">
+              <span>{type}</span>
+              {mainCount > 0 && <span class="type-cat-count">{format.num(mainCount)}</span>}
+            </span>
+            {similar.map(({ t, count }) => {
+              const on = extra.includes(t);
+              const already = targetTypes.includes(t);
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  class={`type-cat-chip ${on ? 'is-on' : ''} ${already && !on ? 'is-in-target' : ''}`}
+                  aria-pressed={on}
+                  title={already ? `${t} (already in highlighted category)` : `Also include ${t}`}
+                  onClick={() => setExtra(on ? extra.filter(x => x !== t) : [...extra, t])}
                 >
-                  {!pick && (
-                    <option value="" disabled>
-                      Pick a category
+                  <span>{t}</span>
+                  <span class="type-cat-count">{format.num(count)}</span>
+                </button>
+              );
+            })}
+            {similar.length > 1 && (
+              <button
+                type="button"
+                class="btn-text type-cat-all"
+                onClick={() => setExtra(allSimilarSelected ? [] : similar.map(s => s.t))}
+              >
+                {allSimilarSelected ? 'None' : 'All'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div class="type-cat-search-wrap">
+          <input
+            ref={inputRef}
+            type="search"
+            class="type-cat-search"
+            role="combobox"
+            aria-label="Filter categories or enter a new category name"
+            aria-expanded="true"
+            aria-controls="type-cat-list"
+            placeholder={
+              cats.length
+                ? 'Filter categories or type a new name…'
+                : 'New category name (Enter for default)…'
+            }
+            autoFocus
+            value={query}
+            onInput={e => {
+              setQuery(e.currentTarget.value);
+              setActiveKey(null);
+            }}
+          />
+        </div>
+
+        {cats.length > 0 && (
+          <div
+            ref={listRef}
+            id="type-cat-list"
+            class="type-cat-list"
+            role="listbox"
+            aria-label="Existing categories"
+          >
+            {filtered.map(category => {
+              const value = customCategoryValue(category);
+              const path = labelOf(category);
+              const { prefix, leaf } = splitPath(path);
+              const isActive = activeOption?.key === value;
+              const isRecent = value === lastValue;
+              const isCurrent = value === currentValue;
+              return (
+                <div
+                  key={value}
+                  class={`type-cat-row ${isActive ? 'is-active' : ''}`}
+                  role="option"
+                  aria-selected={isActive}
+                  onMouseEnter={() => setActiveKey(value)}
+                >
+                  <button
+                    type="button"
+                    class="type-cat-pick"
+                    tabIndex={-1}
+                    onClick={() => commit({ key: value, kind: 'add', category, path })}
+                  >
+                    <span class="type-cat-path">
+                      {prefix && <span class="type-cat-ancestors">{prefix}</span>}
+                      <span class="type-cat-leaf">{leaf}</span>
+                    </span>
+                    <span class="type-cat-meta">
+                      {isCurrent && <span class="type-cat-badge">Current</span>}
+                      {isRecent && !isCurrent && <span class="type-cat-badge">Recent</span>}
+                      <span class="muted small">{format.num(category.types.length)}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-btn type-cat-sub"
+                    tabIndex={-1}
+                    title={`Create subcategory under ${path}`}
+                    aria-label={`Create subcategory under ${path}`}
+                    onClick={e => {
+                      e.stopPropagation();
+                      startSubcategory(value);
+                    }}
+                  >
+                    <Icon name="add" size={14} />
+                  </button>
+                </div>
+              );
+            })}
+            {!filtered.length && (
+              <p class="type-cat-empty muted small" role="status">
+                No existing categories match “{query.trim()}”.
+              </p>
+            )}
+          </div>
+        )}
+
+        <div class={`type-cat-create ${activeOption?.key === CREATE_KEY ? 'is-active' : ''}`}>
+          {canCreate ? (
+            <button
+              type="button"
+              class="type-cat-create-btn"
+              onMouseEnter={() => setActiveKey(CREATE_KEY)}
+              onClick={() => commit({ key: CREATE_KEY, kind: 'new', name: newName })}
+            >
+              <Icon name="add" size={16} />
+              <span class="type-cat-create-label">
+                New <strong>“{newName}”</strong>
+              </span>
+            </button>
+          ) : (
+            <span class="type-cat-create-disabled muted small">
+              “{newName}” already exists in {parentLabel}
+            </span>
+          )}
+          <label class="type-cat-parent">
+            <span class="muted small">in</span>
+            <select
+              aria-label="Parent category"
+              value={parent ?? ''}
+              onChange={e => {
+                setParent(e.currentTarget.value || null);
+                setActiveKey(CREATE_KEY);
+                inputRef.current?.focus();
+              }}
+            >
+              <option value="">Top level</option>
+              {siteCategories.length > 0 && (
+                <optgroup label="Site categories">
+                  {siteCategories.map(s => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
                     </option>
-                  )}
-                  {filteredChoices.map(c => {
+                  ))}
+                </optgroup>
+              )}
+              {choices.length > 0 && (
+                <optgroup label="Custom categories">
+                  {choices.map(c => {
                     const value = customCategoryValue(c);
                     return (
                       <option key={value} value={value}>
@@ -184,87 +437,24 @@ export function TypeCategory({
                       </option>
                     );
                   })}
-                </select>
-              </label>
-              {!filteredChoices.length && (
-                <p class="muted small" role="status">
-                  No categories match your search.
-                </p>
+                </optgroup>
               )}
-            </>
-          )}
-          {mode === 'new' && (
-            <>
-              <label class="field">
-                <span>Parent</span>
-                <select
-                  value={parent ?? ''}
-                  onChange={e => setParent(e.currentTarget.value || null)}
-                >
-                  <option value="">Top level</option>
-                  {siteCategories.length > 0 && (
-                    <optgroup label="Site categories">
-                      {siteCategories.map(s => (
-                        <option key={s.value} value={s.value}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {choices.length > 0 && (
-                    <optgroup label="Custom categories">
-                      {choices.map(c => {
-                        const value = customCategoryValue(c);
-                        return (
-                          <option key={value} value={value}>
-                            {labelOf(c)}
-                          </option>
-                        );
-                      })}
-                    </optgroup>
-                  )}
-                </select>
-              </label>
-              <label class="field">
-                <span>Name</span>
-                <input type="text" value={name} onInput={e => setName(e.currentTarget.value)} />
-              </label>
-            </>
-          )}
-          <fieldset class="type-cat-types">
-            <legend>Item types</legend>
-            <label>
-              <input type="checkbox" checked disabled /> {type}
-            </label>
-            {similar.map(({ t, count }) => (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={extra.includes(t) || Boolean(existing?.types.includes(t))}
-                  disabled={existing?.types.includes(t)}
-                  onChange={e =>
-                    setExtra(e.currentTarget.checked ? [...extra, t] : extra.filter(x => x !== t))
-                  }
-                />{' '}
-                {t} <span class="muted small">{format.num(count)}</span>
-              </label>
-            ))}
-          </fieldset>
-          {losing.length > 0 && (
-            <p class="muted small">
-              Moves {format.plural(types.length, 'type')} out of{' '}
-              {losing.map(c => `“${labelOf(c)}”`).join(', ')}.
-            </p>
-          )}
-          {error && <p class="error small">{error}</p>}
+            </select>
+          </label>
         </div>
-        <div class="confirm-actions">
-          <button type="button" class="btn btn-outline" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" class="btn" aria-disabled={error ? 'true' : undefined}>
-            {mode === 'add' ? 'Add' : 'Create'}
-          </button>
+
+        <div class="type-cat-foot">
+          {preview && preview.losing.length > 0 ? (
+            <span class="muted small">
+              Moves {format.plural(preview.types.length, 'type')} out of{' '}
+              {preview.losing.map(c => `“${labelOf(c)}”`).join(', ')}.
+            </span>
+          ) : (
+            <span class="muted small type-cat-hint">
+              ↑↓ navigate · ↵ {activeOption?.kind === 'new' ? 'create' : 'add'}
+              {preview ? ` (${format.plural(preview.taken.length, 'lot')})` : ''} · Esc close
+            </span>
+          )}
         </div>
       </form>
     </Dialog>

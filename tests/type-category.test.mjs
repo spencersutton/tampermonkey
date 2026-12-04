@@ -8,7 +8,8 @@ import { createTestServer } from './vite.mjs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
-const { categoryError, categoryName } = await vite.ssrLoadModule('/src/app/logic/categories.ts');
+const { categoryError, categoryName, filterCategoryChoices, sortCategoryChoices } =
+  await vite.ssrLoadModule('/src/app/logic/categories.ts');
 const { TypeCategory } = await vite.ssrLoadModule('/src/app/ui/TypeCategory.tsx');
 const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
   '/src/app/server/settings.ts',
@@ -42,25 +43,35 @@ test('category validation checks the selected mode, trims new names, and scopes 
   assert.equal(categoryError('new', undefined, ' Saws ', cats, 'tools'), null);
 });
 
+test('filterCategoryChoices boosts recent/current on empty query and ranks multi-word matches', () => {
+  const cats = [
+    { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
+    { id: 'bits', name: 'Bits', parent: 'custom:drills', types: ['drill bit'] },
+    { id: 'workshop', name: 'Workshop', types: ['saw'] },
+  ];
+  const siteLabels = new Map([['tools', 'Tools']]);
+  const choices = sortCategoryChoices(cats, 'tools', siteLabels);
+
+  assert.deepEqual(
+    filterCategoryChoices(choices, '', cats, siteLabels, 'custom:workshop', 'custom:bits').map(
+      c => c.id,
+    ),
+    ['workshop', 'bits', 'drills'],
+  );
+  assert.deepEqual(
+    filterCategoryChoices(choices, 'tool drill', cats, siteLabels).map(c => c.id),
+    ['drills', 'bits'],
+  );
+  assert.deepEqual(
+    filterCategoryChoices(choices, 'drills', cats, siteLabels).map(c => c.id),
+    ['drills', 'bits'],
+  );
+});
+
 function nodes(node) {
   if (node == null || typeof node !== 'object') return [];
   if (Array.isArray(node)) return node.flatMap(nodes);
   return [node, ...nodes(node.props?.children)];
-}
-
-function submit(rows, label) {
-  const buttons = rows.filter(n => n.type === 'button' && n.props.type === 'submit');
-  assert.equal(buttons.length, 1);
-  assert.equal(buttons[0].props.children, label);
-  let prevented = false;
-  rows
-    .find(n => n.type === 'form')
-    .props.onSubmit({
-      preventDefault: () => {
-        prevented = true;
-      },
-    });
-  assert.equal(prevented, true);
 }
 
 function pressKey(rows, target, overrides = {}) {
@@ -82,6 +93,8 @@ function pressKey(rows, target, overrides = {}) {
         target: new Element(),
         repeat: false,
         isComposing: false,
+        metaKey: false,
+        ctrlKey: false,
         preventDefault: () => {
           prevented = true;
         },
@@ -103,6 +116,7 @@ const lot = (itemType = 'cordless drill', category = { value: 'tools', label: 'T
 
 function dialog(t, categories, item = lot(), lots = [item]) {
   applySetting(KEYS.customCategories, categories);
+  applySetting(KEYS.lastCategory, null);
   applySetting(KEYS.view, null);
   applySetting(KEYS.savedSearches, []);
   const saves = [];
@@ -130,7 +144,7 @@ function dialog(t, categories, item = lot(), lots = [item]) {
   };
 }
 
-test('existing categories default to add mode and retain the preferred category', t => {
+test('boosts last-used category to top and Enter adds immediately', t => {
   const categories = [
     { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
     { id: 'workshop', name: 'Workshop', types: ['saw'] },
@@ -138,11 +152,11 @@ test('existing categories default to add mode and retain the preferred category'
   const d = dialog(t, categories);
   applySetting(KEYS.lastCategory, 'custom:workshop');
   const rows = d.render();
-  const modes = rows.filter(n => n.props.role === 'radio');
-  assert.equal(modes[0].props['aria-checked'], false);
-  assert.equal(modes[1].props['aria-checked'], true);
-  assert.equal(rows.find(n => n.type === 'select').props.value, 'custom:workshop');
-  submit(rows, 'Add');
+  const optionsList = rows.filter(n => n.props.role === 'option');
+  assert.equal(optionsList.length, 2);
+  assert.equal(optionsList[0].props['aria-selected'], true);
+
+  assert.equal(pressKey(rows, { tagName: 'INPUT', type: 'search' }), true);
   assert.deepEqual(getSetting(KEYS.customCategories), [
     categories[0],
     { id: 'workshop', name: 'Workshop', types: ['saw', 'cordless drill'] },
@@ -150,32 +164,81 @@ test('existing categories default to add mode and retain the preferred category'
   assert.equal(d.closed(), true);
 });
 
-test('default form submission does not save when the category search has no selection', t => {
-  const categories = [{ name: 'Workshop', types: ['saw'] }];
+test('typing a new name with no matches highlights Create and Enter creates it under default parent', t => {
+  const categories = [{ id: 'workshop', name: 'Workshop', types: ['saw'] }];
   const d = dialog(t, categories);
   d.render()
     .find(n => n.type === 'input' && n.props.type === 'search')
-    .props.onInput({ currentTarget: { value: 'no matches' } });
+    .props.onInput({ currentTarget: { value: 'Power Drills' } });
   const rows = d.render();
-  assert.equal(rows.find(n => n.type === 'select').props.value, '');
+  assert.equal(rows.filter(n => n.props.role === 'option').length, 0);
   assert.equal(pressKey(rows, { tagName: 'INPUT', type: 'search' }), true);
-  submit(rows, 'Add');
-  assert.deepEqual(getSetting(KEYS.customCategories), categories);
-  assert.deepEqual(d.saves, []);
-  assert.equal(d.closed(), false);
+
+  const saved = getSetting(KEYS.customCategories);
+  assert.equal(saved.length, 2);
+  assert.equal(saved[1].name, 'Power Drills');
+  assert.equal(saved[1].parent, 'tools');
+  assert.deepEqual(saved[1].types, ['cordless drill']);
+  assert.equal(d.closed(), true);
 });
 
-test('default form submission does not create a category with an empty name', t => {
-  const d = dialog(t, []);
-  d.render()
-    .find(n => n.type === 'input' && n.props.type === 'text')
-    .props.onInput({ currentTarget: { value: ' ' } });
+test('ArrowDown/ArrowUp navigates between existing categories and the Create option', t => {
+  const categories = [
+    { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
+    { id: 'workshop', name: 'Workshop', types: ['saw'] },
+  ];
+  const d = dialog(t, categories);
+  // Initially index 0 (Drills), ArrowDown -> Workshop, ArrowDown -> Create ("Cordless Drills").
+  assert.equal(
+    pressKey(d.render(), { tagName: 'INPUT', type: 'search' }, { key: 'ArrowDown' }),
+    true,
+  );
+  assert.equal(
+    pressKey(d.render(), { tagName: 'INPUT', type: 'search' }, { key: 'ArrowDown' }),
+    true,
+  );
+  assert.equal(pressKey(d.render(), { tagName: 'INPUT', type: 'search' }), true);
+
+  const saved = getSetting(KEYS.customCategories);
+  assert.equal(saved.length, 3);
+  assert.equal(saved[2].name, 'Cordless Drills');
+  assert.equal(saved[2].parent, 'tools');
+  assert.equal(d.closed(), true);
+});
+
+test('clicking the + subcategory button sets that category as parent and highlights Create', t => {
+  const categories = [{ id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] }];
+  const d = dialog(t, categories);
+  const subBtn = d.render().find(n => n.props?.class?.includes('type-cat-sub'));
+  subBtn.props.onClick({ stopPropagation: () => {} });
   const rows = d.render();
-  assert.equal(pressKey(rows, { tagName: 'INPUT', type: 'text' }), true);
-  submit(rows, 'Create');
-  assert.deepEqual(getSetting(KEYS.customCategories), []);
-  assert.deepEqual(d.saves, []);
-  assert.equal(d.closed(), false);
+  assert.equal(rows.find(n => n.type === 'select').props.value, 'custom:drills');
+  assert.equal(pressKey(rows, { tagName: 'INPUT', type: 'search' }), true);
+
+  const saved = getSetting(KEYS.customCategories);
+  assert.equal(saved.length, 2);
+  assert.equal(saved[1].name, 'Cordless Drills');
+  assert.equal(saved[1].parent, 'custom:drills');
+  assert.equal(d.closed(), true);
+});
+
+test('toggling similar-type chips includes them when clicking a category row', t => {
+  const categories = [{ id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] }];
+  const item = lot('cordless drill');
+  const lots = [item, lot('impact drill'), lot('hammer drill')];
+  const d = dialog(t, categories, item, lots);
+  // Click "All" to include both similar types.
+  d.render()
+    .find(n => n.props?.class?.includes('type-cat-all'))
+    .props.onClick();
+  // One-click the category row to add immediately.
+  d.render()
+    .find(n => n.props?.class === 'type-cat-pick')
+    .props.onClick();
+
+  const saved = getSetting(KEYS.customCategories);
+  assert.deepEqual(saved[0].types, ['drill', 'cordless drill', 'hammer drill', 'impact drill']);
+  assert.equal(d.closed(), true);
 });
 
 for (const mode of ['add', 'new']) {
@@ -183,9 +246,8 @@ for (const mode of ['add', 'new']) {
     { tagName: 'DIALOG' },
     { tagName: 'FORM' },
     { tagName: 'INPUT', type: 'search' },
-    { tagName: 'INPUT', type: 'text' },
   ]) {
-    test(`Enter triggers ${mode} from the dialog or text field: ${JSON.stringify(target)}`, t => {
+    test(`Enter triggers ${mode} from the dialog or search field: ${JSON.stringify(target)}`, t => {
       const categories =
         mode === 'add' ? [{ id: 'workshop', name: 'Workshop', types: ['saw'] }] : [];
       const d = dialog(t, categories);
@@ -210,23 +272,18 @@ for (const mode of ['add', 'new']) {
 
 for (const target of [
   { tagName: 'SELECT' },
-  { tagName: 'INPUT', type: 'checkbox' },
-  { tagName: 'INPUT', type: 'radio' },
-  { tagName: 'BUTTON', textContent: 'Cancel' },
-  { tagName: 'BUTTON', role: 'radio' },
-  { tagName: 'BUTTON', type: 'submit' },
-  { tagName: 'TEXTAREA' },
+  { tagName: 'BUTTON', textContent: 'Close' },
   { tagName: 'A' },
 ]) {
   test(`Enter preserves the focused control's native action: ${JSON.stringify(target)}`, t => {
-    const d = dialog(t, [{ name: 'Workshop', types: ['saw'] }]);
+    const d = dialog(t, [{ id: 'workshop', name: 'Workshop', types: ['saw'] }]);
     assert.equal(pressKey(d.render(), target), false);
     assert.deepEqual(d.saves, []);
     assert.equal(d.closed(), false);
   });
 }
 
-test('Enter shortcut ignores composition and repeats, leaving other keys alone', t => {
+test('Cmd/Ctrl+Enter commits even from a select or button, while composition and repeats are ignored', t => {
   const d = dialog(t, []);
   const rows = d.render();
   assert.equal(pressKey(rows, { tagName: 'FORM' }, { isComposing: true }), false);
@@ -235,4 +292,7 @@ test('Enter shortcut ignores composition and repeats, leaving other keys alone',
   assert.equal(pressKey(rows, { tagName: 'FORM' }, { key: ' ' }), false);
   assert.deepEqual(d.saves, []);
   assert.equal(d.closed(), false);
+
+  assert.equal(pressKey(rows, { tagName: 'SELECT' }, { metaKey: true }), true);
+  assert.equal(d.closed(), true);
 });
