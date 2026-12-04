@@ -390,6 +390,13 @@
   opacity: 0.55;
 }
 
+@media (hover: hover) {
+  .cat-row .facet-hide,
+  .cat-parent .facet-hide {
+    opacity: 0;
+  }
+}
+
 .check-row:hover .facet-hide,
 .cat-row:hover .facet-hide,
 .cat-parent:hover .facet-hide,
