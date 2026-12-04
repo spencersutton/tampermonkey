@@ -191,4 +191,19 @@ describe('extractAttrs', () => {
       undefined,
     );
   });
+
+  it('merges manualAttrs with extracted title and description attributes', () => {
+    const attrs = extractAttrs(
+      rawLot({
+        title: '16-Gauge Black Extension Cord',
+        manualAttrs: {
+          'Wire Gauge': ['16', '14'],
+          Length: ['50 ft'],
+        },
+      }),
+    );
+    assert.deepEqual(attrs['Gauge'], ['16', '14']);
+    assert.deepEqual(attrs['Color'], ['Black']);
+    assert.deepEqual(attrs['Length'], ['50 ft']);
+  });
 });

@@ -624,13 +624,59 @@ BEGIN
 END;
 $fn$`;
 
+const CREATE_MANUAL_ATTRS_FN_SQL = `CREATE OR REPLACE FUNCTION manual_attrs_touch_lots() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_ids bigint[] := ARRAY[]::bigint[];
+  v_more bigint[];
+  v_seq bigint;
+BEGIN
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN
+    SELECT COALESCE(array_agg(l.id), ARRAY[]::bigint[]) INTO v_more
+    FROM lots l
+    LEFT JOIN lot_details d ON d.lot_id = l.id
+    WHERE (NEW.lot_id IS NOT NULL AND l.id = NEW.lot_id)
+       OR (NEW.brand IS NOT NULL AND NEW.model IS NOT NULL
+           AND lower(regexp_replace(btrim(COALESCE(d.brand, '')), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(NEW.brand), '\\s+', ' ', 'g'))
+           AND lower(regexp_replace(btrim(COALESCE(d.model, '')), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(NEW.model), '\\s+', ' ', 'g')))
+       OR (NEW.title IS NOT NULL AND l.title = NEW.title);
+    v_ids := v_ids || v_more;
+  END IF;
+
+  IF TG_OP IN ('DELETE', 'UPDATE') THEN
+    SELECT COALESCE(array_agg(l.id), ARRAY[]::bigint[]) INTO v_more
+    FROM lots l
+    LEFT JOIN lot_details d ON d.lot_id = l.id
+    WHERE (OLD.lot_id IS NOT NULL AND l.id = OLD.lot_id)
+       OR (OLD.brand IS NOT NULL AND OLD.model IS NOT NULL
+           AND lower(regexp_replace(btrim(COALESCE(d.brand, '')), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(OLD.brand), '\\s+', ' ', 'g'))
+           AND lower(regexp_replace(btrim(COALESCE(d.model, '')), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(OLD.model), '\\s+', ' ', 'g')))
+       OR (OLD.title IS NOT NULL AND l.title = OLD.title);
+    v_ids := v_ids || v_more;
+  END IF;
+
+  IF cardinality(v_ids) > 0 THEN
+    INSERT INTO meta (key, value) VALUES ('seq', '1')
+      ON CONFLICT (key) DO UPDATE
+      SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
+      RETURNING value::bigint INTO v_seq;
+    UPDATE lots SET seq = v_seq WHERE id = ANY(v_ids);
+  END IF;
+
+  RETURN NULL;
+END;
+$fn$`;
+
 export const CREATE_VIEWS_SQL = [
   CREATE_ALL_LOTS_VIEW_SQL,
   CREATE_LOTS_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_FN_SQL,
   CREATE_LOTS_VIEW_FN_SQL,
+  CREATE_MANUAL_ATTRS_FN_SQL,
   'DROP TRIGGER IF EXISTS all_lots_view_dml_trg ON all_lots_view',
   'CREATE TRIGGER all_lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON all_lots_view FOR EACH ROW EXECUTE FUNCTION all_lots_view_dml()',
   'DROP TRIGGER IF EXISTS lots_view_dml_trg ON lots_view',
   'CREATE TRIGGER lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON lots_view FOR EACH ROW EXECUTE FUNCTION lots_view_dml()',
+  'DROP TRIGGER IF EXISTS manual_attrs_touch_lots_trg ON manual_attrs',
+  'CREATE TRIGGER manual_attrs_touch_lots_trg AFTER INSERT OR UPDATE OR DELETE ON manual_attrs FOR EACH ROW EXECUTE FUNCTION manual_attrs_touch_lots()',
 ];

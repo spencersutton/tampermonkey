@@ -320,12 +320,15 @@ const RUG_DIM_RE = /(?<![/\d.])(\d+)\s*'?\s*x\s*(\d+)\s*'?\b/i;
  * Append one or more trimmed, non-empty values to `out[name]`, matching existing attribute names
  * and values case-insensitively while preserving the first-seen casing.
  */
-function add(out: Attrs, name: string, value: string | string[]) {
+export function addAttr(out: Attrs, name: string, value: string | string[]) {
   const items = (Array.isArray(value) ? value : [value]).map(v => v.trim()).filter(Boolean);
   if (!items.length) {
     return;
   }
-  const canonical = canonicalAttrName(name);
+  const canonical = canonicalAttrName(name.trim());
+  if (!canonical) {
+    return;
+  }
   const lower = canonical.toLowerCase();
   const key = Object.keys(out).find(k => k.toLowerCase() === lower) ?? canonical;
   const list = (out[key] ??= []);
@@ -443,7 +446,7 @@ export function extractDescriptionAttrs(description: Nullable<string>): Attrs {
     return out;
   }
   for (const [key, values] of entries.toReversed()) {
-    add(out, key, values);
+    addAttr(out, key, values);
   }
   return out;
 }
@@ -489,28 +492,33 @@ export function extractAttrs(lot: Lot, description: Nullable<string> = lot.descr
     }
     if (re.global) {
       for (const m of lot.title.matchAll(re)) {
-        add(out, name, typeof value === 'function' ? value(m) : value);
+        addAttr(out, name, typeof value === 'function' ? value(m) : value);
       }
     } else {
       const m = re.exec(lot.title);
       if (m) {
-        add(out, name, typeof value === 'function' ? value(m) : value);
+        addAttr(out, name, typeof value === 'function' ? value(m) : value);
       }
     }
   }
   // Inferred power sources from more specific specs.
   if (out['Battery system']) {
-    add(out, 'Power source', 'Battery');
+    addAttr(out, 'Power source', 'Battery');
   }
   if (out['Engine (cc)']) {
-    add(out, 'Power source', 'Gas');
+    addAttr(out, 'Power source', 'Gas');
   }
   const size = extractSize(lot.title);
   if (size) {
-    add(out, 'Size', size);
+    addAttr(out, 'Size', size);
   }
   for (const [name, values] of Object.entries(extractDescriptionAttrs(description))) {
-    add(out, name, values);
+    addAttr(out, name, values);
+  }
+  if (lot.manualAttrs) {
+    for (const [name, values] of Object.entries(lot.manualAttrs)) {
+      addAttr(out, name, values);
+    }
   }
   return out;
 }

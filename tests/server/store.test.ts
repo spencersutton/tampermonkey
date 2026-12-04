@@ -716,6 +716,64 @@ describe('settings and sessions', () => {
     });
     expect(await store.settingsRev()).toBe(revBefore + 1);
   });
+
+  test('attaches manual_attrs by lot_id, brand+model, and title and bumps seq via trigger', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([
+      rawLot({ id: 1, title: 'Welding Cable' }),
+      rawLot({ id: 2, title: 'Cordless Drill' }),
+      rawLot({ id: 3, title: 'Exact Title Item' }),
+    ]);
+    await store.saveLotDetail({ id: 2, brand: 'DeWalt', model: 'DCD771' });
+    const seq0 = (await store.changes(0)).seq;
+
+    // Insert manual attributes targeting lot_id, normalized (brand, model), and exact title.
+    await store.sql.unsafe(
+      `INSERT INTO manual_attrs (lot_id, name, value) VALUES (1, 'Wire Gauge', '1/0'), (1, 'Length', '20 ft')`,
+    );
+    await store.sql.unsafe(
+      `INSERT INTO manual_attrs (brand, model, name, value) VALUES ('  dewalt ', 'dcd771', 'Chuck size', '1/2 in')`,
+    );
+    await store.sql.unsafe(
+      `INSERT INTO manual_attrs (title, name, value) VALUES ('Exact Title Item', 'Color', 'Red')`,
+    );
+
+    const delta = await store.changes(seq0);
+    expect(delta.seq).toBeGreaterThan(seq0);
+    const byId = new Map(delta.lots.map(l => [l.id, l]));
+    expect(byId.get(1)?.manualAttrs).toEqual({ Gauge: ['1/0'], Length: ['20 ft'] });
+    expect(byId.get(2)?.manualAttrs).toEqual({ 'Chuck size': ['1/2 in'] });
+    expect(byId.get(3)?.manualAttrs).toEqual({ Color: ['Red'] });
+
+    // Unchanged replaceAll must not bump seq even when manualAttrs are attached.
+    const seqAfterInsert = delta.seq;
+    const seqAfterPull = await store.replaceAll([
+      rawLot({ id: 1, title: 'Welding Cable' }),
+      rawLot({ id: 2, title: 'Cordless Drill' }),
+      rawLot({ id: 3, title: 'Exact Title Item' }),
+    ]);
+    expect(seqAfterPull).toBe(seqAfterInsert);
+
+    // Updating and deleting rows in SQL bumps seq and updates/clears manualAttrs.
+    await store.sql.unsafe(
+      `UPDATE manual_attrs SET value = '2/0' WHERE lot_id = 1 AND name = 'Wire Gauge'`,
+    );
+    const afterUpdate = await store.changes(seqAfterInsert);
+    expect(afterUpdate.lots.map(l => l.id)).toEqual([1]);
+    expect(afterUpdate.lots[0]?.manualAttrs).toEqual({ Gauge: ['2/0'], Length: ['20 ft'] });
+
+    await store.sql.unsafe(`DELETE FROM manual_attrs WHERE title = 'Exact Title Item'`);
+    const afterDelete = await store.changes(afterUpdate.seq);
+    expect(afterDelete.lots.map(l => l.id)).toEqual([3]);
+    expect(afterDelete.lots[0]?.manualAttrs).toBeUndefined();
+
+    // Target check rejects ambiguous rows.
+    await expect(
+      store.sql.unsafe(
+        `INSERT INTO manual_attrs (lot_id, title, name, value) VALUES (1, 'Welding Cable', 'Color', 'Blue')`,
+      ),
+    ).rejects.toThrow();
+  });
 });
 
 describe('normalized closed_lots and editable views', () => {

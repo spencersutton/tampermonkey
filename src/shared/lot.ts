@@ -4,6 +4,8 @@
 // The types declare what the captured responses in tests/fixtures/site show:
 // every field present, and null only where a capture had one.
 
+import type { Attrs } from './attrs';
+
 export interface LotImage {
   position: number;
   image_thumb: string;
@@ -62,6 +64,7 @@ export interface Lot extends RawLot {
   itemType?: string | undefined; // what the item is ("pressure washer"), named by the LLM or corrected manually; missing until assigned
   pastCloses?: { n: number; recent: PastClose[] } | undefined; // closed lots with the same or a similar name (most recent first); missing if none
   groupId?: number | undefined; // set by the server on lots that list the same item as another open lot (any condition when brand and model match, else the same one): the smallest id among them
+  manualAttrs?: Attrs | undefined; // manually added attributes from the manual_attrs table; omitted when none
 }
 
 export interface RawLotDetail extends RawLot {

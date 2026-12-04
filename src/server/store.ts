@@ -20,6 +20,7 @@
 import { SQL } from 'bun';
 import { dequal } from 'dequal';
 
+import { addAttr, type Attrs } from '../shared/attrs';
 import {
   type ClosedBrowseFacets,
   type ClosedBrowseItem,
@@ -111,6 +112,31 @@ const SCHEMA_STATEMENTS = [
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS current_price',
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS lot_fee',
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS fetched_at',
+  `CREATE TABLE IF NOT EXISTS manual_attrs (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    lot_id BIGINT,
+    brand TEXT,
+    model TEXT,
+    title TEXT,
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    CONSTRAINT manual_attrs_target_check CHECK (
+      (lot_id IS NOT NULL AND brand IS NULL AND model IS NULL AND title IS NULL)
+      OR
+      (lot_id IS NULL AND brand IS NOT NULL AND model IS NOT NULL AND btrim(brand) <> '' AND btrim(model) <> '' AND title IS NULL)
+      OR
+      (lot_id IS NULL AND brand IS NULL AND model IS NULL AND title IS NOT NULL AND btrim(title) <> '')
+    ),
+    CONSTRAINT manual_attrs_kv_check CHECK (btrim(name) <> '' AND btrim(value) <> '')
+  )`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS manual_attrs_lot_uidx ON manual_attrs (lot_id, lower(btrim(name)), lower(btrim(value))) WHERE lot_id IS NOT NULL',
+  `CREATE UNIQUE INDEX IF NOT EXISTS manual_attrs_bm_uidx ON manual_attrs (
+    lower(regexp_replace(btrim(brand), '\\s+', ' ', 'g')),
+    lower(regexp_replace(btrim(model), '\\s+', ' ', 'g')),
+    lower(btrim(name)),
+    lower(btrim(value))
+  ) WHERE brand IS NOT NULL AND model IS NOT NULL`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS manual_attrs_title_uidx ON manual_attrs (title, lower(btrim(name)), lower(btrim(value))) WHERE title IS NOT NULL',
 ];
 
 // lots: ends_at is the site's ISO 8601 text; is_leading and your_max_bid are
@@ -464,6 +490,7 @@ export interface Item {
   quantity?: Nullable<number>;
   category?: { value: string; label?: string | null } | null | undefined;
   itemType?: string | undefined;
+  manualAttrs?: Attrs | undefined;
 }
 
 /** A lot detail as saved (RawLotDetail in src/shared/lot.ts; tests may leave fields out). */
@@ -959,6 +986,71 @@ export class Store {
         lot.itemType = record.type;
       } else {
         delete lot.itemType;
+      }
+    }
+    await this.annotateManualAttrs(list, q);
+  }
+
+  private async annotateManualAttrs(list: Item[], q: Queryable): Promise<void> {
+    if (!list.length) {
+      return;
+    }
+    const rows = await this.all<{
+      lotId: string | number | null;
+      brand: string | null;
+      model: string | null;
+      title: string | null;
+      name: string;
+      value: string;
+    }>(
+      'SELECT lot_id AS "lotId", brand, model, title, name, value FROM manual_attrs ORDER BY id',
+      [],
+      q,
+    );
+    if (!rows.length) {
+      for (const lot of list) {
+        delete lot.manualAttrs;
+      }
+      return;
+    }
+    const byLot = new Map<number, [string, string][]>();
+    const byIdentity = new Map<string, [string, string][]>();
+    const byTitle = new Map<string, [string, string][]>();
+    for (const r of rows) {
+      const pair: [string, string] = [r.name, r.value];
+      if (r.lotId !== null) {
+        byLot.getOrInsertComputed(toInt(r.lotId), () => []).push(pair);
+      } else if (r.brand !== null && r.model !== null) {
+        const bm = brandModelKey({ brand: r.brand, model: r.model });
+        if (bm) {
+          byIdentity.getOrInsertComputed(bm, () => []).push(pair);
+        }
+      } else if (r.title !== null) {
+        byTitle.getOrInsertComputed(r.title, () => []).push(pair);
+      }
+    }
+    for (const lot of list) {
+      const out: Attrs = {};
+      const addAll = (pairs?: [string, string][]) => {
+        if (!pairs) {
+          return;
+        }
+        for (const [name, value] of pairs) {
+          addAttr(out, name, value);
+        }
+      };
+      if (typeof lot.id === 'number') {
+        addAll(byLot.get(lot.id));
+      }
+      const bm = brandModelKey(lot);
+      if (bm) {
+        addAll(byIdentity.get(bm));
+      }
+      addAll(byTitle.get(lot.title));
+      if (Object.keys(out).length) {
+        lot.manualAttrs = out;
+      } else {
+        delete lot.manualAttrs;
       }
     }
   }
