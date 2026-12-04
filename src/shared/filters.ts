@@ -52,8 +52,8 @@ export interface PruneResult {
 }
 
 /**
- * Iteratively remove fully redundant and unmatched (0-match) filters while preserving exact
- * open-lot coverage. Invalid patterns are kept untouched.
+ * Iteratively remove fully redundant filters while preserving exact open-lot coverage. Unmatched
+ * (0-match) and invalid patterns are kept untouched.
  */
 export function pruneRedundantFilters(patterns: string[], titles: string[]): PruneResult {
   const uniquePatterns: string[] = [];
@@ -68,7 +68,6 @@ export function pruneRedundantFilters(patterns: string[], titles: string[]): Pru
   const valid = buildRegexes(uniquePatterns).filter(f => f.re !== null);
   const matchedByFilter = new Map<string, Set<number>>();
   const lotCoverCount = new Int32Array(titles.length);
-  const unmatched: string[] = [];
 
   for (const f of valid) {
     const matched = new Set<number>();
@@ -80,8 +79,6 @@ export function pruneRedundantFilters(patterns: string[], titles: string[]): Pru
     }
     if (matched.size > 0) {
       matchedByFilter.set(f.word, matched);
-    } else {
-      unmatched.push(f.word);
     }
   }
 
@@ -149,11 +146,6 @@ export function pruneRedundantFilters(patterns: string[], titles: string[]): Pru
     matchedByFilter.delete(pick.pattern);
     removedSet.add(pick.pattern);
     removed.push(pick.pattern);
-  }
-
-  for (const pattern of unmatched.toSorted((a, b) => a.localeCompare(b))) {
-    removedSet.add(pattern);
-    removed.push(pattern);
   }
 
   return {

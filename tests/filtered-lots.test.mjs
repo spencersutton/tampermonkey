@@ -251,6 +251,59 @@ test('Option/Alt-clicking a regex filter opens the Filtered lots view narrowed t
   assert.equal(filteredPattern.value, null);
 });
 
+test('HideFilterSection prune button ignores 0-match filters and only prunes redundant ones', async () => {
+  const { HideFilterSection } = await vite.ssrLoadModule(
+    '/src/app/ui/Sidebar/HideFilterSection.tsx',
+  );
+  const render = (component, props) => {
+    const vnode = h(component, props);
+    vnode.__c = new Component(vnode.props);
+    vnode.__c.__h = [];
+    options.__r(vnode);
+    const tree = vnode.type(vnode.props);
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+    return tree;
+  };
+  const nodes = node => {
+    if (node == null || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    return [node, ...nodes(node.props?.children)];
+  };
+  const textOf = node => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (Array.isArray(node)) return node.map(textOf).join('');
+    return textOf(node.props?.children);
+  };
+
+  lots.value = new Map([
+    [1, lot(1, 'Cordless drill')],
+    [2, lot(2, 'Garden rake')],
+  ]);
+
+  // Only a 0-match filter alongside an active filter: no prune button is shown.
+  applySetting(KEYS.words, ['drill', 'unmatched']);
+  const noPruneTree = render(HideFilterSection, {
+    matchCounts: gridView.value.matchCounts,
+    typeMatchCounts: gridView.value.typeMatchCounts,
+  });
+  const noPruneBtn = nodes(noPruneTree).find(
+    n => n.type === 'button' && textOf(n).includes('Prune'),
+  );
+  assert.equal(noPruneBtn, undefined);
+
+  // Adding a redundant pattern shows a prune button counting only the redundant pattern, not 0-match.
+  applySetting(KEYS.words, ['drill', 'cordless drill', 'unmatched']);
+  const pruneTree = render(HideFilterSection, {
+    matchCounts: gridView.value.matchCounts,
+    typeMatchCounts: gridView.value.typeMatchCounts,
+  });
+  const pruneBtn = nodes(pruneTree).find(n => n.type === 'button' && textOf(n).includes('Prune'));
+  assert.ok(pruneBtn);
+  assert.equal(textOf(pruneBtn), 'Prune 1 redundant');
+});
+
 test('LotCard is dimmed in the main catalog but not in the filtered lots view', async () => {
   const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
   const renderCard = row => {

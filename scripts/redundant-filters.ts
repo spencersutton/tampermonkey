@@ -33,8 +33,7 @@ or check for item type filters that are redundant due to regex filters.
   --types         Check item type filters that are redundant due to regex filters
   --examples N    Max multi-matched titles to print (default ${DEFAULT_EXAMPLES}; 0 to hide)
   --all           Print every multi-matched title
-  --remove        Remove redundant filters from the database (preserving coverage;
-                  also removes 0-match regex filters when --types is not set)
+  --remove        Remove redundant filters from the database (preserving coverage)
   --json          Output results as JSON
   -h, --help      Show this help
 `;
@@ -692,10 +691,10 @@ async function main() {
     if (args.json) {
       console.log(JSON.stringify({ removed, keptCount: kept.length, rev }, null, 2));
     } else if (removed.length === 0) {
-      console.log('No redundant or unmatched filters to remove.');
+      console.log('No redundant filters to remove.');
     } else {
       console.log(
-        `Removed ${plural(removed.length, 'redundant or unmatched filter')} (${kept.length} remaining, settings rev ${rev}):`,
+        `Removed ${plural(removed.length, 'redundant filter')} (${kept.length} remaining, settings rev ${rev}):`,
       );
       for (const p of removed) {
         console.log(`  - ${p}`);

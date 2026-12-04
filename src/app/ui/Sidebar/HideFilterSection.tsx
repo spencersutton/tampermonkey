@@ -220,7 +220,7 @@ export function HideFilterSection({
     }
     if (
       !confirm(
-        `Remove ${format.plural(prunePlan.removed.length, 'redundant or 0-match filter')}? Coverage of open lots stays identical.`,
+        `Remove ${format.plural(prunePlan.removed.length, 'redundant filter')}? Coverage of open lots stays identical.`,
       )
     ) {
       return;
@@ -280,10 +280,10 @@ export function HideFilterSection({
           <button
             type="button"
             class="btn-text small"
-            title="Remove patterns with 0 matches or fully covered by other filters"
+            title="Remove patterns fully covered by other filters"
             onClick={pruneRedundant}
           >
-            Prune {format.num(redundantCount)} redundant / 0-match
+            Prune {format.num(redundantCount)} redundant
           </button>
         )}
         <ul class="filter-list filter-list-scroll">
