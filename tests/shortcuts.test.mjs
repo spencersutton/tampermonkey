@@ -289,7 +289,6 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
     'k',
     'w',
     'h',
-    'Shift+H',
     'x',
     'Shift+X',
     'b',
@@ -321,20 +320,25 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   globalThis.window = { open: (...args) => openedUrls.push(args), setInterval: () => 0 };
   t.after(() => delete globalThis.window);
 
+  const renderLotContent = props => {
+    const dialog = LotModal(props);
+    const contentVnode = dialog.props.children;
+    contentVnode.__c = new Component(contentVnode.props);
+    contentVnode.__c.__h = [];
+    options.__r(contentVnode);
+    const rendered = contentVnode.type(contentVnode.props);
+    options.diffed(contentVnode);
+    options.unmount?.(contentVnode);
+    return rendered;
+  };
+
   const openedLots = [];
-  const dialog = LotModal({
+  const tree = renderLotContent({
     row: rowOf(lot1),
     onClose: () => {},
     onNext: () => openedLots.push(lot2.id),
     onOpenLot: l => openedLots.push(l.id),
   });
-  const contentVnode = dialog.props.children;
-  contentVnode.__c = new Component(contentVnode.props);
-  contentVnode.__c.__h = [];
-  options.__r(contentVnode);
-  const tree = contentVnode.type(contentVnode.props);
-  options.diffed(contentVnode);
-  options.unmount?.(contentVnode);
 
   const onKeyDown = tree.props.onKeyDown;
   const press = (key, extra = {}) => {
@@ -365,11 +369,10 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.equal(press('j'), true);
   assert.deepEqual(openedLots, [2]);
 
-  // Hide / unhide lot.
+  // Pressing h hides the lot and automatically switches to the next lot.
   assert.equal(press('h'), true);
   assert.ok(getSetting(KEYS.hidden)[1]);
-  assert.equal(press('h'), true);
-  assert.equal(getSetting(KEYS.hidden)[1], undefined);
+  assert.deepEqual(openedLots, [2, 2]);
 
   // Open on Triangle Liquidators.
   assert.equal(press('o'), true);
@@ -382,8 +385,59 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.equal(press('h'), false);
   modal.value = null;
 
-  // Shift+H hides the lot and advances to the next lot.
-  assert.equal(press('H', { shiftKey: true }), true);
-  assert.ok(getSetting(KEYS.hidden)[1]);
+  // Clicking Unhide on a hidden lot unhides it without advancing.
+  const hiddenTree = renderLotContent({
+    row: rowOf(lot1),
+    onClose: () => {},
+    onNext: () => openedLots.push(lot2.id),
+  });
+  const unhideBtn = nodes(hiddenTree).find(
+    n => n.type === 'button' && n.props?.['aria-keyshortcuts'] === 'h',
+  );
+  assert.ok(unhideBtn);
+  unhideBtn.props.onClick();
+  assert.equal(getSetting(KEYS.hidden)[1], undefined);
   assert.deepEqual(openedLots, [2, 2]);
+
+  // Clicking Hide hides the lot and switches to the next lot.
+  const visibleTree = renderLotContent({
+    row: rowOf(lot1),
+    onClose: () => {},
+    onNext: () => openedLots.push(lot2.id),
+  });
+  const hideBtn = nodes(visibleTree).find(
+    n => n.type === 'button' && n.props?.['aria-keyshortcuts'] === 'h',
+  );
+  assert.ok(hideBtn);
+  hideBtn.props.onClick();
+  assert.ok(getSetting(KEYS.hidden)[1]);
+  assert.deepEqual(openedLots, [2, 2, 2]);
+
+  // Hiding the last lot falls back to onPrev, or closes when it's the only lot.
+  applySetting(KEYS.hidden, {});
+  const prevLots = [];
+  const lastTree = renderLotContent({
+    row: rowOf(lot2),
+    onClose: () => {},
+    onPrev: () => prevLots.push(lot1.id),
+  });
+  nodes(lastTree)
+    .find(n => n.type === 'button' && n.props?.['aria-keyshortcuts'] === 'h')
+    .props.onClick();
+  assert.ok(getSetting(KEYS.hidden)[2]);
+  assert.deepEqual(prevLots, [1]);
+
+  applySetting(KEYS.hidden, {});
+  let closedCount = 0;
+  const onlyTree = renderLotContent({
+    row: rowOf(lot2),
+    onClose: () => {
+      closedCount++;
+    },
+  });
+  nodes(onlyTree)
+    .find(n => n.type === 'button' && n.props?.['aria-keyshortcuts'] === 'h')
+    .props.onClick();
+  assert.ok(getSetting(KEYS.hidden)[2]);
+  assert.equal(closedCount, 1);
 });

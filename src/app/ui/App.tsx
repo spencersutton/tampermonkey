@@ -494,9 +494,9 @@ function AppDialogs() {
                 </dt>
                 <dd>Watch / unwatch lot</dd>
                 <dt>
-                  <kbd>h</kbd> / <kbd>Shift+H</kbd>
+                  <kbd>h</kbd>
                 </dt>
-                <dd>Hide / unhide lot (Shift: hide and advance)</dd>
+                <dd>Hide lot and advance / unhide lot</dd>
                 <dt>
                   <kbd>x</kbd> / <kbd>Shift+X</kbd>
                 </dt>

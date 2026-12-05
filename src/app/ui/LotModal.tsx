@@ -1,3 +1,4 @@
+import { batch } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { attrKey, extractAttrs } from '../../shared/attrs';
@@ -159,6 +160,26 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
   const step = (delta: number) =>
     setImgIdx(i => (i + delta + images.length) % Math.max(images.length, 1));
 
+  const advanceOrClose = () => {
+    if (onNext) {
+      onNext();
+    } else if (onPrev) {
+      onPrev();
+    } else {
+      onClose();
+    }
+  };
+
+  const handleToggleHide = () => {
+    const hiding = !row.hidden;
+    batch(() => {
+      toggleHide(lot);
+      if (hiding) {
+        advanceOrClose();
+      }
+    });
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented || modal.peek()) {
       return;
@@ -203,19 +224,10 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
       void toggleWatch(lot.id);
     } else if (e.key === 'h' || (e.key === 'H' && e.shiftKey)) {
       e.preventDefault();
-      if (e.shiftKey) {
-        if (!row.hidden) {
-          toggleHide(lot);
-        }
-        if (onNext) {
-          onNext();
-        } else if (onPrev) {
-          onPrev();
-        } else {
-          onClose();
-        }
+      if (e.shiftKey && row.hidden) {
+        advanceOrClose();
       } else {
-        toggleHide(lot);
+        handleToggleHide();
       }
     } else if ((e.key === 'x' || (e.key === 'X' && e.shiftKey)) && lot.itemType) {
       e.preventDefault();
@@ -412,7 +424,7 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
               class="btn btn-text"
               title={row.hidden ? 'Unhide lot (h)' : 'Hide lot (h)'}
               aria-keyshortcuts="h"
-              onClick={() => toggleHide(lot)}
+              onClick={handleToggleHide}
             >
               <Icon name={row.hidden ? 'visibility' : 'visibilityOff'} />{' '}
               {row.hidden ? 'Unhide' : 'Hide'}
