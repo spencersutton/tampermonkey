@@ -32,6 +32,8 @@ import {
   closedThumbPath,
   closedTypeQuery,
   DEFAULT_CLOSED_FILTERS,
+  isClosedHistoryEntry,
+  nextClosedHistoryAction,
   type ClosedBrowseFilters,
   type ClosedBrowseNav,
   type ClosedDateRange,
@@ -47,6 +49,7 @@ import { NumberInput } from './Sidebar/NumberInput';
 import { Toasts } from './Toasts';
 
 const SEARCH_DEBOUNCE = Duration.from({ milliseconds: 220 });
+const SCROLL_SAVE_DEBOUNCE = Duration.from({ milliseconds: 200 });
 
 const dateWithYearFormat = new Intl.DateTimeFormat([], {
   month: 'short',
@@ -118,6 +121,8 @@ export function ClosedBrowsePage() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const closingLotRef = useRef(false);
   const lastFilterKeyRef = useRef<string>('');
   const navRef = useRef(nav);
   navRef.current = nav;
@@ -125,20 +130,27 @@ export function ClosedBrowsePage() {
   const pickup = getSetting(KEYS.accountPickup)?.name || 'Raleigh';
   const { filters, page, openId } = nav;
 
-  const syncHistory = (next: ClosedBrowseNav, mode: 'push' | 'replace') => {
+  const syncHistory = (next: ClosedBrowseNav, intent: 'lot' | 'search' | 'other') => {
+    closingLotRef.current = false;
+    clearTimeout(scrollTimerRef.current);
     const url = closedNavToUrl(next, location.pathname || CLOSED_BROWSE_PATH);
-    if (url !== location.pathname + location.search) {
-      if (mode === 'push') {
-        history.pushState({ tlxClosed: true }, '', url);
-      } else {
-        history.replaceState({ tlxClosed: true }, '', url);
+    if (url === location.pathname + location.search && isClosedHistoryEntry(history.state)) {
+      return;
+    }
+    const { mode, entry } = nextClosedHistoryAction(history.state, next, intent);
+    if (mode === 'push') {
+      if (isClosedHistoryEntry(history.state)) {
+        history.replaceState({ ...history.state, scrollY: window.scrollY }, '');
       }
+      history.pushState(entry, '', url);
+    } else {
+      history.replaceState({ ...entry, scrollY: window.scrollY }, '', url);
     }
   };
 
   const updateFilters = (
     patch: Partial<ClosedBrowseFilters>,
-    mode: 'push' | 'replace' = 'push',
+    intent: 'search' | 'other' = 'other',
   ) => {
     clearTimeout(searchTimerRef.current);
     const nextFilters = { ...navRef.current.filters, ...patch };
@@ -147,7 +159,7 @@ export function ClosedBrowsePage() {
     }
     const next: ClosedBrowseNav = { filters: nextFilters, page: 1, openId: null };
     setNav(next);
-    syncHistory(next, mode);
+    syncHistory(next, intent);
     window.scrollTo(0, 0);
   };
 
@@ -158,14 +170,29 @@ export function ClosedBrowsePage() {
     }
     const next: ClosedBrowseNav = { ...navRef.current, page: clamped, openId: null };
     setNav(next);
-    syncHistory(next, 'push');
+    syncHistory(next, 'other');
     window.scrollTo(0, 0);
   };
 
-  const openModal = (id: number | null, mode: 'push' | 'replace' = 'push') => {
+  const openModal = (id: number) => {
     const next: ClosedBrowseNav = { ...navRef.current, openId: id };
     setNav(next);
-    syncHistory(next, mode);
+    syncHistory(next, 'lot');
+  };
+
+  const closeModal = () => {
+    const cur: unknown = history.state;
+    if (isClosedHistoryEntry(cur) && cur.kind === 'lot' && cur.openId === navRef.current.openId) {
+      if (closingLotRef.current) {
+        return;
+      }
+      closingLotRef.current = true;
+      history.back();
+      return;
+    }
+    const next: ClosedBrowseNav = { ...navRef.current, openId: null };
+    setNav(next);
+    syncHistory(next, 'other');
   };
 
   const onSearchInput = (text: string) => {
@@ -178,22 +205,46 @@ export function ClosedBrowsePage() {
         openId: null,
       };
       setNav(next);
-      syncHistory(next, 'replace');
+      syncHistory(next, 'search');
     }, ms(SEARCH_DEBOUNCE));
   };
 
-  // Keep state synced with browser Back / Forward.
+  // Keep state and scroll position synced with browser Back / Forward.
   useEffect(() => {
-    const onPop = () => {
+    history.scrollRestoration = 'manual';
+    if (!isClosedHistoryEntry(history.state)) {
+      const { entry } = nextClosedHistoryAction(history.state, navRef.current, 'init');
+      history.replaceState(
+        { ...entry, scrollY: window.scrollY },
+        '',
+        location.pathname + location.search,
+      );
+    }
+    const onPop = (e: PopStateEvent) => {
+      closingLotRef.current = false;
       clearTimeout(searchTimerRef.current);
+      clearTimeout(scrollTimerRef.current);
       const parsed = closedNavFromUrl(location.search);
       setNav(parsed);
       setSearchDraft(parsed.filters.q);
+      const y = isClosedHistoryEntry(e.state) ? (e.state.scrollY ?? 0) : 0;
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    };
+    const onScroll = () => {
+      clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = setTimeout(() => {
+        if (isClosedHistoryEntry(history.state)) {
+          history.replaceState({ ...history.state, scrollY: window.scrollY }, '');
+        }
+      }, ms(SCROLL_SAVE_DEBOUNCE));
     };
     window.addEventListener('popstate', onPop);
+    window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       clearTimeout(searchTimerRef.current);
+      clearTimeout(scrollTimerRef.current);
       window.removeEventListener('popstate', onPop);
+      window.removeEventListener('scroll', onScroll);
     };
   }, []);
 
@@ -261,10 +312,10 @@ export function ClosedBrowsePage() {
 
   const openIndex = openId != null ? items.findIndex(i => i.id === openId) : -1;
   const openSummaryItem = openIndex >= 0 ? items[openIndex]! : null;
-  const onPrev = openIndex > 0 ? () => openModal(items[openIndex - 1]!.id, 'replace') : undefined;
+  const onPrev = openIndex > 0 ? () => openModal(items[openIndex - 1]!.id) : undefined;
   const onNext =
     openIndex >= 0 && openIndex < items.length - 1
-      ? () => openModal(items[openIndex + 1]!.id, 'replace')
+      ? () => openModal(items[openIndex + 1]!.id)
       : undefined;
   const modalPosition =
     openIndex >= 0 && items.length > 1 ? { index: openIndex, total: items.length } : undefined;
@@ -294,7 +345,7 @@ export function ClosedBrowsePage() {
             onInput={e => onSearchInput(e.currentTarget.value)}
             onKeyDown={e => {
               if (e.key === 'Enter') {
-                updateFilters({ q: searchDraft }, 'replace');
+                updateFilters({ q: searchDraft }, 'search');
               }
             }}
           />
@@ -460,8 +511,8 @@ export function ClosedBrowsePage() {
           lotId={openId}
           initial={openSummaryItem}
           pickup={pickup}
-          onClose={() => openModal(null, 'replace')}
-          onSelectLot={id => openModal(id, 'push')}
+          onClose={closeModal}
+          onSelectLot={id => openModal(id)}
           onFilterBrand={brand => {
             updateFilters({ brands: [brand.trim().replace(/\s+/g, ' ').toLowerCase()] });
           }}

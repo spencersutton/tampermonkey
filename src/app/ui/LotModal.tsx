@@ -50,6 +50,7 @@ import {
   hideItemType,
   modal,
   modalActions,
+  openId,
   openLot,
   saveItemNote,
   setView,
@@ -365,8 +366,14 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
             allowEdit={Boolean(getLot(lot.id))}
             onSelect={key => {
               const cur = storedView.value.attrs;
-              setView({ attrs: cur.includes(key) ? cur : [...cur, key] });
-              onClose();
+              if (cur.includes(key)) {
+                onClose();
+              } else {
+                batch(() => {
+                  setView({ attrs: [...cur, key] });
+                  openId.value = null;
+                });
+              }
             }}
           />
           <div class="modal-price">
@@ -647,6 +654,7 @@ export function LotAttrs({
           }}
           onKeyDown={e => {
             if (e.key === 'Escape') {
+              e.preventDefault();
               e.stopPropagation();
               setAdding(false);
             }

@@ -70,6 +70,60 @@ export interface ClosedBrowseNav {
   openId: number | null;
 }
 
+export interface ClosedHistoryEntry {
+  tlxClosed: true;
+  kind: 'lot' | 'search' | 'other';
+  openId: number | null;
+  scrollY?: number | undefined;
+}
+
+export const isClosedHistoryEntry = (s: unknown): s is ClosedHistoryEntry =>
+  s !== null && typeof s === 'object' && 'tlxClosed' in s && s.tlxClosed === true;
+
+/** Decide whether a /closed history transition should push or replace, and what entry to store. */
+export function nextClosedHistoryAction(
+  prev: unknown,
+  next: Pick<ClosedBrowseNav, 'openId'>,
+  intent: 'init' | 'lot' | 'search' | 'other',
+): { mode: 'push' | 'replace'; entry: ClosedHistoryEntry } {
+  if (!isClosedHistoryEntry(prev) || intent === 'init') {
+    return {
+      mode: 'replace',
+      entry: { tlxClosed: true, kind: 'other', openId: next.openId },
+    };
+  }
+  if (intent === 'lot') {
+    if (prev.openId != null && next.openId != null) {
+      // Moving between lots inside the modal: one entry for the whole visit.
+      return {
+        mode: 'replace',
+        entry: { tlxClosed: true, kind: prev.kind, openId: next.openId, scrollY: prev.scrollY },
+      };
+    }
+    if (prev.openId == null && next.openId != null) {
+      return {
+        mode: 'push',
+        entry: { tlxClosed: true, kind: 'lot', openId: next.openId },
+      };
+    }
+    return {
+      mode: 'push',
+      entry: { tlxClosed: true, kind: 'other', openId: next.openId },
+    };
+  }
+  if (intent === 'search') {
+    const entry: ClosedHistoryEntry = { tlxClosed: true, kind: 'search', openId: next.openId };
+    if (prev.kind === 'search') {
+      return { mode: 'replace', entry: { ...entry, scrollY: prev.scrollY } };
+    }
+    return { mode: 'push', entry };
+  }
+  return {
+    mode: 'push',
+    entry: { tlxClosed: true, kind: 'other', openId: next.openId },
+  };
+}
+
 const CLOSED_SORT_KEYS: readonly ClosedSort[] = [
   'ended_desc',
   'ended_asc',

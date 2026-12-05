@@ -15,6 +15,7 @@ import {
   gridView,
   openLot,
   rememberSearch,
+  resetSearch,
   searchDraft,
   setSearchDraft,
   setView,
@@ -76,6 +77,7 @@ export function SearchBox() {
         break;
       case 'lot':
         rememberSearch(draft);
+        resetSearch(storedView.peek().search);
         input.current?.blur();
         openLot(o.lot);
         break;
