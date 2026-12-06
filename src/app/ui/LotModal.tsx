@@ -66,6 +66,7 @@ interface Props {
   onOpenLot?: (lot: Lot) => void; // a lot in the catalog
   onPrev?: (() => void) | undefined;
   onNext?: (() => void) | undefined;
+  onAfterHideType?: ((type: string) => void) | undefined;
   position?: { index: number; total: number } | undefined;
 }
 
@@ -80,7 +81,16 @@ export function LotModal(props: Props) {
   );
 }
 
-function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, position }: Props) {
+function LotContent({
+  row,
+  onClose,
+  group,
+  onOpenLot = openLot,
+  onPrev,
+  onNext,
+  onAfterHideType,
+  position,
+}: Props) {
   const { lot } = row;
   const [detail, setDetail] = useState<LotDetail | null>(() => cachedDetail(lot.id) ?? null);
   const [metadata, setMetadata] = useState<LotMetadata | null>(
@@ -181,6 +191,25 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
     });
   };
 
+  const handleHideItemType = (temporary = false) => {
+    const type = lot.itemType;
+    if (!type) {
+      return;
+    }
+    batch(() => {
+      hideItemType(type, null, temporary);
+      toast(
+        'info',
+        temporary ? `Excluded “${type}” from this view` : `Filtered item type “${type}”`,
+      );
+      if (onAfterHideType) {
+        onAfterHideType(type);
+      } else {
+        advanceOrClose();
+      }
+    });
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented || modal.peek()) {
       return;
@@ -232,19 +261,7 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
       }
     } else if ((e.key === 'x' || (e.key === 'X' && e.shiftKey)) && lot.itemType) {
       e.preventDefault();
-      const temporary = e.shiftKey;
-      hideItemType(lot.itemType, null, temporary);
-      toast(
-        'info',
-        temporary
-          ? `Excluded “${lot.itemType}” from this view`
-          : `Filtered item type “${lot.itemType}”`,
-      );
-      if (onNext) {
-        onNext();
-      } else if (onPrev) {
-        onPrev();
-      }
+      handleHideItemType(e.shiftKey);
     } else if (e.key === 'b') {
       const box =
         e.currentTarget instanceof HTMLElement
@@ -359,7 +376,9 @@ function LotContent({ row, onClose, group, onOpenLot = openLot, onPrev, onNext, 
             <span>Lot #{lot.lot_number}</span>
             {quantity != null && <span>Qty {format.num(quantity)}</span>}
           </div>
-          {getLot(lot.id) && <ItemTypeActions lot={lot} allowRegenerate />}
+          {getLot(lot.id) && (
+            <ItemTypeActions lot={lot} allowRegenerate onHide={handleHideItemType} />
+          )}
           <LotAttrs
             lot={lot}
             description={description || lot.description}

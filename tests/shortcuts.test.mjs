@@ -440,4 +440,71 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
     .props.onClick();
   assert.ok(getSetting(KEYS.hidden)[2]);
   assert.equal(closedCount, 1);
+
+  // Clicking Hide item type in the lot modal filters the type and advances (or falls back / closes).
+  const typedLot1 = { ...lot1, itemType: 'drill' };
+  const typedLot2 = { ...lot2, itemType: 'saw' };
+  lots.value = new Map([
+    [1, typedLot1],
+    [2, typedLot2],
+  ]);
+  applySetting(KEYS.filterTypes, []);
+  const nextAfterType = [];
+  const typedTree = renderLotContent({
+    row: rowOf(typedLot1),
+    onClose: () => {},
+    onNext: () => nextAfterType.push(typedLot2.id),
+  });
+  const itemTypeActionsVnode = nodes(typedTree).find(n => n.type?.name === 'ItemTypeActions');
+  assert.ok(itemTypeActionsVnode);
+  const itemTypeTree = itemTypeActionsVnode.type(itemTypeActionsVnode.props);
+  const hideTypeBtn = nodes(itemTypeTree).find(
+    n => n.type === 'button' && n.props?.['aria-label'] === 'Hide item type: drill',
+  );
+  assert.ok(hideTypeBtn);
+  hideTypeBtn.props.onClick();
+  assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
+  assert.deepEqual(nextAfterType, [2]);
+
+  // Holding Shift on the Hide item type button excludes from the current view only and advances.
+  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.view, null);
+  hideTypeBtn.props.onClick({ shiftKey: true });
+  assert.deepEqual(getSetting(KEYS.filterTypes), []);
+  assert.deepEqual(getSetting(KEYS.view)?.excludedTypes, ['drill']);
+  assert.deepEqual(nextAfterType, [2, 2]);
+
+  // When it is the only lot, hiding the item type (via button or x) closes the modal.
+  applySetting(KEYS.filterTypes, []);
+  let typeClosedCount = 0;
+  const onlyTypedTree = renderLotContent({
+    row: rowOf(typedLot1),
+    onClose: () => {
+      typeClosedCount++;
+    },
+  });
+  const onlyTypeActions = nodes(onlyTypedTree).find(n => n.type?.name === 'ItemTypeActions');
+  nodes(onlyTypeActions.type(onlyTypeActions.props))
+    .find(n => n.type === 'button' && n.props?.['aria-label'] === 'Hide item type: drill')
+    .props.onClick();
+  assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
+  assert.equal(typeClosedCount, 1);
+
+  // onAfterHideType overrides default advancing (used by AppDialogs to skip same-type lots).
+  applySetting(KEYS.filterTypes, []);
+  const customHiddenTypes = [];
+  const customAdvanceTree = renderLotContent({
+    row: rowOf(typedLot1),
+    onClose: () => {
+      typeClosedCount++;
+    },
+    onNext: () => nextAfterType.push(99),
+    onAfterHideType: type => customHiddenTypes.push(type),
+  });
+  const customTypeActions = nodes(customAdvanceTree).find(n => n.type?.name === 'ItemTypeActions');
+  nodes(customTypeActions.type(customTypeActions.props))
+    .find(n => n.type === 'button' && n.props?.['aria-label'] === 'Hide item type: drill')
+    .props.onClick();
+  assert.deepEqual(customHiddenTypes, ['drill']);
+  assert.deepEqual(nextAfterType, [2, 2]);
 });

@@ -374,6 +374,33 @@ function AppDialogs() {
     openIndex >= 0 && openIndex < result.rows.length - 1
       ? () => openAdjacent(openIndex + 1)
       : undefined;
+  const onAfterHideType =
+    openIndex >= 0
+      ? (type: string) => {
+          const needle = type.trim().toLowerCase();
+          const keep = (i: number) => result.rows[i]!.lot.itemType?.trim().toLowerCase() !== needle;
+          let nextIdx = -1;
+          for (let i = openIndex + 1; i < result.rows.length; i++) {
+            if (keep(i)) {
+              nextIdx = i;
+              break;
+            }
+          }
+          if (nextIdx < 0) {
+            for (let i = openIndex - 1; i >= 0; i--) {
+              if (keep(i)) {
+                nextIdx = i;
+                break;
+              }
+            }
+          }
+          if (nextIdx >= 0) {
+            openAdjacent(nextIdx);
+          } else {
+            closeLot();
+          }
+        }
+      : undefined;
   const position =
     openIndex >= 0 && result.rows.length > 1
       ? { index: openIndex, total: result.rows.length }
@@ -394,6 +421,7 @@ function AppDialogs() {
           group={result.groups.get(openLotObj.id)}
           onPrev={onPrev}
           onNext={onNext}
+          onAfterHideType={onAfterHideType}
           position={position}
         />
       )}

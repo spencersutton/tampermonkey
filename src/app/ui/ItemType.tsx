@@ -14,9 +14,11 @@ import { hideItemType, modalActions, setView, storedView } from './state';
 export function ItemTypeActions({
   lot,
   allowRegenerate = false,
+  onHide,
 }: {
   lot: Lot;
   allowRegenerate?: boolean;
+  onHide?: ((temporary: boolean) => void) | undefined;
 }) {
   const type = lot.itemType;
   const regenerating = allowRegenerate && regeneratingItemType(lot.id);
@@ -53,9 +55,14 @@ export function ItemTypeActions({
             class="icon-btn item-type-hide"
             title={`Hide item type: ${type} (hold modifier key for this search only)`}
             aria-label={`Hide item type: ${type}`}
-            onClick={(e?: MouseEvent) =>
-              hideItemType(type, e?.currentTarget, Boolean(e && hasModifierKey(e)))
-            }
+            onClick={(e?: MouseEvent) => {
+              const temporary = Boolean(e && hasModifierKey(e));
+              if (onHide) {
+                onHide(temporary);
+              } else {
+                hideItemType(type, e?.currentTarget, temporary);
+              }
+            }}
           >
             <Icon name="visibilityOff" size={14} />
           </button>
