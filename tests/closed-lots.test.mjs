@@ -468,6 +468,28 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
     closingSoonLots([lotA, lotB], now).map(l => l.id),
     [10],
   );
+  // Hidden lots are excluded from Closing Soon even when bid on or watchlisted.
+  const lotC = rawDetail({
+    id: 12,
+    title: 'Gamma Wrench',
+    current_price: 25,
+    estimated_retail_price: 100,
+    bid_count: 3,
+    ends_at: lotA.ends_at,
+    is_watchlisted: false,
+    has_bid: true,
+    your_standing: { is_leading: false, your_max_bid: 20 },
+    condition: { value: 1, display_name: 'New' },
+    quantity: 1,
+  });
+  assert.deepEqual(
+    closingSoonLots([lotA, lotB, lotC], now, { 12: { ts: now } }).map(l => l.id),
+    [10],
+  );
+  assert.deepEqual(
+    closingSoonLots([lotA, lotB, lotC], now, { 10: { ts: now }, 12: { ts: now } }).map(l => l.id),
+    [],
+  );
 
   const ex = {
     words: [],

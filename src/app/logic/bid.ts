@@ -1,4 +1,5 @@
 import * as format from '../../shared/format';
+import type { HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 
 export interface BidOutcome {
@@ -65,11 +66,19 @@ export function maxBidError(text: string, n: number | null, min: number): string
 /** Shorten a title for toast messages. */
 export const shortTitle = (s: string) => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
 
-/** Bid or watchlisted open lots closing within `windowMs`, ending soonest first. */
-export function closingSoonLots(lots: Iterable<Lot>, now: number, windowMs = 30 * 60_000): Lot[] {
+/**
+ * Bid or watchlisted open lots closing within `windowMs`, ending soonest first, skipping hidden
+ * lots.
+ */
+export function closingSoonLots(
+  lots: Iterable<Lot>,
+  now: number,
+  hidden: Readonly<Record<string, HiddenLot>> = {},
+  windowMs = 30 * 60_000,
+): Lot[] {
   const out: Lot[] = [];
   for (const lot of lots) {
-    if (!hasBidOn(lot) && !lot.is_watchlisted) {
+    if (hidden[lot.id] || (!hasBidOn(lot) && !lot.is_watchlisted)) {
       continue;
     }
     const left = endsAtMs(lot) - now;

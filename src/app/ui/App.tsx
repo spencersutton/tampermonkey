@@ -547,7 +547,7 @@ function ClosingSoonTray() {
   void rev.value;
   const now = clock(EVERY_30_SECONDS);
   const [minimized, setMinimized] = useState(false);
-  const items = closingSoonLots(lots.value.values(), now);
+  const items = closingSoonLots(lots.value.values(), now, getSetting(KEYS.hidden));
   if (!items.length) {
     return null;
   }
