@@ -231,6 +231,152 @@ describe('/backend proxy', () => {
     expect(res.status).toBe(502);
     expect((await res.json()).error).toStartWith('Couldn’t reach the site');
   });
+
+  test('accepted watchlist toggles and bids persist to the catalog store', async () => {
+    const { request, post, store } = await setup({
+      loggedIn: true,
+      site: call => {
+        if (call.path.endsWith('/watchlist/')) {
+          return new Response(null, { status: call.method === 'DELETE' ? 204 : 201 });
+        }
+        if (call.path === '/backend/v1/auctions/lots/5/bids') {
+          return Response.json(
+            { is_leading: true, current_price: 12, min_next_bid: 14, version: 3 },
+            { status: 201 },
+          );
+        }
+        return Response.json({}, { status: 404 });
+      },
+    });
+    await store.replaceAll([
+      rawLot({
+        id: 5,
+        auction_period: 'p1',
+        current_price: 10,
+        next_min_increment: 12,
+        version: 2,
+        is_watchlisted: true,
+        has_bid: false,
+        your_standing: null,
+      }),
+    ]);
+    const seq0 = await store.seq();
+
+    // Unwatching persists to the store and bumps seq.
+    const unwatch = await request('/backend/v1/auctions/control-panel/lots/p1/5/watchlist/', {
+      method: 'DELETE',
+      headers: { 'X-TLX-Client': '1', 'X-CSRF-Protection': '1' },
+    });
+    expect(unwatch.status).toBe(204);
+    expect((await store.lot(5))?.is_watchlisted).toBe(false);
+    const seq1 = await store.seq();
+    expect(seq1).toBeGreaterThan(seq0);
+
+    // Re-watching persists too.
+    const watch = await post('/backend/v1/auctions/control-panel/lots/p1/5/watchlist/', {});
+    expect(watch.status).toBe(201);
+    expect((await store.lot(5))?.is_watchlisted).toBe(true);
+
+    // Bidding persists standing, has_bid, and newer version/price.
+    const bid = await post('/backend/v1/auctions/lots/5/bids', { amount: 25 });
+    expect(bid.status).toBe(201);
+    const afterBid = await store.lot(5);
+    expect(afterBid).toMatchObject({
+      has_bid: true,
+      your_standing: { is_leading: true, your_max_bid: 25 },
+      current_price: 12,
+      next_min_increment: 14,
+      version: 3,
+    });
+    expect((await store.changes(seq1)).lots.map(l => l.id)).toContain(5);
+  });
+
+  test('authenticated lot details persist account fields, anonymous details do not wipe them', async () => {
+    const raw = DETAIL.body as Record<string, unknown> & { id: number; auction_period: string };
+    let detailPayload: Record<string, unknown> = {
+      ...raw,
+      version: 4,
+      current_price: 18,
+      is_watchlisted: false,
+      has_bid: true,
+      your_standing: { is_leading: false, your_max_bid: 15 },
+    };
+    const { request, store } = await setup({
+      loggedIn: true,
+      site: () => Response.json(detailPayload),
+    });
+    await store.replaceAll([
+      rawLot({
+        id: raw.id,
+        auction_period: raw.auction_period,
+        version: 4,
+        current_price: 18,
+        is_watchlisted: true,
+        has_bid: false,
+        your_standing: null,
+      }),
+    ]);
+
+    // Equal-version authenticated detail updates account fields in the store.
+    expect((await request(DETAIL.request.path)).status).toBe(200);
+    expect(await store.lot(raw.id)).toMatchObject({
+      version: 4,
+      is_watchlisted: false,
+      has_bid: true,
+      your_standing: { is_leading: false, your_max_bid: 15 },
+    });
+
+    // An older-version detail response does not roll back stored state.
+    detailPayload = {
+      ...raw,
+      version: 3,
+      current_price: 10,
+      is_watchlisted: true,
+      has_bid: false,
+      your_standing: null,
+    };
+    expect((await request(DETAIL.request.path)).status).toBe(200);
+    expect(await store.lot(raw.id)).toMatchObject({
+      version: 4,
+      current_price: 18,
+      is_watchlisted: false,
+      has_bid: true,
+      your_standing: { is_leading: false, your_max_bid: 15 },
+    });
+
+    // An anonymous detail fetch never wipes existing account fields, though it can update live price.
+    const anon = await setup({
+      loggedIn: false,
+      site: () =>
+        Response.json({
+          ...raw,
+          version: 5,
+          current_price: 22,
+          is_watchlisted: false,
+          has_bid: false,
+          your_standing: null,
+        }),
+    });
+    await anon.store.replaceAll([
+      rawLot({
+        id: raw.id,
+        auction_period: raw.auction_period,
+        version: 4,
+        current_price: 18,
+        is_watchlisted: true,
+        has_bid: true,
+        your_standing: { is_leading: true, your_max_bid: 30 },
+      }),
+    ]);
+    expect((await anon.request(DETAIL.request.path)).status).toBe(200);
+    expect(await anon.store.lot(raw.id)).toMatchObject({
+      version: 5,
+      current_price: 22,
+      is_watchlisted: true,
+      has_bid: true,
+      your_standing: { is_leading: true, your_max_bid: 30 },
+    });
+  });
 });
 
 describe('requests', () => {

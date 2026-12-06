@@ -38,6 +38,7 @@ import {
   type LotMetadata,
   parseLotDescription,
   type PastClose,
+  type Standing,
 } from '../shared/lot';
 import { isRecord } from './json';
 import { CREATE_VIEWS_SQL, DROP_VIEWS_SQL } from './views';
@@ -512,6 +513,20 @@ export interface CatalogMeta {
   pullStartedAt: number | null; // when the last pull (successful or not) started – rate limit anchor
   count: number; // lot count the API reported in the last complete pull
   authed: boolean; // whether that pull carried account data
+}
+
+export interface LotPatch {
+  version?: number;
+  current_price?: number;
+  bid_count?: number;
+  next_min_increment?: number;
+  ends_at?: string;
+  status?: string;
+  your_standing?: Standing | null;
+  is_watchlisted?: boolean;
+  has_bid?: boolean;
+  /** Ignore the whole patch when `version` is older than what is stored (for detail GETs). */
+  requireFreshVersion?: boolean;
 }
 
 export interface CatalogChanges {
@@ -1292,6 +1307,108 @@ export class Store {
       }
       return changed.length;
     });
+  }
+
+  /**
+   * Apply a partial live/account update to one open lot (from a proxied bid, watchlist toggle, or
+   * lot detail fetch), bumping `seq` only if something changed.
+   */
+  async patchLot(id: number, patch: LotPatch): Promise<boolean> {
+    return this.serializeCatalog(() =>
+      this.tx(async tx => {
+        const cur = await this.get<{
+          current_price: number;
+          ends_at: string;
+          status: string;
+          version: number;
+          bid_count: number;
+          next_min_increment: number;
+          is_leading: boolean | null;
+          your_max_bid: number | null;
+          is_watchlisted: boolean;
+          has_bid: boolean;
+        }>(
+          `SELECT current_price, ends_at, status, version, bid_count, next_min_increment,
+                  is_leading, your_max_bid, is_watchlisted, has_bid
+             FROM lots WHERE id = $1`,
+          [id],
+          tx,
+        );
+        if (!cur) {
+          return false;
+        }
+        if (
+          patch.requireFreshVersion &&
+          patch.version !== undefined &&
+          patch.version < cur.version
+        ) {
+          return false;
+        }
+        const applyLive = patch.version === undefined || patch.version > cur.version;
+        const nextVersion = applyLive && patch.version !== undefined ? patch.version : cur.version;
+        const nextPrice =
+          applyLive && patch.current_price !== undefined ? patch.current_price : cur.current_price;
+        const nextBidCount =
+          applyLive && patch.bid_count !== undefined ? patch.bid_count : cur.bid_count;
+        const nextIncrement =
+          applyLive && patch.next_min_increment !== undefined
+            ? patch.next_min_increment
+            : cur.next_min_increment;
+        const nextEndsAt = applyLive && patch.ends_at !== undefined ? patch.ends_at : cur.ends_at;
+        const nextStatus = applyLive && patch.status !== undefined ? patch.status : cur.status;
+        const nextLeading =
+          patch.your_standing === undefined
+            ? cur.is_leading
+            : (patch.your_standing?.is_leading ?? null);
+        const nextMaxBid =
+          patch.your_standing === undefined
+            ? cur.your_max_bid
+            : (patch.your_standing?.your_max_bid ?? null);
+        const nextWatchlisted =
+          patch.is_watchlisted !== undefined ? patch.is_watchlisted : cur.is_watchlisted;
+        const nextHasBid = patch.has_bid !== undefined ? patch.has_bid : cur.has_bid;
+
+        const changed =
+          nextVersion !== cur.version ||
+          nextPrice !== cur.current_price ||
+          nextBidCount !== cur.bid_count ||
+          nextIncrement !== cur.next_min_increment ||
+          nextEndsAt !== cur.ends_at ||
+          nextStatus !== cur.status ||
+          nextLeading !== cur.is_leading ||
+          nextMaxBid !== cur.your_max_bid ||
+          nextWatchlisted !== cur.is_watchlisted ||
+          nextHasBid !== cur.has_bid;
+        if (!changed) {
+          return false;
+        }
+        const seq = (await this.int('seq', tx)) + 1;
+        await this.run(
+          `UPDATE lots
+              SET current_price = $1, ends_at = $2, status = $3, version = $4, bid_count = $5,
+                  next_min_increment = $6, is_leading = $7, your_max_bid = $8,
+                  is_watchlisted = $9, has_bid = $10, seq = $11
+            WHERE id = $12`,
+          [
+            nextPrice,
+            nextEndsAt,
+            nextStatus,
+            nextVersion,
+            nextBidCount,
+            nextIncrement,
+            nextLeading,
+            nextMaxBid,
+            nextWatchlisted,
+            nextHasBid,
+            seq,
+            id,
+          ],
+          tx,
+        );
+        await this.setMeta('seq', seq, tx);
+        return true;
+      }),
+    );
   }
 
   // -- closed lots ---------------------------------------------------------------------

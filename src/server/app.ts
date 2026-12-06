@@ -56,7 +56,7 @@ import { log } from './log';
 import { connectUpstream, relayData, type RelayData } from './relay';
 import type { SiteSession } from './session';
 import { VERSION, WS_URL } from './site';
-import type { Store } from './store';
+import type { LotPatch, Store } from './store';
 
 const MAX_BODY = 4 * 1024 * 1024;
 const SESSION_COOKIE = 'tlx_session';
@@ -73,9 +73,11 @@ const PROXY_HEADERS = [
   'X-Bid-Surface',
   'X-Bid-Type',
 ];
-// /backend replies the server keeps data from: lot details and the Won/Lost pages.
+// /backend replies the server keeps data from: lot details, Won/Lost pages, watchlist, and bids.
 const LOT_DETAIL_PATH = /^\/backend\/v1\/auctions\/lots\/[^/]+\/\d+\/$/;
 const CLOSED_PATH = /^\/backend\/v1\/auctions\/control-panel\/closed\/(won|lost)\/$/;
+const WATCHLIST_PATH = /^\/backend\/v1\/auctions\/control-panel\/lots\/[^/]+\/(\d+)\/watchlist\/?$/;
+const BID_PATH = /^\/backend\/v1\/auctions\/lots\/(\d+)\/bids\/?$/;
 const SETTING_KEY = /^[A-Za-z0-9_]{1,64}$/;
 
 function isValidHiddenLots(value: unknown): boolean {
@@ -591,8 +593,10 @@ export function createApp(deps: Deps) {
       });
     };
     let res: Response;
+    let authed = false;
     try {
       const token = await session.token();
+      authed = token !== null;
       res = await send(token);
       // A 401 means the request wasn't processed, so retrying is safe even for bids.
       if (res.status === 401 && token) {
@@ -601,6 +605,7 @@ export function createApp(deps: Deps) {
           res = await send(fresh);
         }
         if (res.status === 401 && method === 'GET') {
+          authed = false;
           res = await send(null); // fall back to anonymous data
         }
       }
@@ -609,7 +614,9 @@ export function createApp(deps: Deps) {
     }
     let data: ArrayBuffer | string = await res.arrayBuffer();
     if (method === 'GET' && res.status === 200) {
-      data = await keep(url.pathname, data);
+      data = await keep(url.pathname, data, authed);
+    } else if (res.ok && (method === 'POST' || method === 'DELETE')) {
+      await keepMutation(method, url.pathname, body, data);
     }
     return new Response(method === 'HEAD' ? null : data, {
       status: res.status,
@@ -617,15 +624,61 @@ export function createApp(deps: Deps) {
     });
   });
 
+  function detailLotPatch(raw: Record<string, unknown>, authed: boolean): LotPatch {
+    const patch: LotPatch = { requireFreshVersion: true };
+    if (typeof raw['version'] === 'number') {
+      patch.version = raw['version'];
+    }
+    if (typeof raw['current_price'] === 'number') {
+      patch.current_price = raw['current_price'];
+    }
+    if (typeof raw['bid_count'] === 'number') {
+      patch.bid_count = raw['bid_count'];
+    }
+    if (typeof raw['next_min_increment'] === 'number') {
+      patch.next_min_increment = raw['next_min_increment'];
+    }
+    if (typeof raw['ends_at'] === 'string') {
+      patch.ends_at = raw['ends_at'];
+    }
+    if (typeof raw['status'] === 'string') {
+      patch.status = raw['status'];
+    }
+    if (authed) {
+      if (typeof raw['is_watchlisted'] === 'boolean') {
+        patch.is_watchlisted = raw['is_watchlisted'];
+      }
+      if (typeof raw['has_bid'] === 'boolean') {
+        patch.has_bid = raw['has_bid'];
+      }
+      const standing = raw['your_standing'];
+      if (standing === null) {
+        patch.your_standing = null;
+      } else if (isRecord(standing) && typeof standing['is_leading'] === 'boolean') {
+        patch.your_standing = {
+          is_leading: standing['is_leading'],
+          your_max_bid:
+            typeof standing['your_max_bid'] === 'number' ? standing['your_max_bid'] : null,
+        };
+      }
+    }
+    return patch;
+  }
+
   /**
    * Keep what the server wants from a site reply (lot details, closed lots' identities); returns
    * the reply to send on.
    */
-  async function keep(path: string, data: ArrayBuffer): Promise<ArrayBuffer | string> {
+  async function keep(
+    path: string,
+    data: ArrayBuffer,
+    authed: boolean,
+  ): Promise<ArrayBuffer | string> {
     try {
       if (LOT_DETAIL_PATH.test(path)) {
         const raw: unknown = JSON.parse(new TextDecoder().decode(data));
         if (isRecord(raw) && typeof raw['id'] === 'number') {
+          await store.patchLot(raw['id'], detailLotPatch(raw, authed));
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
           const identity = await store.saveLotDetail(raw as unknown as RawLotDetail);
           if (identity.identityChanged) {
@@ -649,6 +702,49 @@ export function createApp(deps: Deps) {
       log.warn(`couldn't keep data from ${path}: ${String(e)}`);
     }
     return data;
+  }
+
+  /** Persist accepted bid and watchlist mutations to the stored catalog row right away. */
+  async function keepMutation(
+    method: string,
+    path: string,
+    reqBody: ArrayBuffer | null,
+    resData: ArrayBuffer,
+  ): Promise<void> {
+    try {
+      const watchMatch = WATCHLIST_PATH.exec(path);
+      if (watchMatch) {
+        await store.patchLot(Number(watchMatch[1]), { is_watchlisted: method === 'POST' });
+        return;
+      }
+      const bidMatch = method === 'POST' ? BID_PATH.exec(path) : null;
+      if (bidMatch && reqBody) {
+        const req: unknown = JSON.parse(new TextDecoder().decode(reqBody));
+        const reply: unknown = JSON.parse(new TextDecoder().decode(resData));
+        const amount = prop(req, 'amount');
+        if (typeof amount === 'number' && Number.isFinite(amount) && isRecord(reply)) {
+          const patch: LotPatch = {
+            has_bid: true,
+            your_standing: {
+              is_leading: Boolean(reply['is_leading']),
+              your_max_bid: amount,
+            },
+          };
+          if (typeof reply['version'] === 'number') {
+            patch.version = reply['version'];
+            if (typeof reply['current_price'] === 'number') {
+              patch.current_price = reply['current_price'];
+            }
+            if (typeof reply['min_next_bid'] === 'number') {
+              patch.next_min_increment = reply['min_next_bid'];
+            }
+          }
+          await store.patchLot(Number(bidMatch[1]), patch);
+        }
+      }
+    } catch (e) {
+      log.warn(`couldn't keep mutation from ${method} ${path}: ${String(e)}`);
+    }
   }
 
   // -- the site's websocket -----------------------------------------------------

@@ -53,7 +53,7 @@ committing.
   `lotQuantities`) distinguish unfetched from confirmed-missing (`null`): check
   `.has(id)` rather than `??` when overriding lot fields, and keep existing
   `Map` references when unchanged so `gridView`/`filterFacets` don't churn.
-- `Store` catalog/sequence mutations (`replaceAll`, `updateLots`,
+- `Store` catalog/sequence mutations (`replaceAll`, `updateLots`, `patchLot`,
   `saveLotDetail`, `saveLotTypes`, `finishClose`, `dropClose`) are serialized
   through `serializeCatalog()` in `src/server/store.ts`; route any new `lots`
   or `seq` writer through it (without nesting serialized calls).
