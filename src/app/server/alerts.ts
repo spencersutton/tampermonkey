@@ -5,7 +5,7 @@ import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { ms } from '../../shared/time';
-import { hasBidOn, shortTitle } from '../logic/bid';
+import { closingSoonLots, hasBidOn, shortTitle } from '../logic/bid';
 import { timeLabel } from '../logic/util';
 import { isAuthenticated } from './auth';
 import { lots, rev } from './catalog';
@@ -70,6 +70,9 @@ function sendBrowserNotification(title: string, body: string, tag: string, lot?:
 
 /** Notify the user that they were just outbid on `lot`. */
 export function notifyOutbid(lot: Lot) {
+  if (getSetting(KEYS.hidden)[lot.id]) {
+    return;
+  }
   const title = shortTitle(lot.title);
   const body = `Outbid on “${title}” (now ${format.dollars(lot.current_price)})`;
   toast('bad', body);
@@ -86,6 +89,7 @@ export function startAlerts(open: (lot: Lot) => void): () => void {
     if (!isAuthenticated()) {
       return;
     }
+    const hidden = getSetting(KEYS.hidden);
     const all = lots.value;
     for (const id of warnedEnding) {
       const lot = all.get(id);
@@ -93,12 +97,8 @@ export function startAlerts(open: (lot: Lot) => void): () => void {
         warnedEnding.delete(id);
       }
     }
-    for (const lot of all.values()) {
-      if (!hasBidOn(lot) && !lot.is_watchlisted) {
-        continue;
-      }
-      const left = endsAtMs(lot) - now;
-      if (left > 0 && left <= windowMs && !warnedEnding.has(lot.id)) {
+    for (const lot of closingSoonLots(all.values(), now, hidden, windowMs)) {
+      if (!warnedEnding.has(lot.id)) {
         warnedEnding.add(lot.id);
         const { text } = timeLabel(endsAtMs(lot), now);
         const title = shortTitle(lot.title);

@@ -684,3 +684,85 @@ test('closed-lots browse URL encoding, decoding, and helper calculations', async
   assert.equal(closedTypeQuery('drill'), 'type:drill');
   assert.equal(closedTypeQuery('erv unit'), 'type:"erv unit"');
 });
+
+test('alerts suppress outbid and ending-soon toasts and notifications for hidden lots', async () => {
+  const { notifyOutbid, startAlerts } = await vite.ssrLoadModule('/src/app/server/alerts.ts');
+  const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
+  const { lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+  const { applySetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
+  const { toasts } = await vite.ssrLoadModule('/src/app/server/toast.ts');
+  const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
+
+  const prevNotification = globalThis.Notification;
+  const sent = [];
+  globalThis.Notification = class {
+    static permission = 'granted';
+    constructor(title, opts) {
+      sent.push({ title, ...opts });
+    }
+    addEventListener() {}
+    close() {}
+  };
+
+  const prevMe = me.value;
+  const prevLots = lots.value;
+  let stop = () => {};
+  try {
+    toasts.value = [];
+    applySetting(KEYS.alertsEnabled, true);
+    applySetting(KEYS.hidden, { 501: { ts: Date.now() } });
+    me.value = {
+      version: 'test',
+      app: { locked: false, password: false },
+      site: { loggedIn: true, email: 'a@b.c', name: null },
+    };
+
+    const soon = new Date(Date.now() + 2 * 60_000).toISOString();
+    const hiddenLot = rawDetail({
+      id: 501,
+      title: 'Hidden Drill',
+      current_price: 40,
+      ends_at: soon,
+      has_bid: true,
+      is_watchlisted: true,
+    });
+    const visibleLot = rawDetail({
+      id: 502,
+      title: 'Visible Saw',
+      current_price: 25,
+      ends_at: soon,
+      has_bid: true,
+      is_watchlisted: false,
+    });
+
+    notifyOutbid(hiddenLot);
+    assert.equal(toasts.value.length, 0);
+    assert.equal(sent.length, 0);
+
+    notifyOutbid(visibleLot);
+    assert.equal(toasts.value.length, 1);
+    assert.match(toasts.value[0].text, /Visible Saw/);
+    assert.equal(sent.length, 1);
+
+    toasts.value = [];
+    sent.length = 0;
+    lots.value = new Map([
+      [hiddenLot.id, hiddenLot],
+      [visibleLot.id, visibleLot],
+    ]);
+    stop = startAlerts(() => {});
+
+    assert.equal(toasts.value.length, 1);
+    assert.match(toasts.value[0].text, /Visible Saw/);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].tag, 'ending:502');
+  } finally {
+    stop();
+    me.value = prevMe;
+    lots.value = prevLots;
+    toasts.value = [];
+    applySetting(KEYS.hidden, {});
+    applySetting(KEYS.alertsEnabled, false);
+    globalThis.Notification = prevNotification;
+  }
+});
