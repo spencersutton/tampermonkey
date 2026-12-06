@@ -123,6 +123,89 @@ test('a later rename uses the categories saved by the previous apply', () => {
   assert.deepEqual(getSetting(KEYS.savedSearches)[0].view.categories, ['custom:C']);
 });
 
+test('deleting a selected category moves the view to its parent if it has one', async () => {
+  const { lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const lot = (id, itemType) => ({
+    id,
+    title: `Lot ${id}`,
+    lot_number: `${id}`,
+    auction_period: 'test',
+    category: { value: 'tools', label: 'Tools' },
+    condition: { value: 1, display_name: 'New' },
+    location: { id: 1, name: 'Raleigh' },
+    itemType,
+    ends_at: future,
+    current_price: 10,
+    estimated_retail_price: 0,
+    transfer_fee: 0,
+    is_transferable: false,
+    images: [],
+    bid_count: 0,
+  });
+  const catalog = [lot(1, 'hammer'), lot(2, 'drill'), lot(3, 'cordless drill'), lot(4, 'saw')];
+  lots.value = new Map(catalog.map(l => [l.id, l]));
+
+  try {
+    const initial = [
+      { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
+      { id: 'cordless', name: 'Cordless', parent: 'custom:drills', types: ['cordless drill'] },
+      { id: 'saws', name: 'Saws', parent: 'tools', types: ['saw'] },
+    ];
+
+    // Deleting a selected leaf moves to its custom parent; saved searches still just drop it.
+    setup(initial, ['custom:cordless']);
+    saveCustomCategories(
+      initial.filter(c => c.id !== 'cordless'),
+      new Map([['custom:cordless', null]]),
+    );
+    assert.deepEqual(getSetting(KEYS.view).categories, ['custom:drills']);
+    assert.deepEqual(getSetting(KEYS.savedSearches)[0].view.categories, []);
+
+    // Deleting a selected branch with children moves to its parent (not down to its promoted child),
+    // excluding any hidden siblings.
+    setup(initial, ['custom:drills', 'custom:cordless']);
+    applySetting(KEYS.hiddenCategories, ['custom:saws']);
+    saveCustomCategories(
+      [
+        { id: 'cordless', name: 'Cordless', parent: 'tools', types: ['cordless drill'] },
+        { id: 'saws', name: 'Saws', parent: 'tools', types: ['saw'] },
+      ],
+      new Map([['custom:drills', null]]),
+    );
+    assert.deepEqual(getSetting(KEYS.view).categories, ['tools', 'custom:cordless']);
+    applySetting(KEYS.hiddenCategories, []);
+
+    // Deleting both a selected category and its parent walks up to the nearest surviving ancestor.
+    setup(initial, ['custom:cordless']);
+    saveCustomCategories(
+      [{ id: 'saws', name: 'Saws', parent: 'tools', types: ['saw'] }],
+      new Map([
+        ['custom:cordless', null],
+        ['custom:drills', null],
+      ]),
+    );
+    assert.deepEqual(getSetting(KEYS.view).categories, ['tools', 'custom:saws']);
+
+    // Deleting a subcategory while already viewing its parent stays in the parent.
+    setup(initial, ['tools', 'custom:drills', 'custom:cordless', 'custom:saws']);
+    saveCustomCategories(
+      [
+        { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
+        { id: 'cordless', name: 'Cordless', parent: 'custom:drills', types: ['cordless drill'] },
+      ],
+      new Map([['custom:saws', null]]),
+    );
+    assert.deepEqual(getSetting(KEYS.view).categories, [
+      'tools',
+      'custom:drills',
+      'custom:cordless',
+    ]);
+  } finally {
+    lots.value = new Map();
+  }
+});
+
 test('category edits do not create a saved view in a new browser', () => {
   setup([{ name: 'Drills' }], []);
   applySetting(KEYS.view, null);

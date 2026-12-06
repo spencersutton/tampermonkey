@@ -131,8 +131,38 @@ export function splitHiddenCategories(
   return { visible: prune(groups, []), hidden: hiddenGroups };
 }
 
-/** Filter values for selecting a category: itself plus any nested subcategories. */
-export function categorySelection(value: string, facets: Facets): string[] {
+/** Direct valid parent value of a custom category, or null if top-level / site / orphan / cyclic. */
+export function categoryParent(
+  value: string,
+  customCategories: readonly CustomCategory[],
+): string | null {
+  if (!isCustomCategory(value)) {
+    return null;
+  }
+  const byValue = new Map(customCategories.map(c => [customCategoryValue(c), c]));
+  const parent = byValue.get(value)?.parent;
+  if (!parent) {
+    return null;
+  }
+  if (!isCustomCategory(parent)) {
+    return parent;
+  }
+  if (!byValue.has(parent) || isAncestorOrSelf(parent, value, v => byValue.get(v)?.parent)) {
+    return null;
+  }
+  return parent;
+}
+
+/**
+ * Filter values for selecting a category: itself plus any nested subcategories. When
+ * `hiddenCategories` is provided, hidden subtrees are excluded so the selection matches the
+ * sidebar's visible branch.
+ */
+export function categorySelection(
+  value: string,
+  facets: Facets,
+  hiddenCategories?: readonly string[],
+): string[] {
   const find = (groups: readonly CategoryGroup[]): CategoryGroup | null => {
     for (const g of groups) {
       if (g.facet.value === value) {
@@ -145,7 +175,13 @@ export function categorySelection(value: string, facets: Facets): string[] {
     }
     return null;
   };
-  const group = find(groupCategories(facets));
+  const groups = groupCategories(facets);
+  if (hiddenCategories?.length) {
+    const { visible, hidden } = splitHiddenCategories(groups, hiddenCategories.toSet());
+    const group = find(visible) ?? find(hidden);
+    return group ? groupFacets(group).map(f => f.value) : [value];
+  }
+  const group = find(groups);
   return group ? groupFacets(group).map(f => f.value) : [value];
 }
 
@@ -768,6 +804,7 @@ export function computeCategoryUpdates(
   categories: CustomCategory[],
   renames: ReadonlyMap<string, string | null>,
   snapshot: CategorySettingsSnapshot,
+  facets?: Facets,
 ): CategorySettingsUpdates {
   const values = categories.map(customCategoryValue).toSet();
   const byValue = new Map<string, string | null>(
@@ -794,6 +831,18 @@ export function computeCategoryUpdates(
     });
 
   const updates: CategorySettingsUpdates = {};
+  let nextHidden = snapshot.hiddenCategories;
+  if (snapshot.hiddenCategories?.length) {
+    const cleaned = fix(snapshot.hiddenCategories).toUnique();
+    if (
+      cleaned.length !== snapshot.hiddenCategories.length ||
+      cleaned.some((v, i) => v !== snapshot.hiddenCategories![i])
+    ) {
+      updates.hiddenCategories = cleaned;
+      nextHidden = cleaned;
+    }
+  }
+
   if (byValue.size) {
     if (snapshot.lastCategory != null) {
       const lastVal = toFilterValue(snapshot.lastCategory);
@@ -804,23 +853,58 @@ export function computeCategoryUpdates(
 
     if (snapshot.view != null) {
       const view = normalizeView(snapshot.view);
-      updates.view = { ...view, categories: fix(view.categories) };
+      const deletedInView = view.categories.filter(v => byValue.get(v) === null);
+      let nextCategories = fix(view.categories);
+      if (deletedInView.length) {
+        const oldByValue = new Map(snapshot.customCategories.map(c => [customCategoryValue(c), c]));
+        const oldParentOf = (v: string) => oldByValue.get(v)?.parent;
+        const deletedSet = deletedInView.toSet();
+        // Only fall back to the parent when the whole active selection lived inside the deleted
+        // category (or its descendants), not when an ancestor or unrelated category stays selected.
+        const allInsideDeleted = view.categories.every(
+          v => deletedSet.has(v) || deletedInView.some(d => isAncestorOrSelf(v, d, oldParentOf)),
+        );
+        if (allInsideDeleted) {
+          const survivingParent = (v: string): string | null => {
+            const seen = new Set([v]);
+            let cur = oldParentOf(v);
+            while (cur && !seen.has(cur)) {
+              seen.add(cur);
+              if (!isCustomCategory(cur)) {
+                return cur;
+              }
+              if (isAncestorOrSelf(cur, v, oldParentOf)) {
+                return null;
+              }
+              const mapped = byValue.get(cur);
+              if (mapped === undefined) {
+                return oldByValue.has(cur) ? cur : null;
+              }
+              if (mapped !== null) {
+                return mapped;
+              }
+              cur = oldParentOf(cur);
+            }
+            return null;
+          };
+          const parents = deletedInView
+            .map(survivingParent)
+            .filter((p): p is string => p != null)
+            .toUnique();
+          if (parents.length) {
+            nextCategories = parents
+              .flatMap(p => (facets ? categorySelection(p, facets, nextHidden) : [p]))
+              .toUnique();
+          }
+        }
+      }
+      updates.view = { ...view, categories: nextCategories };
     }
 
     updates.savedSearches = snapshot.savedSearches.map(s => ({
       ...s,
       view: { ...s.view, categories: fix(normalizeView(s.view).categories) },
     }));
-  }
-
-  if (snapshot.hiddenCategories?.length) {
-    const nextHidden = fix(snapshot.hiddenCategories).toUnique();
-    if (
-      nextHidden.length !== snapshot.hiddenCategories.length ||
-      nextHidden.some((v, i) => v !== snapshot.hiddenCategories![i])
-    ) {
-      updates.hiddenCategories = nextHidden;
-    }
   }
 
   return updates;

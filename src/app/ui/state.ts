@@ -15,6 +15,7 @@ import {
   toggleHiddenLot,
   unhideItemTypeView,
 } from '../logic/catalog';
+import { categoryParent, categorySelection } from '../logic/categories';
 import type { ClosedSection } from '../logic/history';
 import { suggest } from '../logic/suggest';
 import {
@@ -279,7 +280,10 @@ export function hideItemType(type: string, from?: EventTarget | null, temporary 
   }
 }
 
-/** Hide a category (at any level) from "All categories"; deselects it if currently selected. */
+/**
+ * Hide a category (at any level) from "All categories"; if currently viewing it, moves to its
+ * parent category (or "All categories" if top-level).
+ */
 export function hideCategory(value: string, groupValues: string[] = [value]) {
   const cur = getSetting(KEYS.hiddenCategories);
   const next = cur.includes(value) ? cur : [...cur, value];
@@ -289,7 +293,15 @@ export function hideCategory(value: string, groupValues: string[] = [value]) {
     }
     const selected = storedView.value.categories;
     if (selected.some(v => groupValues.includes(v))) {
-      setView({ categories: selected.filter(v => !groupValues.includes(v)) });
+      const remaining = selected.filter(v => !groupValues.includes(v));
+      if (remaining.length) {
+        setView({ categories: remaining });
+      } else {
+        const parent = categoryParent(value, getSetting(KEYS.customCategories));
+        setView({
+          categories: parent ? categorySelection(parent, filterFacets.value, next) : [],
+        });
+      }
     }
   });
 }

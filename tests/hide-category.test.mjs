@@ -313,3 +313,41 @@ test('hiding a top-level category excludes its lots and subcategories from All c
     [1, 3, 4, 5],
   );
 });
+
+test('hiding a selected category moves to its parent if it has one', () => {
+  const catalog = [
+    fixture(1, 'tools', 'Tools', 'hammer'),
+    fixture(2, 'tools', 'Tools', 'drill'),
+    fixture(3, 'tools', 'Tools', 'cordless drill'),
+    fixture(4, 'tools', 'Tools', 'saw'),
+    fixture(5, 'garden', 'Garden', 'rake'),
+  ];
+  applySetting(KEYS.customCategories, [
+    { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
+    { id: 'cordless', name: 'Cordless', parent: 'custom:drills', types: ['cordless drill'] },
+    { id: 'saws', name: 'Saws', parent: 'tools', types: ['saw'] },
+    { id: 'topcustom', name: 'Top Custom', types: ['rake'] },
+  ]);
+  lots.value = new Map(catalog.map(l => [l.id, l]));
+
+  // Hiding a leaf under a custom parent moves to that custom parent (excluding the hidden leaf).
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, categories: ['custom:cordless'] });
+  hideCategory('custom:cordless', ['custom:cordless']);
+  assert.deepEqual(storedView.value.categories, ['custom:drills']);
+
+  // Hiding a subcategory under a site parent moves to the site parent with its visible siblings.
+  hideCategory('custom:drills', ['custom:drills']);
+  assert.deepEqual(storedView.value.categories, ['tools', 'custom:saws']);
+
+  // Hiding a sibling while already viewing the parent stays in the parent without that sibling.
+  hideCategory('custom:saws', ['custom:saws']);
+  assert.deepEqual(storedView.value.categories, ['tools']);
+
+  // Hiding a top-level site or custom category still clears to All categories.
+  hideCategory('tools', ['tools']);
+  assert.deepEqual(storedView.value.categories, []);
+
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, categories: ['custom:topcustom'] });
+  hideCategory('custom:topcustom', ['custom:topcustom']);
+  assert.deepEqual(storedView.value.categories, []);
+});
