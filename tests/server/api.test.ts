@@ -133,6 +133,70 @@ describe('/api/settings', () => {
         .status,
     ).toBe(400);
   });
+
+  test('hiddenCategories validates an array of strings and persists to hidden_categories', async () => {
+    const { request, send, store } = await setup();
+    expect(
+      await (
+        await send('PUT', '/api/settings/tlxHiddenCategories', {
+          value: ['Pets', 'custom:abc'],
+        })
+      ).json(),
+    ).toEqual({ rev: 1 });
+    expect(await (await request('/api/settings')).json()).toEqual({
+      rev: 1,
+      values: { tlxHiddenCategories: ['custom:abc', 'Pets'] },
+    });
+    expect(await store.hiddenCategories()).toEqual(['custom:abc', 'Pets']);
+    expect((await send('PUT', '/api/settings/tlxHiddenCategories', { value: 'Pets' })).status).toBe(
+      400,
+    );
+    expect((await send('PUT', '/api/settings/tlxHiddenCategories', { value: [123] })).status).toBe(
+      400,
+    );
+  });
+
+  test('customCategories validates its shape and persists to custom_categories tables', async () => {
+    const { request, send, store } = await setup();
+    const sample = [
+      {
+        id: 'drills',
+        name: 'Drills',
+        parent: 'tools',
+        types: ['drill', 'impact driver'],
+        pinnedAttrs: ['voltage'],
+      },
+    ];
+    expect(
+      await (await send('PUT', '/api/settings/tlxCustomCategories', { value: sample })).json(),
+    ).toEqual({ rev: 1 });
+    expect(await (await request('/api/settings')).json()).toEqual({
+      rev: 1,
+      values: { tlxCustomCategories: sample },
+    });
+    expect(await store.customCategories()).toEqual(sample);
+    expect((await send('PUT', '/api/settings/tlxCustomCategories', { value: {} })).status).toBe(
+      400,
+    );
+    expect(
+      (await send('PUT', '/api/settings/tlxCustomCategories', { value: [{ name: '', types: [] }] }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await send('PUT', '/api/settings/tlxCustomCategories', {
+          value: [{ name: 'Drills', types: 'drill' }],
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await send('PUT', '/api/settings/tlxCustomCategories', {
+          value: [{ name: 'Drills', types: [], pinnedAttrs: [1] }],
+        })
+      ).status,
+    ).toBe(400);
+  });
 });
 
 describe('/api/lot-metadata', () => {

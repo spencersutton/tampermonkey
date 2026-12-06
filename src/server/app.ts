@@ -116,6 +116,24 @@ function isValidItemNotes(value: unknown): boolean {
       Number.isFinite(v['ts']),
   );
 }
+
+function isValidCustomCategories(value: unknown): boolean {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+  return value.every(
+    v =>
+      isRecord(v) &&
+      (v['id'] === undefined || typeof v['id'] === 'string') &&
+      typeof v['name'] === 'string' &&
+      v['name'].trim().length > 0 &&
+      (v['parent'] === undefined || v['parent'] === null || typeof v['parent'] === 'string') &&
+      Array.isArray(v['types']) &&
+      v['types'].every(t => typeof t === 'string') &&
+      (v['pinnedAttrs'] === undefined ||
+        (Array.isArray(v['pinnedAttrs']) && v['pinnedAttrs'].every(a => typeof a === 'string'))),
+  );
+}
 const MAX_ID = Number.MAX_SAFE_INTEGER;
 const PAGES: Record<string, string> = {
   '/': 'index.html',
@@ -375,6 +393,11 @@ export function createApp(deps: Deps) {
     if (key === KEYS.itemNotes && !isValidItemNotes(value)) {
       throw new BadRequest(
         'Expected an object of { [key]: { note, targetMaxBid?, ts } } for itemNotes',
+      );
+    }
+    if (key === KEYS.customCategories && !isValidCustomCategories(value)) {
+      throw new BadRequest(
+        'Expected an array of { id?, name, parent?, types, pinnedAttrs? } for tlxCustomCategories',
       );
     }
     return json({ rev: await store.putSetting(key, value) });

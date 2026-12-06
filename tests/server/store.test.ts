@@ -670,6 +670,249 @@ describe('settings and sessions', () => {
     expect(await reopened.hiddenLots()).toEqual(expected);
   });
 
+  test('hiddenCategories is stored in its own hidden_categories table with revision tracking', async () => {
+    const store = await db.openStore();
+    expect(await store.setting(KEYS.hiddenCategories)).toBeUndefined();
+    expect(await store.settings()).toEqual({ rev: 0, values: {} });
+    expect(await store.hiddenCategories()).toEqual([]);
+
+    expect(
+      await store.putSetting(KEYS.hiddenCategories, [
+        ' Pets ',
+        'baby-kids',
+        'custom:mx86',
+        'Pets',
+        '',
+      ]),
+    ).toBe(1);
+    expect(await store.hiddenCategories()).toEqual(['baby-kids', 'custom:mx86', 'Pets']);
+    expect(await store.setting(KEYS.hiddenCategories)).toEqual([
+      'baby-kids',
+      'custom:mx86',
+      'Pets',
+    ]);
+    expect(await store.settings(0)).toEqual({
+      rev: 1,
+      values: { tlxHiddenCategories: ['baby-kids', 'custom:mx86', 'Pets'] },
+    });
+    expect(await store.settings(1)).toEqual({ rev: 1, values: {} });
+    expect(await store.settings(99)).toEqual({
+      rev: 1,
+      values: { tlxHiddenCategories: ['baby-kids', 'custom:mx86', 'Pets'] },
+    });
+    expect(
+      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.hiddenCategories]),
+    ).toHaveLength(0);
+    expect([
+      ...(await store.sql.unsafe('SELECT category FROM hidden_categories ORDER BY category')),
+    ]).toEqual([{ category: 'baby-kids' }, { category: 'custom:mx86' }, { category: 'Pets' }]);
+
+    expect(await store.putSetting(KEYS.hiddenCategories, [])).toBe(2);
+    expect(await store.setting(KEYS.hiddenCategories)).toEqual([]);
+    expect(await store.settings(1)).toEqual({ rev: 2, values: { tlxHiddenCategories: [] } });
+  });
+
+  test('existing settings.tlxHiddenCategories rows migrate into hidden_categories on open', async () => {
+    const schema = db.nextSchema();
+    const raw = new SQL({ url: db.url, max: 1 });
+    try {
+      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
+      await raw.unsafe(`SET search_path TO "${schema}"`);
+      await raw.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      await raw.unsafe(
+        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
+      );
+      await raw.unsafe("INSERT INTO meta (key, value) VALUES ('settingsRev', '15')");
+      await raw.unsafe('INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)', [
+        KEYS.hiddenCategories,
+        JSON.stringify(['Pets', 'baby-kids', 'custom:abc']),
+        11,
+      ]);
+    } finally {
+      await raw.close();
+    }
+
+    const store = await db.openStore(schema);
+    expect(await store.hiddenCategories()).toEqual(['baby-kids', 'custom:abc', 'Pets']);
+    expect(await store.setting(KEYS.hiddenCategories)).toEqual(['baby-kids', 'custom:abc', 'Pets']);
+    expect(await store.settings(10)).toEqual({
+      rev: 15,
+      values: { tlxHiddenCategories: ['baby-kids', 'custom:abc', 'Pets'] },
+    });
+    expect(await store.settings(11)).toEqual({ rev: 15, values: {} });
+    expect(
+      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.hiddenCategories]),
+    ).toHaveLength(0);
+
+    const reopened = await db.openStore(schema);
+    expect(await reopened.hiddenCategories()).toEqual(['baby-kids', 'custom:abc', 'Pets']);
+  });
+
+  test('customCategories is stored in its own normalized tables with revision tracking', async () => {
+    const store = await db.openStore();
+    expect(await store.setting(KEYS.customCategories)).toBeUndefined();
+    expect(await store.settings()).toEqual({ rev: 0, values: {} });
+    expect(await store.customCategories()).toEqual([]);
+
+    const input = [
+      {
+        id: 'cat-drills',
+        name: ' Drills ',
+        parent: 'tools',
+        types: [' Hammer Drill ', 'drill', 'DRILL', ''],
+        pinnedAttrs: ['Voltage', ' chuck size ', 'voltage'],
+      },
+      {
+        name: 'Standalone',
+        types: ['drill', 'saw'],
+      },
+      {
+        id: 'cat-group',
+        name: 'Empty Parent',
+        parent: 'custom:cat-drills',
+        types: [],
+      },
+    ];
+    const expected = [
+      {
+        id: 'cat-drills',
+        name: 'Drills',
+        parent: 'tools',
+        types: ['drill', 'hammer drill'],
+        pinnedAttrs: ['chuck size', 'voltage'],
+      },
+      {
+        id: 'cat-group',
+        name: 'Empty Parent',
+        parent: 'custom:cat-drills',
+        types: [],
+      },
+      {
+        id: 'Standalone',
+        name: 'Standalone',
+        types: ['drill', 'saw'],
+      },
+    ];
+
+    expect(await store.putSetting(KEYS.customCategories, input)).toBe(1);
+    expect(await store.customCategories()).toEqual(expected);
+    expect(await store.setting(KEYS.customCategories)).toEqual(expected);
+    expect(await store.settings(0)).toEqual({ rev: 1, values: { tlxCustomCategories: expected } });
+    expect(await store.settings(1)).toEqual({ rev: 1, values: {} });
+    expect(await store.settings(99)).toEqual({ rev: 1, values: { tlxCustomCategories: expected } });
+
+    // Must live in custom_categories + child tables, not in the settings blob table.
+    expect(
+      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.customCategories]),
+    ).toHaveLength(0);
+    expect([
+      ...(await store.sql.unsafe('SELECT id, name, parent FROM custom_categories ORDER BY id')),
+    ]).toEqual([
+      { id: 'cat-drills', name: 'Drills', parent: 'tools' },
+      { id: 'cat-group', name: 'Empty Parent', parent: 'custom:cat-drills' },
+      { id: 'Standalone', name: 'Standalone', parent: null },
+    ]);
+    expect([
+      ...(await store.sql.unsafe(
+        'SELECT category_id, type FROM custom_category_types ORDER BY category_id, type',
+      )),
+    ]).toEqual([
+      { category_id: 'cat-drills', type: 'drill' },
+      { category_id: 'cat-drills', type: 'hammer drill' },
+      { category_id: 'Standalone', type: 'drill' },
+      { category_id: 'Standalone', type: 'saw' },
+    ]);
+    expect([
+      ...(await store.sql.unsafe(
+        'SELECT category_id, attr FROM custom_category_pinned_attrs ORDER BY category_id, attr',
+      )),
+    ]).toEqual([
+      { category_id: 'cat-drills', attr: 'chuck size' },
+      { category_id: 'cat-drills', attr: 'voltage' },
+    ]);
+
+    // Deleting a parent custom_categories row cascades to types and pinned attrs.
+    await store.sql.unsafe("DELETE FROM custom_categories WHERE id = 'cat-drills'");
+    expect(
+      await store.sql.unsafe(
+        "SELECT 1 FROM custom_category_types WHERE category_id = 'cat-drills'",
+      ),
+    ).toHaveLength(0);
+    expect(
+      await store.sql.unsafe(
+        "SELECT 1 FROM custom_category_pinned_attrs WHERE category_id = 'cat-drills'",
+      ),
+    ).toHaveLength(0);
+
+    expect(await store.putSetting(KEYS.customCategories, [])).toBe(2);
+    expect(await store.setting(KEYS.customCategories)).toEqual([]);
+    expect(await store.settings(1)).toEqual({ rev: 2, values: { tlxCustomCategories: [] } });
+  });
+
+  test('existing settings.tlxCustomCategories rows migrate into normalized tables on open', async () => {
+    const schema = db.nextSchema();
+    const raw = new SQL({ url: db.url, max: 1 });
+    const legacy = [
+      {
+        id: 'apparel-shoes',
+        name: 'Footwear',
+        parent: 'Apparel',
+        types: ['boot', 'sneaker'],
+        pinnedAttrs: ['Size'],
+      },
+      {
+        id: 'empty-cat',
+        name: 'Empty',
+        types: [],
+      },
+    ];
+    const expected = [
+      {
+        id: 'apparel-shoes',
+        name: 'Footwear',
+        parent: 'Apparel',
+        types: ['boot', 'sneaker'],
+        pinnedAttrs: ['size'],
+      },
+      {
+        id: 'empty-cat',
+        name: 'Empty',
+        types: [],
+      },
+    ];
+    try {
+      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
+      await raw.unsafe(`SET search_path TO "${schema}"`);
+      await raw.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      await raw.unsafe(
+        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
+      );
+      await raw.unsafe("INSERT INTO meta (key, value) VALUES ('settingsRev', '20')");
+      await raw.unsafe('INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)', [
+        KEYS.customCategories,
+        JSON.stringify(legacy),
+        14,
+      ]);
+    } finally {
+      await raw.close();
+    }
+
+    const store = await db.openStore(schema);
+    expect(await store.customCategories()).toEqual(expected);
+    expect(await store.setting(KEYS.customCategories)).toEqual(expected);
+    expect(await store.settings(13)).toEqual({
+      rev: 20,
+      values: { tlxCustomCategories: expected },
+    });
+    expect(await store.settings(14)).toEqual({ rev: 20, values: {} });
+    expect(
+      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.customCategories]),
+    ).toHaveLength(0);
+
+    const reopened = await db.openStore(schema);
+    expect(await reopened.customCategories()).toEqual(expected);
+  });
+
   test('catalog meta merges patches and survives odd saved values', async () => {
     const store = await db.openStore();
     expect(await store.meta()).toEqual({

@@ -31,7 +31,7 @@ import {
   type SoldFilter,
 } from '../shared/closed';
 import { brandModelKey, ItemTypeIndex } from '../shared/identity';
-import { type HiddenLot, type ItemNote, KEYS } from '../shared/keys';
+import { type CustomCategory, type HiddenLot, type ItemNote, KEYS } from '../shared/keys';
 import {
   endsAtMs,
   type LotImage,
@@ -72,6 +72,21 @@ const SCHEMA_STATEMENTS = [
   'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS filter_words (word TEXT PRIMARY KEY)',
   'CREATE TABLE IF NOT EXISTS filter_types (type TEXT PRIMARY KEY)',
+  'CREATE TABLE IF NOT EXISTS hidden_categories (category TEXT PRIMARY KEY)',
+  `CREATE TABLE IF NOT EXISTS custom_categories (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, parent TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS custom_category_types (
+    category_id TEXT NOT NULL REFERENCES custom_categories(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    PRIMARY KEY (category_id, type)
+  )`,
+  'CREATE INDEX IF NOT EXISTS custom_category_types_type ON custom_category_types (type)',
+  `CREATE TABLE IF NOT EXISTS custom_category_pinned_attrs (
+    category_id TEXT NOT NULL REFERENCES custom_categories(id) ON DELETE CASCADE,
+    attr TEXT NOT NULL,
+    PRIMARY KEY (category_id, attr)
+  )`,
   `CREATE TABLE IF NOT EXISTS hidden_lots (
     lot_id BIGINT PRIMARY KEY, ts BIGINT NOT NULL
   )`,
@@ -251,6 +266,55 @@ function parseItemNotes(value: unknown): [string, ItemNote][] {
     entries.push([k, { note, ...(targetMaxBid === null ? {} : { targetMaxBid }), ts }]);
   }
   return entries;
+}
+
+function parseCustomCategories(value: unknown): CustomCategory[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const byId = new Map<string, CustomCategory>();
+  for (const item of value) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const name = typeof item['name'] === 'string' ? item['name'].trim() : '';
+    if (!name) {
+      continue;
+    }
+    const id = typeof item['id'] === 'string' && item['id'].trim() ? item['id'].trim() : name;
+    const parent =
+      typeof item['parent'] === 'string' && item['parent'].trim()
+        ? item['parent'].trim()
+        : undefined;
+    const types = Array.isArray(item['types'])
+      ? [
+          ...new Set(
+            item['types']
+              .filter((t): t is string => typeof t === 'string')
+              .map(t => t.trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        ].toSorted()
+      : [];
+    const pinnedAttrs = Array.isArray(item['pinnedAttrs'])
+      ? [
+          ...new Set(
+            item['pinnedAttrs']
+              .filter((a): a is string => typeof a === 'string')
+              .map(a => canonicalAttrName(a.trim()).toLowerCase())
+              .filter(Boolean),
+          ),
+        ].toSorted()
+      : [];
+    byId.set(id, {
+      id,
+      name,
+      ...(parent ? { parent } : {}),
+      types,
+      ...(pinnedAttrs.length ? { pinnedAttrs } : {}),
+    });
+  }
+  return [...byId.values()];
 }
 
 /** Build multi-row VALUES placeholders: `($1, $2), ($3, $4)` for `rows` rows of `cols` columns. */
@@ -653,6 +717,8 @@ export class Store {
       await store.migrateFilterWords();
       await store.migrateFilterTypes();
       await store.migrateHiddenLots();
+      await store.migrateHiddenCategories();
+      await store.migrateCustomCategories();
       await store.ensureViews();
       return store;
     } catch (e) {
@@ -2325,6 +2391,170 @@ export class Store {
     }
   }
 
+  private async hiddenCategoriesRev(q: Queryable = this.sql): Promise<number | null> {
+    const v = await this.getMeta('hiddenCategoriesRev', q);
+    return typeof v === 'number' ? Math.trunc(v) : null;
+  }
+
+  /** All hidden category values, sorted. */
+  async hiddenCategories(q: Queryable = this.sql): Promise<string[]> {
+    return (
+      await this.all<{ category: string }>(
+        'SELECT category FROM hidden_categories ORDER BY category',
+        [],
+        q,
+      )
+    ).map(r => r.category);
+  }
+
+  private async writeHiddenCategories(categories: Iterable<string>, q: Queryable): Promise<void> {
+    await this.run('DELETE FROM hidden_categories', [], q);
+    const cleaned = [...new Set([...categories].map(raw => raw.trim()).filter(Boolean))];
+    for (let i = 0; i < cleaned.length; i += BATCH_SIZE) {
+      const batch = cleaned.slice(i, i + BATCH_SIZE);
+      await this.run(
+        `INSERT INTO hidden_categories (category) VALUES ${valuePlaceholders(batch.length, 1)} ON CONFLICT DO NOTHING`,
+        batch,
+        q,
+      );
+    }
+  }
+
+  private async migrateHiddenCategories(): Promise<void> {
+    const row = await this.get<{ value: string; rev: number }>(
+      'SELECT value, rev FROM settings WHERE key = $1',
+      [KEYS.hiddenCategories],
+    );
+    if (!row) {
+      return;
+    }
+    const parsed: unknown = JSON.parse(row.value);
+    const categories = Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === 'string')
+      : [];
+    await this.tx(async tx => {
+      await this.writeHiddenCategories(categories, tx);
+      await this.setMeta('hiddenCategoriesRev', row.rev, tx);
+      await this.run('DELETE FROM settings WHERE key = $1', [KEYS.hiddenCategories], tx);
+    });
+  }
+
+  private async customCategoriesRev(q: Queryable = this.sql): Promise<number | null> {
+    const v = await this.getMeta('customCategoriesRev', q);
+    return typeof v === 'number' ? Math.trunc(v) : null;
+  }
+
+  /** All custom categories with their item types and pinned attributes, sorted by id. */
+  async customCategories(q: Queryable = this.sql): Promise<CustomCategory[]> {
+    const rows = await this.all<{ id: string; name: string; parent: string | null }>(
+      'SELECT id, name, parent FROM custom_categories ORDER BY id',
+      [],
+      q,
+    );
+    if (!rows.length) {
+      return [];
+    }
+    const typeRows = await this.all<{ category_id: string; type: string }>(
+      'SELECT category_id, type FROM custom_category_types ORDER BY category_id, type',
+      [],
+      q,
+    );
+    const typesByCat = new Map<string, string[]>();
+    for (const r of typeRows) {
+      typesByCat.getOrInsertComputed(r.category_id, () => []).push(r.type);
+    }
+    const attrRows = await this.all<{ category_id: string; attr: string }>(
+      'SELECT category_id, attr FROM custom_category_pinned_attrs ORDER BY category_id, attr',
+      [],
+      q,
+    );
+    const attrsByCat = new Map<string, string[]>();
+    for (const r of attrRows) {
+      attrsByCat.getOrInsertComputed(r.category_id, () => []).push(r.attr);
+    }
+    return rows.map(r => {
+      const pinnedAttrs = attrsByCat.get(r.id);
+      return {
+        id: r.id,
+        name: r.name,
+        ...(r.parent === null ? {} : { parent: r.parent }),
+        types: typesByCat.get(r.id) ?? [],
+        ...(pinnedAttrs?.length ? { pinnedAttrs } : {}),
+      };
+    });
+  }
+
+  private async writeCustomCategories(
+    categories: readonly CustomCategory[],
+    q: Queryable,
+  ): Promise<void> {
+    await this.run('DELETE FROM custom_categories', [], q);
+    for (let i = 0; i < categories.length; i += BATCH_SIZE) {
+      const batch = categories.slice(i, i + BATCH_SIZE);
+      const params: Param[] = [];
+      for (const c of batch) {
+        params.push(c.id ?? c.name, c.name, c.parent ?? null);
+      }
+      await this.run(
+        `INSERT INTO custom_categories (id, name, parent) VALUES ${valuePlaceholders(batch.length, 3)}
+         ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, parent = EXCLUDED.parent`,
+        params,
+        q,
+      );
+    }
+    const typePairs: [string, string][] = [];
+    const attrPairs: [string, string][] = [];
+    for (const c of categories) {
+      const id = c.id ?? c.name;
+      for (const t of c.types) {
+        typePairs.push([id, t]);
+      }
+      for (const a of c.pinnedAttrs ?? []) {
+        attrPairs.push([id, a]);
+      }
+    }
+    for (let i = 0; i < typePairs.length; i += BATCH_SIZE) {
+      const batch = typePairs.slice(i, i + BATCH_SIZE);
+      const params: Param[] = [];
+      for (const [id, t] of batch) {
+        params.push(id, t);
+      }
+      await this.run(
+        `INSERT INTO custom_category_types (category_id, type) VALUES ${valuePlaceholders(batch.length, 2)} ON CONFLICT DO NOTHING`,
+        params,
+        q,
+      );
+    }
+    for (let i = 0; i < attrPairs.length; i += BATCH_SIZE) {
+      const batch = attrPairs.slice(i, i + BATCH_SIZE);
+      const params: Param[] = [];
+      for (const [id, a] of batch) {
+        params.push(id, a);
+      }
+      await this.run(
+        `INSERT INTO custom_category_pinned_attrs (category_id, attr) VALUES ${valuePlaceholders(batch.length, 2)} ON CONFLICT DO NOTHING`,
+        params,
+        q,
+      );
+    }
+  }
+
+  private async migrateCustomCategories(): Promise<void> {
+    const row = await this.get<{ value: string; rev: number }>(
+      'SELECT value, rev FROM settings WHERE key = $1',
+      [KEYS.customCategories],
+    );
+    if (!row) {
+      return;
+    }
+    const categories = parseCustomCategories(JSON.parse(row.value));
+    await this.tx(async tx => {
+      await this.writeCustomCategories(categories, tx);
+      await this.setMeta('customCategoriesRev', row.rev, tx);
+      await this.run('DELETE FROM settings WHERE key = $1', [KEYS.customCategories], tx);
+    });
+  }
+
   /** The settings revision and every setting changed after `since`. */
   async settings(since = 0): Promise<{ rev: number; values: Record<string, unknown> }> {
     const rev = await this.int('settingsRev');
@@ -2352,6 +2582,14 @@ export class Store {
     if (inRev !== null && inRev > from) {
       values[KEYS.itemNotes] = await this.itemNotes();
     }
+    const hcRev = await this.hiddenCategoriesRev();
+    if (hcRev !== null && hcRev > from) {
+      values[KEYS.hiddenCategories] = await this.hiddenCategories();
+    }
+    const ccRev = await this.customCategoriesRev();
+    if (ccRev !== null && ccRev > from) {
+      values[KEYS.customCategories] = await this.customCategories();
+    }
     return { rev, values };
   }
 
@@ -2367,6 +2605,12 @@ export class Store {
     }
     if (key === KEYS.itemNotes) {
       return (await this.itemNotesRev()) === null ? undefined : this.itemNotes();
+    }
+    if (key === KEYS.hiddenCategories) {
+      return (await this.hiddenCategoriesRev()) === null ? undefined : this.hiddenCategories();
+    }
+    if (key === KEYS.customCategories) {
+      return (await this.customCategoriesRev()) === null ? undefined : this.customCategories();
     }
     const row = await this.get<{ value: string }>('SELECT value FROM settings WHERE key = $1', [
       key,
@@ -2416,6 +2660,28 @@ export class Store {
         const rev = (await this.int('settingsRev', tx)) + 1;
         await this.writeItemNotes(entries, tx);
         await this.setMeta('itemNotesRev', rev, tx);
+        await this.setMeta('settingsRev', rev, tx);
+        return rev;
+      });
+    }
+    if (key === KEYS.hiddenCategories) {
+      const categories = Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === 'string')
+        : [];
+      return this.tx(async tx => {
+        const rev = (await this.int('settingsRev', tx)) + 1;
+        await this.writeHiddenCategories(categories, tx);
+        await this.setMeta('hiddenCategoriesRev', rev, tx);
+        await this.setMeta('settingsRev', rev, tx);
+        return rev;
+      });
+    }
+    if (key === KEYS.customCategories) {
+      const categories = parseCustomCategories(value);
+      return this.tx(async tx => {
+        const rev = (await this.int('settingsRev', tx)) + 1;
+        await this.writeCustomCategories(categories, tx);
+        await this.setMeta('customCategoriesRev', rev, tx);
         await this.setMeta('settingsRev', rev, tx);
         return rev;
       });
