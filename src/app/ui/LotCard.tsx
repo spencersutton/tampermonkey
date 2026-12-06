@@ -25,7 +25,15 @@ import { openHandler } from './dom';
 import { Highlight } from './Highlight';
 import { Icon } from './icons';
 import { ItemTypeActions } from './ItemType';
-import { filteredOnly, filterFacets, modalActions, openLot, setView, toggleHide } from './state';
+import {
+  filteredOnly,
+  filterFacets,
+  modalActions,
+  openLot,
+  setView,
+  storedView,
+  toggleHide,
+} from './state';
 import { observeLot } from './viewport';
 
 /** Live countdown to a lot closing, highlighted in the last hour. */
@@ -113,6 +121,13 @@ export function WatchButton({ lot }: { lot: Lot }) {
       {lot.is_watchlisted ? 'On watchlist' : 'Add to watchlist'}
     </button>
   );
+}
+
+function addConditionFilter(value: number) {
+  const { conditions } = storedView.peek();
+  if (!conditions.includes(value)) {
+    setView({ conditions: [...conditions, value] });
+  }
 }
 
 interface Props {
@@ -208,9 +223,19 @@ export const LotCard = memo(function LotCard({ row, isNew }: Props) {
       </div>
       <div class="card-body">
         <div class="card-kicker">
-          <span class="card-condition" title={conditions.get(lot.condition.value)?.description}>
+          <button
+            type="button"
+            class="card-condition"
+            title={[
+              conditions.get(lot.condition.value)?.description,
+              `Filter by condition: ${lot.condition.display_name}`,
+            ]
+              .filter(Boolean)
+              .join('\n')}
+            onClick={() => addConditionFilter(lot.condition.value)}
+          >
             {lot.condition.display_name}
-          </span>
+          </button>
           <span class="card-location">
             <LocationText row={row} />
           </span>
