@@ -462,9 +462,40 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
     n => n.type === 'button' && n.props?.['aria-label'] === 'Hide item type: drill',
   );
   assert.ok(hideTypeBtn);
+  assert.equal(hideTypeBtn.props['aria-keyshortcuts'], 'x Shift+X');
   hideTypeBtn.props.onClick();
   assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
   assert.deepEqual(nextAfterType, [2]);
+
+  // Pressing x / Shift+X in the lot modal hides the item type and advances.
+  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.view, null);
+  const pressTyped = (key, extra = {}) => {
+    let prevented = false;
+    typedTree.props.onKeyDown({
+      key,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      repeat: false,
+      isComposing: false,
+      defaultPrevented: false,
+      target: null,
+      preventDefault: () => {
+        prevented = true;
+      },
+      ...extra,
+    });
+    return prevented;
+  };
+  assert.equal(pressTyped('x'), true);
+  assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
+  assert.deepEqual(nextAfterType, [2, 2]);
+  applySetting(KEYS.filterTypes, []);
+  assert.equal(pressTyped('X', { shiftKey: true }), true);
+  assert.deepEqual(getSetting(KEYS.filterTypes), []);
+  assert.deepEqual(getSetting(KEYS.view)?.excludedTypes, ['drill']);
+  assert.deepEqual(nextAfterType, [2, 2, 2]);
 
   // Holding Shift on the Hide item type button excludes from the current view only and advances.
   applySetting(KEYS.filterTypes, []);
@@ -472,7 +503,7 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   hideTypeBtn.props.onClick({ shiftKey: true });
   assert.deepEqual(getSetting(KEYS.filterTypes), []);
   assert.deepEqual(getSetting(KEYS.view)?.excludedTypes, ['drill']);
-  assert.deepEqual(nextAfterType, [2, 2]);
+  assert.deepEqual(nextAfterType, [2, 2, 2, 2]);
 
   // When it is the only lot, hiding the item type (via button or x) closes the modal.
   applySetting(KEYS.filterTypes, []);
@@ -506,5 +537,5 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
     .find(n => n.type === 'button' && n.props?.['aria-label'] === 'Hide item type: drill')
     .props.onClick();
   assert.deepEqual(customHiddenTypes, ['drill']);
-  assert.deepEqual(nextAfterType, [2, 2]);
+  assert.deepEqual(nextAfterType, [2, 2, 2, 2]);
 });

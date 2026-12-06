@@ -53,8 +53,13 @@ export function ItemTypeActions({
           <button
             type="button"
             class="icon-btn item-type-hide"
-            title={`Hide item type: ${type} (hold modifier key for this search only)`}
+            title={
+              onHide
+                ? `Hide item type: ${type} (x; Shift+X for this search only)`
+                : `Hide item type: ${type} (hold modifier key for this search only)`
+            }
             aria-label={`Hide item type: ${type}`}
+            aria-keyshortcuts={onHide ? 'x Shift+X' : undefined}
             onClick={(e?: MouseEvent) => {
               const temporary = Boolean(e && hasModifierKey(e));
               if (onHide) {
