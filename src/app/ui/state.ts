@@ -10,8 +10,10 @@ import {
   addFilterType,
   hideItemTypeView,
   rememberSearchList,
+  removeFilterType,
   resolveVisit,
   toggleHiddenLot,
+  unhideItemTypeView,
 } from '../logic/catalog';
 import type { ClosedSection } from '../logic/history';
 import { suggest } from '../logic/suggest';
@@ -222,11 +224,48 @@ export function setView(patch: Partial<ViewState>) {
   });
 }
 
+/** Whether an item type is currently hidden globally or excluded from the active view. */
+export function isItemTypeHidden(type: string): boolean {
+  const key = type.trim().toLowerCase();
+  if (!key) {
+    return false;
+  }
+  return (
+    getSetting(KEYS.filterTypes).some(t => t.trim().toLowerCase() === key) ||
+    storedView.value.excludedTypes.some(t => t.trim().toLowerCase() === key)
+  );
+}
+
 /**
- * Hide an item type without moving the page: by default adds it to the permanent global item-type
- * filter list; with `temporary` (when a modifier key is held), excludes it only from the current
- * search view.
+ * Toggle an item type's hidden state: if already hidden globally or excluded from the current view,
+ * restores it to visible and returns false; otherwise hides it (globally, or for the current view
+ * when `temporary` is true) and returns true.
  */
+export function toggleHideItemType(
+  type: string,
+  from?: EventTarget | null,
+  temporary = false,
+): boolean {
+  if (isItemTypeHidden(type)) {
+    keepScrollAnchor(from, () => {
+      batch(() => {
+        const curTypes = getSetting(KEYS.filterTypes);
+        const nextTypes = removeFilterType(curTypes, type);
+        if (nextTypes !== curTypes) {
+          setSetting(KEYS.filterTypes, nextTypes);
+        }
+        const curView = storedView.value;
+        const nextView = unhideItemTypeView(curView, type);
+        if (nextView !== curView) {
+          setSetting(KEYS.view, nextView);
+        }
+      });
+    });
+    return false;
+  }
+  hideItemType(type, from, temporary);
+  return true;
+}
 export function hideItemType(type: string, from?: EventTarget | null, temporary = false) {
   if (temporary) {
     const next = hideItemTypeView(storedView.value, type);

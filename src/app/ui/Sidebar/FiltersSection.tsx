@@ -33,10 +33,10 @@ import { Icon } from '../icons';
 import {
   closed,
   hideCategory,
-  hideItemType,
   modalActions,
   openClosed,
   setView,
+  toggleHideItemType,
   unhideAllCategories,
   unhideCategory,
 } from '../state';
@@ -668,7 +668,7 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
                 excludedTypes: view.excludedTypes.filter(t => !types.includes(t)),
               })
             }
-            onHide={(t, e) => hideItemType(t, null, Boolean(e && hasModifierKey(e)))}
+            onHide={(t, e) => toggleHideItemType(t, null, Boolean(e && hasModifierKey(e)))}
           />
           {view.excludedTypes.length > 0 && (
             <ExcludedTypeList

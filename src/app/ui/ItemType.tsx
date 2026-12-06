@@ -9,7 +9,7 @@ import { toast } from '../server/toast';
 import { Dialog } from './Dialog';
 import { hasModifierKey } from './dom';
 import { Icon } from './icons';
-import { hideItemType, modalActions, setView, storedView } from './state';
+import { isItemTypeHidden, modalActions, setView, storedView, toggleHideItemType } from './state';
 
 export function ItemTypeActions({
   lot,
@@ -21,6 +21,17 @@ export function ItemTypeActions({
   onHide?: ((temporary: boolean) => void) | undefined;
 }) {
   const type = lot.itemType;
+  const hidden = Boolean(type && isItemTypeHidden(type));
+  let hideTitle = '';
+  if (type) {
+    if (hidden) {
+      hideTitle = onHide ? `Unhide item type: ${type} (x)` : `Unhide item type: ${type}`;
+    } else {
+      hideTitle = onHide
+        ? `Hide item type: ${type} (x; Shift+X for this search only)`
+        : `Hide item type: ${type} (hold modifier key for this search only)`;
+    }
+  }
   const regenerating = allowRegenerate && regeneratingItemType(lot.id);
   const regenerate = async () => {
     if (regenerating) {
@@ -53,23 +64,19 @@ export function ItemTypeActions({
           <button
             type="button"
             class="icon-btn item-type-hide"
-            title={
-              onHide
-                ? `Hide item type: ${type} (x; Shift+X for this search only)`
-                : `Hide item type: ${type} (hold modifier key for this search only)`
-            }
-            aria-label={`Hide item type: ${type}`}
+            title={hideTitle}
+            aria-label={hidden ? `Unhide item type: ${type}` : `Hide item type: ${type}`}
             aria-keyshortcuts={onHide ? 'x Shift+X' : undefined}
             onClick={(e?: MouseEvent) => {
               const temporary = Boolean(e && hasModifierKey(e));
               if (onHide) {
                 onHide(temporary);
               } else {
-                hideItemType(type, e?.currentTarget, temporary);
+                toggleHideItemType(type, e?.currentTarget, temporary);
               }
             }}
           >
-            <Icon name="visibilityOff" size={14} />
+            <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={14} />
           </button>
           <button
             type="button"

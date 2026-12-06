@@ -467,6 +467,23 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
   assert.deepEqual(nextAfterType, [2]);
 
+  // Clicking the button again (or pressing x) while already hidden unhides without advancing.
+  const hiddenTypedTree = renderLotContent({
+    row: rowOf(typedLot1),
+    onClose: () => {},
+    onNext: () => nextAfterType.push(typedLot2.id),
+  });
+  const hiddenItemTypeActions = nodes(hiddenTypedTree).find(
+    n => n.type?.name === 'ItemTypeActions',
+  );
+  const unhideTypeBtn = nodes(hiddenItemTypeActions.type(hiddenItemTypeActions.props)).find(
+    n => n.type === 'button' && n.props?.['aria-label'] === 'Unhide item type: drill',
+  );
+  assert.ok(unhideTypeBtn);
+  unhideTypeBtn.props.onClick();
+  assert.deepEqual(getSetting(KEYS.filterTypes), []);
+  assert.deepEqual(nextAfterType, [2]);
+
   // Pressing x / Shift+X in the lot modal hides the item type and advances.
   applySetting(KEYS.filterTypes, []);
   applySetting(KEYS.view, null);
@@ -507,6 +524,7 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
 
   // When it is the only lot, hiding the item type (via button or x) closes the modal.
   applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.view, null);
   let typeClosedCount = 0;
   const onlyTypedTree = renderLotContent({
     row: rowOf(typedLot1),

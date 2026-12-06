@@ -131,11 +131,21 @@ test('the card hide item type button adds to global filterTypes by default and u
   assert.equal(page.value, 3, 'keeps loaded cards so the grid does not jump');
   assert.equal(activeFilterCount(storedView.value), 0);
 
-  // Adding the same type again (case-insensitive) is idempotent.
+  // Clicking the button again when already hidden toggles it back to visible.
+  const hiddenItemTree = ItemTypeActions({ lot: fixtures[1] });
+  const unhideBtn = nodes(hiddenItemTree).find(n => n.props?.class === 'icon-btn item-type-hide');
+  assert.equal(unhideBtn.props['aria-label'], 'Unhide item type: drill');
+  assert.match(unhideBtn.props.title, /^Unhide item type: drill/);
+  unhideBtn.props.onClick();
+  assert.deepEqual(getSetting(KEYS.filterTypes), []);
+
+  // Re-hide to verify hideItemType itself stays idempotent (case-insensitive).
+  hideBtn.props.onClick();
   hideItemType('DRILL');
   assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
 
-  // Modifier-key click adds to temporary search-scope excludedTypes instead of filterTypes.
+  // Modifier-key click adds to temporary search-scope excludedTypes instead of filterTypes,
+  // and clicking again restores it to visible.
   applySetting(KEYS.filterTypes, []);
   for (const mod of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
     applySetting(KEYS.view, DEFAULT_VIEW);
@@ -143,7 +153,11 @@ test('the card hide item type button adds to global filterTypes by default and u
     assert.deepEqual(storedView.value.excludedTypes, ['drill']);
     assert.deepEqual(getSetting(KEYS.filterTypes), []);
     assert.equal(activeFilterCount(storedView.value), 1);
+    hideBtn.props.onClick();
+    assert.deepEqual(storedView.value.excludedTypes, []);
+    assert.equal(activeFilterCount(storedView.value), 0);
   }
+  hideBtn.props.onClick({ shiftKey: true });
 
   // Temporary hide is idempotent; URLs round-trip excludeType.
   hideItemType('DRILL', null, true);

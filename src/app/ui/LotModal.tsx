@@ -47,7 +47,6 @@ import { ListingRow } from './ListingRow';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
 import { CollapseRail } from './Sidebar/Collapsible';
 import {
-  hideItemType,
   modal,
   modalActions,
   openId,
@@ -57,6 +56,7 @@ import {
   sidebarFacets,
   storedView,
   toggleHide,
+  toggleHideItemType,
 } from './state';
 
 interface Props {
@@ -197,15 +197,19 @@ function LotContent({
       return;
     }
     batch(() => {
-      hideItemType(type, null, temporary);
-      toast(
-        'info',
-        temporary ? `Excluded “${type}” from this view` : `Filtered item type “${type}”`,
-      );
-      if (onAfterHideType) {
-        onAfterHideType(type);
+      const hidden = toggleHideItemType(type, null, temporary);
+      if (hidden) {
+        toast(
+          'info',
+          temporary ? `Excluded “${type}” from this view` : `Filtered item type “${type}”`,
+        );
+        if (onAfterHideType) {
+          onAfterHideType(type);
+        } else {
+          advanceOrClose();
+        }
       } else {
-        advanceOrClose();
+        toast('info', `Restored item type “${type}”`);
       }
     });
   };

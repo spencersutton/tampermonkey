@@ -265,6 +265,13 @@ export function hideItemTypeView(view: ViewState, type: string): ViewState {
   return { ...view, types, excludedTypes };
 }
 
+/** Next view state after removing an item type from view-level exclusions. */
+export function unhideItemTypeView(view: ViewState, type: string): ViewState {
+  const key = type.trim().toLowerCase();
+  const excludedTypes = view.excludedTypes.filter(t => t.trim().toLowerCase() !== key);
+  return excludedTypes.length === view.excludedTypes.length ? view : { ...view, excludedTypes };
+}
+
 /** Add an item type to the global filter list, normalized to lowercase and deduplicated. */
 export function addFilterType(filterTypes: string[], type: string): string[] {
   const key = type.trim().toLowerCase();
@@ -272,6 +279,13 @@ export function addFilterType(filterTypes: string[], type: string): string[] {
     return filterTypes;
   }
   return [...filterTypes, key];
+}
+
+/** Remove an item type from the global filter list (case-insensitive). */
+export function removeFilterType(filterTypes: string[], type: string): string[] {
+  const key = type.trim().toLowerCase();
+  const next = filterTypes.filter(t => t.trim().toLowerCase() !== key);
+  return next.length === filterTypes.length ? filterTypes : next;
 }
 
 /** Toggle a lot in the hidden-lots map. */
