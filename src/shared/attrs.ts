@@ -370,8 +370,8 @@ const PROSE_SENTENCE_BREAK_RE =
   /(?:\b[a-z]{2,}|[a-z]{3,}|[\d"')\]])\.\s+[A-Z][a-z]|\.\s+[A-Z][a-z]+\s+[a-z]|\.\s+[^:]+:\s+/;
 
 /**
- * Split comma-separated attribute values on `,\s+` outside parentheses (preserving numbers like
- * `1,000`).
+ * Split comma-separated attribute values (with or without a following space, e.g. `Indoor,Outdoor`)
+ * outside parentheses, preserving numbers like `1,000`.
  */
 function splitDescValues(raw: string): string[] {
   const parts: string[] = [];
@@ -383,7 +383,7 @@ function splitDescValues(raw: string): string[] {
       depth++;
     } else if (ch === ')' && depth > 0) {
       depth--;
-    } else if (ch === ',' && depth === 0 && /\s/.test(raw[i + 1] ?? '')) {
+    } else if (ch === ',' && depth === 0 && !/\d,\d/.test(raw.slice(i - 1, i + 2))) {
       const part = raw.slice(start, i).trim();
       if (part) {
         parts.push(part);

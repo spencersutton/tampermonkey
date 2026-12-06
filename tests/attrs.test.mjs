@@ -94,6 +94,15 @@ describe('extractAttrs', () => {
     });
   });
 
+  it('splits comma lists without spaces and merges repeated keys', () => {
+    const desc =
+      'Pipe Features: Corrosion Resistant,Flexible. Location: Indoor,Outdoor. Pipe Features: Flexible.';
+    assert.deepEqual(extractDescriptionAttrs(desc), {
+      'Pipe Features': ['Corrosion Resistant', 'Flexible'],
+      Location: ['Indoor', 'Outdoor'],
+    });
+  });
+
   it('parses keys containing pipes and rejects leaked trailing text in values', () => {
     const withPipeKey =
       'Great drill. Product Weight (lb.): 5.7 lb. Tool Only| Kit: Kit. Voltage (volts): 18.';
