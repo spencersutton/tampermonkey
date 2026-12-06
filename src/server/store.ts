@@ -31,7 +31,7 @@ import {
   type SoldFilter,
 } from '../shared/closed';
 import { brandModelKey, ItemTypeIndex } from '../shared/identity';
-import { type CustomCategory, type HiddenLot, type ItemNote, KEYS } from '../shared/keys';
+import { type CustomCategory, type HiddenLot, KEYS } from '../shared/keys';
 import {
   endsAtMs,
   type LotImage,
@@ -90,9 +90,9 @@ const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS hidden_lots (
     lot_id BIGINT PRIMARY KEY, ts BIGINT NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS item_notes (
-    note_key TEXT PRIMARY KEY, note TEXT NOT NULL, target_max_bid DOUBLE PRECISION, ts BIGINT NOT NULL
-  )`,
+  'DROP TABLE IF EXISTS item_notes',
+  "DELETE FROM meta WHERE key = 'itemNotesRev'",
+  "DELETE FROM settings WHERE key = 'itemNotes'",
   'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS href',
   'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS title',
   'CREATE TABLE IF NOT EXISTS app_sessions (id TEXT PRIMARY KEY, created DOUBLE PRECISION NOT NULL)',
@@ -239,31 +239,6 @@ function parseHiddenLots(value: unknown): [number, HiddenLot][] {
       continue;
     }
     entries.push([id, { ts: Math.trunc(ts) }]);
-  }
-  return entries;
-}
-
-function parseItemNotes(value: unknown): [string, ItemNote][] {
-  if (!isRecord(value)) {
-    return [];
-  }
-  const entries: [string, ItemNote][] = [];
-  for (const [k, v] of Object.entries(value)) {
-    if (!k || k.length > 300 || !isRecord(v)) {
-      continue;
-    }
-    const note = typeof v['note'] === 'string' ? v['note'].trim().slice(0, 2000) : '';
-    const rawTarget = v['targetMaxBid'];
-    const targetMaxBid =
-      typeof rawTarget === 'number' && Number.isFinite(rawTarget) && rawTarget > 0
-        ? Math.trunc(rawTarget)
-        : null;
-    const ts =
-      typeof v['ts'] === 'number' && Number.isFinite(v['ts']) ? Math.trunc(v['ts']) : Date.now();
-    if (!note && targetMaxBid === null) {
-      continue;
-    }
-    entries.push([k, { note, ...(targetMaxBid === null ? {} : { targetMaxBid }), ts }]);
   }
   return entries;
 }
@@ -2349,48 +2324,6 @@ export class Store {
     });
   }
 
-  private async itemNotesRev(q: Queryable = this.sql): Promise<number | null> {
-    const v = await this.getMeta('itemNotesRev', q);
-    return typeof v === 'number' ? Math.trunc(v) : null;
-  }
-
-  /** All personal item notes, keyed by note_key. */
-  async itemNotes(q: Queryable = this.sql): Promise<Record<string, ItemNote>> {
-    const rows = await this.all<{
-      note_key: string;
-      note: string;
-      target_max_bid: number | null;
-      ts: string | number;
-    }>('SELECT note_key, note, target_max_bid, ts FROM item_notes ORDER BY note_key', [], q);
-    return Object.fromEntries(
-      rows.map(r => [
-        r.note_key,
-        {
-          note: r.note,
-          ...(r.target_max_bid === null ? {} : { targetMaxBid: r.target_max_bid }),
-          ts: toInt(r.ts),
-        },
-      ]),
-    );
-  }
-
-  private async writeItemNotes(entries: [string, ItemNote][], q: Queryable): Promise<void> {
-    await this.run('DELETE FROM item_notes', [], q);
-    for (let i = 0; i < entries.length; i += BATCH_SIZE) {
-      const batch = entries.slice(i, i + BATCH_SIZE);
-      const params: Param[] = [];
-      for (const [k, n] of batch) {
-        params.push(k, n.note, n.targetMaxBid ?? null, n.ts);
-      }
-      await this.run(
-        `INSERT INTO item_notes (note_key, note, target_max_bid, ts) VALUES ${valuePlaceholders(batch.length, 4)}
-         ON CONFLICT (note_key) DO UPDATE SET note = EXCLUDED.note, target_max_bid = EXCLUDED.target_max_bid, ts = EXCLUDED.ts`,
-        params,
-        q,
-      );
-    }
-  }
-
   private async hiddenCategoriesRev(q: Queryable = this.sql): Promise<number | null> {
     const v = await this.getMeta('hiddenCategoriesRev', q);
     return typeof v === 'number' ? Math.trunc(v) : null;
@@ -2578,10 +2511,6 @@ export class Store {
     if (hlRev !== null && hlRev > from) {
       values[KEYS.hidden] = await this.hiddenLots();
     }
-    const inRev = await this.itemNotesRev();
-    if (inRev !== null && inRev > from) {
-      values[KEYS.itemNotes] = await this.itemNotes();
-    }
     const hcRev = await this.hiddenCategoriesRev();
     if (hcRev !== null && hcRev > from) {
       values[KEYS.hiddenCategories] = await this.hiddenCategories();
@@ -2602,9 +2531,6 @@ export class Store {
     }
     if (key === KEYS.hidden) {
       return (await this.hiddenLotsRev()) === null ? undefined : this.hiddenLots();
-    }
-    if (key === KEYS.itemNotes) {
-      return (await this.itemNotesRev()) === null ? undefined : this.itemNotes();
     }
     if (key === KEYS.hiddenCategories) {
       return (await this.hiddenCategoriesRev()) === null ? undefined : this.hiddenCategories();
@@ -2650,16 +2576,6 @@ export class Store {
         const rev = (await this.int('settingsRev', tx)) + 1;
         await this.writeHiddenLots(entries, tx);
         await this.setMeta('hiddenLotsRev', rev, tx);
-        await this.setMeta('settingsRev', rev, tx);
-        return rev;
-      });
-    }
-    if (key === KEYS.itemNotes) {
-      const entries = parseItemNotes(value);
-      return this.tx(async tx => {
-        const rev = (await this.int('settingsRev', tx)) + 1;
-        await this.writeItemNotes(entries, tx);
-        await this.setMeta('itemNotesRev', rev, tx);
         await this.setMeta('settingsRev', rev, tx);
         return rev;
       });

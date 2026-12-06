@@ -528,47 +528,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.item-note-collapsed {
-  margin-top: 6px;
-}
-
-.item-note-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-}
-
-.item-note-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.item-note-inputs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.item-note-text {
-  flex: 1 1 180px;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--paper);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-
 /* Confirm & shortcut dialogs */
 .shortcut-guide {
   display: grid;

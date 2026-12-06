@@ -5,8 +5,7 @@ import { attrKey, extractAttrs } from '../../shared/attrs';
 import { CDN } from '../../shared/constants';
 import { costBreakdown, maxBidForTotal, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
-import { brandModelKey, lookupNote } from '../../shared/identity';
-import { KEYS, lotHref } from '../../shared/keys';
+import { lotHref } from '../../shared/keys';
 import { endsAtMs, type LotMetadata } from '../../shared/lot';
 import { bidBlocker, isLeading, maxBidError, minMaxBid, quickBidAmount } from '../logic/bid';
 import {
@@ -31,7 +30,6 @@ import {
 } from '../server/catalog';
 import { siteConditions } from '../server/conditions';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
-import { getSetting } from '../server/settings';
 import { addManualAttr, deleteManualAttr, fetchPastCloses } from '../server/source';
 import { toast } from '../server/toast';
 import { canWatch, toggleWatch } from '../server/watch';
@@ -51,7 +49,6 @@ import {
   modalActions,
   openId,
   openLot,
-  saveItemNote,
   setView,
   sidebarFacets,
   storedView,
@@ -431,12 +428,6 @@ function LotContent({
             <span class="muted small">Next min bid {format.dollars(lot.next_min_increment)}</span>
           </div>
           <BidPanel key={`${lot.id}:${lot.your_standing?.your_max_bid}`} row={row} />
-          <ItemNotePanel
-            key={`${lot.id}:${brand ?? ''}:${model ?? ''}`}
-            lot={lot}
-            brand={brand}
-            model={model}
-          />
           <div class="row-gap">
             <a
               class="btn btn-text"
@@ -923,109 +914,6 @@ function PastCloses({ lot }: { lot: Lot }) {
         </CollapseRail>
       )}
     </div>
-  );
-}
-
-/** Personal note & target max bid panel, keyed by brand+model (survives relistings) or lot id. */
-function ItemNotePanel({
-  lot,
-  brand,
-  model,
-}: {
-  lot: Lot;
-  brand: string | null;
-  model: string | null;
-}) {
-  const notes = getSetting(KEYS.itemNotes);
-  const saved = lookupNote(notes, { id: lot.id, brand, model });
-  const [note, setNote] = useState(saved?.value.note ?? '');
-  const [target, setTarget] = useState(
-    saved?.value.targetMaxBid != null ? String(saved.value.targetMaxBid) : '',
-  );
-  const [open, setOpen] = useState(Boolean(saved));
-  const shared = Boolean(brandModelKey({ brand, model }));
-  const parsedTarget = parseNum(target);
-  const cleanTarget = parsedTarget != null && parsedTarget > 0 ? Math.trunc(parsedTarget) : null;
-  const dirty =
-    note.trim() !== (saved?.value.note ?? '') ||
-    cleanTarget !== (saved?.value.targetMaxBid ?? null);
-
-  const commit = () => {
-    saveItemNote({ id: lot.id, brand, model }, note, cleanTarget);
-    toast('good', note.trim() || cleanTarget != null ? 'Note saved' : 'Note cleared');
-  };
-
-  if (!open) {
-    return (
-      <div class="item-note-collapsed">
-        <button type="button" class="btn-text" onClick={() => setOpen(true)}>
-          <Icon name="edit" size={14} /> Add note / target max bid
-        </button>
-      </div>
-    );
-  }
-
-  const targetBid = saved?.value.targetMaxBid ?? cleanTarget;
-  const under = targetBid != null && lot.current_price <= targetBid;
-  return (
-    <form
-      class="item-note-panel"
-      onSubmit={e => {
-        e.preventDefault();
-        commit();
-      }}
-    >
-      <div class="item-note-head">
-        <span class="small muted">
-          Personal note {shared ? '(shared by brand + model)' : '(this lot)'}
-        </span>
-        {targetBid != null && (
-          <span class={`small note-target ${under ? 'under' : 'over'}`}>
-            {under
-              ? `Under ${format.dollars(targetBid)} target`
-              : `Over ${format.dollars(targetBid)} target`}
-          </span>
-        )}
-      </div>
-      <div class="item-note-inputs">
-        <label class="bid-calc-field small">
-          <span class="muted">Target max $</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label="Target max bid"
-            placeholder="e.g. 25"
-            value={target}
-            onInput={e => setTarget(e.currentTarget.value)}
-          />
-        </label>
-        <input
-          type="text"
-          class="item-note-text"
-          aria-label="Personal note"
-          placeholder="e.g. $89 on Amazon, missing battery…"
-          value={note}
-          onInput={e => setNote(e.currentTarget.value)}
-        />
-        <button type="submit" class="btn btn-small" disabled={!dirty}>
-          Save
-        </button>
-        {saved && (
-          <button
-            type="button"
-            class="btn-text small"
-            onClick={() => {
-              setNote('');
-              setTarget('');
-              saveItemNote({ id: lot.id, brand, model }, '', null);
-              setOpen(false);
-            }}
-          >
-            Clear
-          </button>
-        )}
-      </div>
-    </form>
   );
 }
 

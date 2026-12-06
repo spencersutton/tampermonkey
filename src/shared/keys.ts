@@ -20,7 +20,6 @@ export const KEYS = {
   titleLines: 'tlxTitleLines', // number – lines of a lot title shown in the grid before it's cut off; 0 = no limit
   lastVisit: 'tlxLastVisit', // LastVisit | number | null – current visit window; lots first seen since `since` get a "New" badge
   recentSearches: 'tlxRecentSearches', // string[] – searches typed in this browser, most recent first
-  itemNotes: 'itemNotes', // { [noteKey]: ItemNote } – personal notes and target max bids
   alertsEnabled: 'tlxAlertsEnabled', // boolean – browser notifications for outbid / ending-soon lots (per browser)
 } as const;
 
@@ -40,7 +39,6 @@ export const SERVER_KEYS = [
   KEYS.customCategories,
   KEYS.hiddenCategories,
   KEYS.lastVisit,
-  KEYS.itemNotes,
 ] as const;
 
 export interface LastVisit {
@@ -49,12 +47,6 @@ export interface LastVisit {
 }
 
 export interface HiddenLot {
-  ts: number;
-}
-
-export interface ItemNote {
-  note: string;
-  targetMaxBid?: number | null;
   ts: number;
 }
 
@@ -91,7 +83,6 @@ export const DEFAULTS = {
   [KEYS.titleLines]: DEFAULT_TITLE_LINES,
   [KEYS.lastVisit]: null as LastVisit | number | null,
   [KEYS.recentSearches]: [] as string[],
-  [KEYS.itemNotes]: {} as Record<string, ItemNote>,
   [KEYS.alertsEnabled]: false,
 };
 

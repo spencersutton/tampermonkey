@@ -31,39 +31,6 @@ export function brandModelKey(item: {
   return brand && model ? `${brand}\n${model}` : null;
 }
 
-/**
- * Stable key for personal item notes: `bm:<brand>\n<model>` when both are known (so notes carry
- * across duplicates and relistings), falling back to `lot:<id>`.
- */
-export function noteKey(item: {
-  id: number;
-  title?: string;
-  brand?: Nullable<string>;
-  model?: Nullable<string>;
-}): string {
-  const bm = brandModelKey(item);
-  return bm ? `bm:${bm}` : `lot:${item.id}`;
-}
-
-/** Look up a saved note by brand+model first, falling back to lot id. */
-export function lookupNote<T>(
-  notes: Readonly<Record<string, T>>,
-  item: { id: number; brand?: Nullable<string>; model?: Nullable<string> },
-): { key: string; value: T } | null {
-  const bm = brandModelKey(item);
-  if (bm) {
-    const k = `bm:${bm}`;
-    if (Object.hasOwn(notes, k)) {
-      return { key: k, value: notes[k]! };
-    }
-  }
-  const lk = `lot:${item.id}`;
-  if (Object.hasOwn(notes, lk)) {
-    return { key: lk, value: notes[lk]! };
-  }
-  return null;
-}
-
 export interface ItemTypeRecord {
   brand: string | null;
   model: string | null;

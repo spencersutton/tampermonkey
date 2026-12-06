@@ -1,6 +1,5 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 
-import { noteKey } from '../../shared/identity';
 import { KEYS } from '../../shared/keys';
 import { ms, within } from '../../shared/time';
 // App-wide UI state as signals, the values derived from it, and the actions
@@ -110,33 +109,6 @@ export function openFilteredPattern(pattern: string) {
 
 export function toggleHide(lot: Lot) {
   setSetting(KEYS.hidden, toggleHiddenLot(getSetting(KEYS.hidden), lot));
-}
-
-/** Save or clear a personal note and target max bid for a lot (keyed by brand+model when known). */
-export function saveItemNote(
-  lot: { id: number; brand?: Nullable<string>; model?: Nullable<string> },
-  note: string,
-  targetMaxBid: number | null,
-) {
-  const cur = getSetting(KEYS.itemNotes);
-  const key = noteKey(lot);
-  const lotFallbackKey = `lot:${lot.id}`;
-  const trimmed = note.trim();
-  const target = targetMaxBid != null && targetMaxBid > 0 ? Math.trunc(targetMaxBid) : null;
-  const next = { ...cur };
-  if (key !== lotFallbackKey) {
-    delete next[lotFallbackKey];
-  }
-  if (!trimmed && target == null) {
-    delete next[key];
-  } else {
-    next[key] = {
-      note: trimmed,
-      ...(target == null ? {} : { targetMaxBid: target }),
-      ts: Date.now(),
-    };
-  }
-  setSetting(KEYS.itemNotes, next);
 }
 
 // Modal state and actions
