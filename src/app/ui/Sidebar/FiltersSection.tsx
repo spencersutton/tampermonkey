@@ -249,7 +249,10 @@ function CategoryTreeNode(props: {
   const values = allFacets.map(f => f.value);
   const count = allFacets.reduce((sum, f) => sum + f.count, 0);
   const active = isExact(values);
-  const hasActive = !active && values.some(v => selected.includes(v));
+  // Only a narrower selection inside this group counts; when an ancestor is selected every value
+  // here is selected too, and the group shouldn't look partially active.
+  const hasActive =
+    !active && values.some(v => selected.includes(v)) && !values.every(v => selected.includes(v));
 
   const editButton = isCustomCategory(group.facet.value) && (
     <button
