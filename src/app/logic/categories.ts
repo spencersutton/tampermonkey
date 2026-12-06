@@ -1,3 +1,4 @@
+import { canonicalAttrName } from '../../shared/attrs';
 import type { CustomCategory } from '../../shared/keys';
 import { collator } from '../../shared/sortKey';
 import {
@@ -263,19 +264,31 @@ export interface CategoryDraft {
   name: string;
   parent: string | null;
   types: string[];
+  pinnedAttrs?: string[];
 }
 
 export const draftValue = (d: Pick<CategoryDraft, 'id'>) => customCategoryValue(d.id);
 
+/** Normalize and deduplicate a list of pinned attribute group keys. */
+export const normalizePinnedAttrs = (attrs: readonly string[] | undefined): string[] =>
+  (attrs ?? [])
+    .map(k => canonicalAttrName(k.trim()).toLowerCase())
+    .filter(Boolean)
+    .toUnique();
+
 /** The category a draft saves as. */
 export const clean = (
-  d: Pick<CategoryDraft, 'id' | 'name' | 'parent' | 'types'>,
-): CustomCategory => ({
-  id: d.id,
-  name: d.name.trim(),
-  ...(d.parent ? { parent: d.parent } : {}),
-  types: d.types,
-});
+  d: Pick<CategoryDraft, 'id' | 'name' | 'parent' | 'types' | 'pinnedAttrs'>,
+): CustomCategory => {
+  const pinnedAttrs = normalizePinnedAttrs(d.pinnedAttrs);
+  return {
+    id: d.id,
+    name: d.name.trim(),
+    ...(d.parent ? { parent: d.parent } : {}),
+    types: d.types,
+    ...(pinnedAttrs.length ? { pinnedAttrs } : {}),
+  };
+};
 
 /** Filter values of `value` and all its descendant drafts (for cycle prevention). */
 export function descendantValues(

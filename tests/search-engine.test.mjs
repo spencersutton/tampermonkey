@@ -14,11 +14,13 @@ const search = await vite.ssrLoadModule('/src/shared/search.ts');
 const { attrNoneKey } = await vite.ssrLoadModule('/src/shared/attrs.ts');
 const {
   DEFAULT_VIEW,
+  attrGroupsFromLots,
   availableAttrGroups,
   computeView,
   computeFacets,
   contextualFacets,
   normalizeView,
+  pinnedAttrsForCategories,
   savedFilters,
 } = await vite.ssrLoadModule('/src/app/logic/view.ts');
 const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
@@ -499,4 +501,60 @@ test('pinned attributes stay visible regardless of automatic criteria and sort b
     narrowedFacets.attrs.map(g => g.key),
     ['color', 'watts'],
   );
+
+  // attrGroupsFromLots extracts attribute counts directly from a category's lots.
+  assert.deepEqual(
+    attrGroupsFromLots(items).map(g => [g.key, g.count]),
+    [
+      ['color', 9],
+      ['gauge', 2],
+      ['watts', 1],
+    ],
+  );
+});
+
+test('pinnedAttrsForCategories resolves per-category pins with downward inheritance only', () => {
+  const cats = [
+    { id: 'pt', name: 'Power Tools', parent: 'tools', types: [], pinnedAttrs: ['Voltage'] },
+    {
+      id: 'drills',
+      name: 'Drills',
+      parent: 'custom:pt',
+      types: ['drill'],
+      pinnedAttrs: ['Chuck Size'],
+    },
+    {
+      id: 'saws',
+      name: 'Saws',
+      parent: 'custom:pt',
+      types: ['saw'],
+      pinnedAttrs: ['Blade Diameter'],
+    },
+    { id: 'cables', name: 'Cables', types: ['cable'], pinnedAttrs: ['Gauge', 'watts'] },
+  ];
+
+  // No category selected -> no pinned attributes.
+  assert.deepEqual(pinnedAttrsForCategories([], cats), []);
+
+  // Selecting a parent category (whose selection includes descendants) uses only the parent's pins.
+  assert.deepEqual(pinnedAttrsForCategories(['custom:pt', 'custom:drills', 'custom:saws'], cats), [
+    'voltage',
+  ]);
+
+  // Selecting a site parent does not leak child custom category pins upward.
+  assert.deepEqual(
+    pinnedAttrsForCategories(['tools', 'custom:pt', 'custom:drills', 'custom:saws'], cats),
+    [],
+  );
+
+  // Selecting a subcategory inherits its ancestor's pins alongside its own.
+  assert.deepEqual(pinnedAttrsForCategories(['custom:drills'], cats), ['chuck size', 'voltage']);
+
+  // Selecting multiple independent categories combines their pins.
+  assert.deepEqual(pinnedAttrsForCategories(['custom:drills', 'custom:cables'], cats), [
+    'chuck size',
+    'voltage',
+    'gauge',
+    'watts',
+  ]);
 });

@@ -415,3 +415,27 @@ test('categorySelection expands parent categories to include nested subcategorie
   assert.deepEqual(categorySelection('custom:cordless', facets), ['custom:cordless']);
   assert.deepEqual(categorySelection('unknown', facets), ['unknown']);
 });
+
+test('clean normalizes pinnedAttrs and omits empty lists', async () => {
+  const { clean } = await vite.ssrLoadModule('/src/app/logic/categories.ts');
+  assert.deepEqual(
+    clean({ id: 'a', name: ' Drills ', parent: null, types: ['drill'], pinnedAttrs: [] }),
+    { id: 'a', name: 'Drills', types: ['drill'] },
+  );
+  assert.deepEqual(
+    clean({
+      id: 'b',
+      name: 'Cables',
+      parent: 'tools',
+      types: ['cable'],
+      pinnedAttrs: [' Voltage ', 'voltage', '', 'Gauge'],
+    }),
+    {
+      id: 'b',
+      name: 'Cables',
+      parent: 'tools',
+      types: ['cable'],
+      pinnedAttrs: ['voltage', 'gauge'],
+    },
+  );
+});

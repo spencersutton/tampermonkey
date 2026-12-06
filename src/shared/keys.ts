@@ -16,7 +16,6 @@ export const KEYS = {
   accountPickup: 'tlxAccountPickup', // { id, name, at } – pickup location from the account, cached a day
   customCategories: 'tlxCustomCategories', // CustomCategory[] – item types that move lots into a category of their own
   hiddenCategories: 'tlxHiddenCategories', // string[] – category values (any level) hidden, with their subcategories, from "All categories"
-  pinnedAttrs: 'tlxPinnedAttrs', // string[] – canonical lowercase attribute group keys always shown in the attribute bar
   lastCategory: 'tlxLastCategory', // last category used or created in this browser
   titleLines: 'tlxTitleLines', // number – lines of a lot title shown in the grid before it's cut off; 0 = no limit
   lastVisit: 'tlxLastVisit', // LastVisit | number | null – current visit window; lots first seen since `since` get a "New" badge
@@ -40,7 +39,6 @@ export const SERVER_KEYS = [
   KEYS.savedSearches,
   KEYS.customCategories,
   KEYS.hiddenCategories,
-  KEYS.pinnedAttrs,
   KEYS.lastVisit,
   KEYS.itemNotes,
 ] as const;
@@ -71,6 +69,7 @@ export interface CustomCategory {
   name: string;
   parent?: string;
   types: string[];
+  pinnedAttrs?: string[];
 }
 
 /** Value returned for each setting when nothing has been saved yet. */
@@ -88,7 +87,6 @@ export const DEFAULTS = {
   [KEYS.accountPickup]: null as { id: number | null; name: string | null; at: number } | null,
   [KEYS.customCategories]: [] as CustomCategory[],
   [KEYS.hiddenCategories]: [] as string[],
-  [KEYS.pinnedAttrs]: [] as string[],
   [KEYS.lastCategory]: null as string | null,
   [KEYS.titleLines]: DEFAULT_TITLE_LINES,
   [KEYS.lastVisit]: null as LastVisit | number | null,

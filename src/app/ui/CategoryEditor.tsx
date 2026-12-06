@@ -1,8 +1,10 @@
 import { dequal } from 'dequal';
 import { useMemo, useRef, useState } from 'preact/hooks';
 
+import { canonicalAttrName } from '../../shared/attrs';
 import * as format from '../../shared/format';
 import { KEYS, type CustomCategory } from '../../shared/keys';
+import { collator } from '../../shared/sortKey';
 import {
   addTypesToDraft,
   assignLotsToDrafts,
@@ -14,18 +16,21 @@ import {
   descendantValues,
   draftValue,
   newCategoryId,
+  normalizePinnedAttrs,
   normalizeType,
   removeDraft,
   siteCategoriesFromLots,
   type CategoryDraft,
 } from '../logic/categories';
 import {
+  attrGroupsFromLots,
   categoryId,
   categoryPath,
   compareCategoryNames,
   customCategoryValue,
   isCustomCategory,
 } from '../logic/view';
+import { lotDescriptions } from '../server/catalog';
 import { saveCustomCategories } from '../server/categories';
 import { getSetting, setSetting } from '../server/settings';
 import { Dialog } from './Dialog';
@@ -44,6 +49,7 @@ const toDraft = (c: CustomCategory): Draft => ({
   name: c.name,
   parent: c.parent ?? null,
   types: c.types,
+  pinnedAttrs: normalizePinnedAttrs(c.pinnedAttrs),
 });
 
 interface ParentOption {
@@ -100,6 +106,8 @@ export function CategoryEditor({
 
   // Which row takes each open lot, with counts.
   const taken = useMemo(() => assignLotsToDrafts(drafts, lots), [drafts, lots]);
+  const descriptions = lotDescriptions.value;
+  const catalogAttrs = useMemo(() => attrGroupsFromLots(lots, descriptions), [lots, descriptions]);
 
   // Open lots of each item type, sorted most common first.
   const typeCounts = useMemo(() => countItemTypes(lots), [lots]);
@@ -163,6 +171,7 @@ export function CategoryEditor({
       name: '',
       parent,
       types: [],
+      pinnedAttrs: [],
     };
     setDrafts(ds => [...ds, d]);
     setSelected(d.key);
@@ -231,8 +240,20 @@ export function CategoryEditor({
 
   const firstInvalid = drafts.find(d => errors.get(d.key));
 
+  const branchLotsFor = (draft: Draft): Lot[] => {
+    const vals = descendantValues(draftValue(draft), drafts);
+    const out: Lot[] = [];
+    for (const d of drafts) {
+      if (vals.has(draftValue(d))) {
+        out.push(...(taken.get(d.key) ?? []));
+      }
+    }
+    return out;
+  };
+
   if (singleMode && sel) {
     const takenLots = taken.get(sel.key) ?? [];
+    const branchLots = branchLotsFor(sel);
     const err = errors.get(sel.key) ?? null;
     const label = sel.name.trim() || 'Untitled category';
     return (
@@ -271,6 +292,9 @@ export function CategoryEditor({
               typeSuggestions={typeSuggestions}
               otherTypeOwners={otherTypeOwners}
               takenLots={takenLots}
+              branchLots={branchLots}
+              catalogAttrs={catalogAttrs}
+              descriptions={descriptions}
               autoFocusName={false}
               onUpdate={patch => update(sel.key, patch)}
               onAddTypes={raw => addTypes(sel.key, raw)}
@@ -299,6 +323,7 @@ export function CategoryEditor({
   }
 
   const selLots = sel ? (taken.get(sel.key) ?? []) : [];
+  const selBranchLots = sel ? branchLotsFor(sel) : [];
   const selError = sel ? (errors.get(sel.key) ?? null) : null;
   const selIndex = sel ? drafts.findIndex(d => d.key === sel.key) : -1;
   const selPath =
@@ -479,6 +504,9 @@ export function CategoryEditor({
                   typeSuggestions={typeSuggestions}
                   otherTypeOwners={otherTypeOwners}
                   takenLots={selLots}
+                  branchLots={selBranchLots}
+                  catalogAttrs={catalogAttrs}
+                  descriptions={descriptions}
                   autoFocusName={focusKey.current === sel.key}
                   onClearAutoFocus={() => {
                     if (focusKey.current === sel.key) {
@@ -527,7 +555,10 @@ export function CategoryEditor({
   );
 }
 
-/** Focused editor pane for a single category: name, parent, item types, and matching open lots. */
+/**
+ * Focused editor pane for a single category: name, parent, item types, always-visible attributes,
+ * and matching open lots.
+ */
 function CategoryDetailPane({
   draft,
   drafts,
@@ -539,6 +570,9 @@ function CategoryDetailPane({
   typeSuggestions,
   otherTypeOwners,
   takenLots,
+  branchLots,
+  catalogAttrs,
+  descriptions,
   autoFocusName,
   onClearAutoFocus,
   onUpdate,
@@ -554,6 +588,9 @@ function CategoryDetailPane({
   typeSuggestions: [string, number][];
   otherTypeOwners: Map<string, string>;
   takenLots: Lot[];
+  branchLots: Lot[];
+  catalogAttrs: { key: string; label: string; count: number }[];
+  descriptions: ReadonlyMap<number, string | null>;
   autoFocusName: boolean;
   onClearAutoFocus?: () => void;
   onUpdate: (patch: Partial<Draft>) => void;
@@ -562,11 +599,85 @@ function CategoryDetailPane({
   const [typeQuery, setTypeQuery] = useState('');
   const val = draftValue(draft);
   const blocked = useMemo(() => descendantValues(val, drafts), [val, drafts]);
+  const hasChildren = blocked.size > 1;
   const unknownSiteParent =
     draft.parent != null && !isCustomCategory(draft.parent) && !siteLabels.has(draft.parent);
   const availableCustomParents = customParentOptions.filter(o => !blocked.has(o.value));
 
   const assignedSet = useMemo(() => draft.types.map(normalizeType).toSet(), [draft.types]);
+
+  const branchAttrs = useMemo(
+    () => attrGroupsFromLots(branchLots, descriptions),
+    [branchLots, descriptions],
+  );
+  const branchAttrMap = useMemo(() => new Map(branchAttrs.map(a => [a.key, a])), [branchAttrs]);
+  const catalogLabelMap = useMemo(
+    () => new Map(catalogAttrs.map(a => [a.key, a.label])),
+    [catalogAttrs],
+  );
+  const labelForAttr = (key: string) =>
+    branchAttrMap.get(key)?.label ??
+    catalogLabelMap.get(key) ??
+    key.replace(/\b[a-z]/g, c => c.toUpperCase());
+
+  const pinnedSet = useMemo(
+    () => normalizePinnedAttrs(draft.pinnedAttrs).toSet(),
+    [draft.pinnedAttrs],
+  );
+  const pinnedList = useMemo(
+    () =>
+      [...pinnedSet]
+        .map(key => ({
+          key,
+          label: labelForAttr(key),
+          count: branchAttrMap.get(key)?.count ?? 0,
+        }))
+        .toSorted((a, b) => b.count - a.count || collator.compare(a.label, b.label)),
+    [pinnedSet, branchAttrMap, catalogLabelMap],
+  );
+  const inheritedAttrs = useMemo(() => {
+    const byValue = new Map(drafts.map(d => [draftValue(d), d]));
+    const inherited = new Map<string, string>();
+    const seen = new Set<string>([val]);
+    let cur = draft.parent;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const ancestor = isCustomCategory(cur) ? byValue.get(cur) : undefined;
+      if (ancestor) {
+        const ancestorLabel = ancestor.name.trim() || 'Untitled';
+        for (const attr of normalizePinnedAttrs(ancestor.pinnedAttrs)) {
+          if (!pinnedSet.has(attr) && !inherited.has(attr)) {
+            inherited.set(attr, ancestorLabel);
+          }
+        }
+      }
+      cur = ancestor?.parent ?? null;
+    }
+    return [...inherited.entries()]
+      .map(([key, from]) => ({ key, label: labelForAttr(key), from }))
+      .toSorted((a, b) => collator.compare(a.label, b.label));
+  }, [draft.parent, drafts, val, pinnedSet, branchAttrMap, catalogLabelMap]);
+
+  const inCategoryAttrs = useMemo(
+    () => branchAttrs.filter(a => !pinnedSet.has(a.key)),
+    [branchAttrs, pinnedSet],
+  );
+  const otherCatalogAttrs = useMemo(
+    () => catalogAttrs.filter(a => !pinnedSet.has(a.key) && !branchAttrMap.has(a.key)),
+    [catalogAttrs, pinnedSet, branchAttrMap],
+  );
+  const hasAvailableAttrs = inCategoryAttrs.length > 0 || otherCatalogAttrs.length > 0;
+
+  const addPinnedAttr = (key: string) => {
+    const cleanKey = canonicalAttrName(key.trim()).toLowerCase();
+    if (!cleanKey || pinnedSet.has(cleanKey)) {
+      return;
+    }
+    onUpdate({ pinnedAttrs: [...pinnedSet, cleanKey] });
+  };
+  const removePinnedAttr = (key: string) => {
+    onUpdate({ pinnedAttrs: [...pinnedSet].filter(k => k !== key) });
+  };
 
   const q = typeQuery.trim().toLowerCase();
   const filteredSuggestions = useMemo(() => {
@@ -744,6 +855,87 @@ function CategoryDetailPane({
             </p>
           )}
         </div>
+      </section>
+
+      <section class="cat-section">
+        <div class="cat-section-head">
+          <h3>
+            Always-visible attributes{' '}
+            {pinnedList.length > 0 && <span class="muted small">({pinnedList.length})</span>}
+          </h3>
+          <span class="muted small">
+            {hasChildren
+              ? 'Shown in the attribute bar for this category and subcategories'
+              : 'Shown in the attribute bar for this category'}
+          </span>
+        </div>
+
+        {pinnedList.length > 0 && (
+          <div class="cat-chips" aria-label="Always-visible attributes">
+            {pinnedList.map(a => (
+              <span key={a.key} class="type-chip">
+                <span>{a.label}</span>
+                <span class="count">{format.num(a.count)}</span>
+                <button
+                  type="button"
+                  class="filter-remove"
+                  title={`Remove ${a.label}`}
+                  aria-label={`Remove ${a.label}`}
+                  onClick={() => removePinnedAttr(a.key)}
+                >
+                  <Icon name="cancel" size={14} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {inheritedAttrs.length > 0 && (
+          <p class="muted small cat-attr-inherited">
+            Inherited from parent: {inheritedAttrs.map(a => `${a.label} (${a.from})`).join(', ')}
+          </p>
+        )}
+
+        <select
+          class="cat-attr-select"
+          aria-label="Add always-visible attribute"
+          value=""
+          disabled={!hasAvailableAttrs}
+          onChange={e => {
+            const v = e.currentTarget.value;
+            if (v) {
+              addPinnedAttr(v);
+            }
+          }}
+        >
+          <option value="">
+            {hasAvailableAttrs ? 'Add attribute…' : 'No other attributes available'}
+          </option>
+          {inCategoryAttrs.length > 0 && otherCatalogAttrs.length > 0 ? (
+            <>
+              <optgroup label="In this category">
+                {inCategoryAttrs.map(a => (
+                  <option key={a.key} value={a.key}>
+                    {a.label} ({format.num(a.count)})
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Other attributes">
+                {otherCatalogAttrs.map(a => (
+                  <option key={a.key} value={a.key}>
+                    {a.label} ({format.num(a.count)})
+                  </option>
+                ))}
+              </optgroup>
+            </>
+          ) : (
+            [...inCategoryAttrs, ...otherCatalogAttrs].map(a => (
+              <option key={a.key} value={a.key}>
+                {a.label} ({format.num(a.count)})
+              </option>
+            ))
+          )}
+        </select>
       </section>
 
       <section class="cat-section">

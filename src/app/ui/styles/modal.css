@@ -1098,6 +1098,22 @@
 .cat-type-none {
   margin: 0;
   padding: 8px 10px;
+}
+
+.cat-attr-select {
+  width: 100%;
+  max-width: 320px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.cat-attr-inherited {
+  margin: 0;
   border-top: 1px solid var(--line);
 }
 

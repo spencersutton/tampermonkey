@@ -1221,6 +1221,80 @@ export function availableAttrGroups(
     .toSorted((a, b) => b.count - a.count || collator.compare(a.label, b.label));
 }
 
+/** Attribute groups present among `lots`, sorted by lot count descending then label. */
+export function attrGroupsFromLots(
+  lots: readonly Lot[],
+  descriptions?: ReadonlyMap<number, string | null>,
+): { key: string; label: string; count: number }[] {
+  const details: ItemDetails | undefined = descriptions
+    ? { brands: new Map(), models: new Map(), descriptions }
+    : undefined;
+  const counts = new Map<string, number>();
+  const labels = new Map<string, string>();
+  for (const lot of lots) {
+    const seen = new Set<string>();
+    for (const [label] of Object.entries(lotAttrs(lot, details))) {
+      const key = canonicalAttrName(label).toLowerCase();
+      if (!key || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      if (!labels.has(key)) {
+        labels.set(key, label);
+      }
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([key, count]) => ({
+      key,
+      label: labels.get(key) ?? key.replace(/\b[a-z]/g, c => c.toUpperCase()),
+      count,
+    }))
+    .toSorted((a, b) => b.count - a.count || collator.compare(a.label, b.label));
+}
+
+/**
+ * Canonical lowercase attribute group keys pinned for the currently selected categories.
+ *
+ * When a parent category is selected (so `selected` includes it and its descendants), only the
+ * top-level selected categories and their ancestors contribute pinned attributes — descendant-only
+ * pins don't leak upward, while parent pins are inherited downward when a subcategory is selected.
+ */
+export function pinnedAttrsForCategories(
+  selected: readonly string[],
+  customCategories: readonly CustomCategory[],
+): string[] {
+  if (!selected.length || !customCategories.length) {
+    return [];
+  }
+  const byValue = new Map(customCategories.map(c => [customCategoryValue(c), c]));
+  const selectedSet = new Set(selected);
+  const pinned = new Set<string>();
+  for (const val of selected) {
+    const parent = isCustomCategory(val) ? byValue.get(val)?.parent : undefined;
+    if (parent && selectedSet.has(parent)) {
+      continue;
+    }
+    let cur: string | undefined = val;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const cat: CustomCategory | undefined = isCustomCategory(cur) ? byValue.get(cur) : undefined;
+      if (cat?.pinnedAttrs) {
+        for (const attr of cat.pinnedAttrs) {
+          const clean = canonicalAttrName(attr.trim()).toLowerCase();
+          if (clean) {
+            pinned.add(clean);
+          }
+        }
+      }
+      cur = cat?.parent;
+    }
+  }
+  return [...pinned];
+}
+
 /**
  * The filter lists with counts from the current results (each facet ignoring its own selection),
  * like a shop's sidebar. Every category, condition and location stays listed; item types and brands

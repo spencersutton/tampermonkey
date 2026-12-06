@@ -23,6 +23,7 @@ import {
   DEFAULT_VIEW,
   initialView,
   makeRow,
+  pinnedAttrsForCategories,
   savedSearchStats,
   type ViewState,
 } from '../logic/view';
@@ -327,7 +328,7 @@ export const sidebarFacets = computed(() =>
     filterFacets.value,
     gridView.value.facetCounts,
     storedView.value,
-    getSetting(KEYS.pinnedAttrs),
+    pinnedAttrsForCategories(storedView.value.categories, getSetting(KEYS.customCategories)),
   ),
 );
 /** The search that produced the grid: the typed one, or its spelling correction. */
