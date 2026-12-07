@@ -128,7 +128,7 @@ export const navKey = (n: Omit<NavState, 'view'> & { view: unknown }) =>
   JSON.stringify([n.view, n.page, n.openId, n.closed, n.filteredOnly, n.filteredPattern ?? null]);
 
 /** Same view on the same page (the grid, or one of the closed-lot pages). */
-export const sameView = (
+const sameView = (
   a: Pick<NavState, 'closed' | 'filteredOnly' | 'filteredPattern'> & { view: unknown },
   b: Pick<NavState, 'closed' | 'filteredOnly' | 'filteredPattern'> & { view: unknown },
 ) =>

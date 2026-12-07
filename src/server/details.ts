@@ -10,7 +10,7 @@ import { ApiError, type SiteApi } from './site';
 import type { Store } from './store';
 
 export const DETAIL_PAUSE = Duration.from({ milliseconds: 500 }); // between detail requests
-export const RETRY = Duration.from({ minutes: 15 }); // retry after a failure, with no pull to wake it
+const RETRY = Duration.from({ minutes: 15 }); // retry after a failure, with no pull to wake it
 const PROGRESS_EVERY = 10; // log progress every N detail requests during a pass
 
 export type DetailsStore = Pick<Store, 'pendingDetails' | 'hasLotDetail' | 'saveLotDetail'>;

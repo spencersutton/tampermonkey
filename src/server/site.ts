@@ -19,7 +19,7 @@ export const BunWebSocket = WebSocket as unknown as new (
   options: Bun.WebSocketOptions,
 ) => WebSocket;
 
-export const BASE = `${SITE}/backend`;
+const BASE = `${SITE}/backend`;
 export const LIST_PAGE_SIZE = 100; // the API's maximum per_page
 const TIMEOUT = Duration.from({ seconds: 30 });
 

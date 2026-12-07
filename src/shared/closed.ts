@@ -49,7 +49,7 @@ export interface ClosedFacet {
   count: number;
 }
 
-export interface ClosedBrowseSummary {
+interface ClosedBrowseSummary {
   total: number;
   soldCount: number;
   avgPrice: number | null;

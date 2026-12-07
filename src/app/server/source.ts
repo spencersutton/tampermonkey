@@ -68,7 +68,7 @@ function applyStatus(s: PullStatus) {
 }
 
 /** Merge a catalog reply into memory. */
-export function applyCatalog(r: CatalogReply) {
+function applyCatalog(r: CatalogReply) {
   batch(() => {
     applyStatus(r);
     if (r.lots.length) {

@@ -24,7 +24,7 @@ export function observableSet<T>() {
 }
 
 /** Clock rates: pass these constants so each rate shares one signal (keyed by identity). */
-export const EVERY_SECOND = Duration.from({ seconds: 1 });
+const EVERY_SECOND = Duration.from({ seconds: 1 });
 export const EVERY_30_SECONDS = Duration.from({ seconds: 30 });
 
 /** One clock signal per interval; its timer runs only while something reads it. */

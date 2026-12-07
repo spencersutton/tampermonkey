@@ -6,14 +6,14 @@ import { SQL } from 'bun';
 
 import { Store } from '../../src/server/store';
 
-export const TEST_DB_URL = process.env['TLX_TEST_DB'] ?? 'postgres://localhost:5432/tlx_test';
+const TEST_DB_URL = process.env['TLX_TEST_DB'] ?? 'postgres://localhost:5432/tlx_test';
 
 let seq = 0;
 const runId = randomBytes(4).toString('hex');
 const schemas = new Set<string>();
 const stores: Store[] = [];
 
-export async function cleanupTestDb() {
+async function cleanupTestDb() {
   for (const store of stores.splice(0)) {
     await store.close();
   }
@@ -32,7 +32,7 @@ export async function cleanupTestDb() {
   }
 }
 
-export function nextTestSchema() {
+function nextTestSchema() {
   const schema = `t_${runId}_${++seq}`;
   schemas.add(schema);
   return schema;

@@ -191,7 +191,7 @@ export const HIDDEN_CATEGORIES_COLLAPSE_ID = 'f-hidden-cats';
 export const categoryCollapseId = (value: string) => `${CATEGORY_COLLAPSE_PREFIX}${value}`;
 
 /** Collapse ids of a group and all its expandable descendants. */
-export const expandableCategories = (g: CategoryGroup): string[] =>
+const expandableCategories = (g: CategoryGroup): string[] =>
   g.subs.length ? [categoryCollapseId(g.facet.value), ...g.subs.flatMap(expandableCategories)] : [];
 
 /** Return `current` with every expandable category collapsed (`value = true`) or expanded (`false`). */
@@ -500,7 +500,7 @@ export function buildCategoryRenames(
 export const normalizeType = (type: string) => type.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /** Parse comma-separated item types, skipping duplicates already in `existing`. */
-export function parseAddedTypes(raw: string, existing: string[]): string[] {
+function parseAddedTypes(raw: string, existing: string[]): string[] {
   const seen = existing.map(normalizeType).toSet();
   const fresh = raw
     .split(',')
@@ -546,7 +546,7 @@ export function addTypesToDraft(
 const SIMILAR_LIMIT = 12;
 
 /** "drill bit set" -> "Drill Bit Sets" */
-export function categoryName(type: string): string {
+function categoryName(type: string): string {
   const words = type.split(' ');
   const last = words.pop()!;
   let many = `${last}s`;
@@ -603,7 +603,7 @@ function without(
 }
 
 /** Root site category value of `cat`, or null if top-level custom. */
-export function rootSiteCategory(
+function rootSiteCategory(
   cat: CustomCategory,
   cats: readonly CustomCategory[],
 ): string | null {

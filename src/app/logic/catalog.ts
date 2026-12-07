@@ -213,7 +213,7 @@ const FIRST_VISIT_NEW_LEFT = Duration.from({ days: 2 });
  * With no previous visit, start just before the earliest-seen lot that still has over
  * FIRST_VISIT_NEW_LEFT to go.
  */
-export function firstVisitSince(lots: Iterable<Lot>, now: number): number {
+function firstVisitSince(lots: Iterable<Lot>, now: number): number {
   const newAfter = now + ms(FIRST_VISIT_NEW_LEFT);
   const first = Iterator.from(lots)
     .filter(l => endsAtMs(l) > newAfter)

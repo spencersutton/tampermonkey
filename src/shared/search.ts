@@ -53,7 +53,7 @@ export function parseQuery(query: string): Term[] {
 }
 
 /** Write terms back as a query string. */
-export function formatQuery(terms: Term[]): string {
+function formatQuery(terms: Term[]): string {
   return terms
     .map(t => {
       const needsQuotes = t.phrase || /\s/.test(t.value);
@@ -309,7 +309,7 @@ export function buildVocabulary(
 }
 
 /** Optimal string alignment distance, giving up (returning max + 1) past `max`. */
-export function editDistance(a: string, b: string, max: number): number {
+function editDistance(a: string, b: string, max: number): number {
   if (Math.abs(a.length - b.length) > max) {
     return max + 1;
   }

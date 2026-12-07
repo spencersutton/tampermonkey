@@ -45,7 +45,7 @@ writeFileSync(
 );
 writeFileSync(join(staticRoot, 'secret.txt'), 'not for the web');
 
-export interface SiteCall {
+interface SiteCall {
   method: string;
   path: string;
   headers: Headers;

@@ -121,15 +121,6 @@ function namesMatch(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return common * 100 >= NAME_MATCH_PCT * (a.size + b.size - common);
 }
 
-/** Same brand and model when both have both; otherwise matching names. */
-export function itemsMatch(a: Item, b: Item): boolean {
-  const [left, right] = [brandModelKey(a), brandModelKey(b)];
-  if (left && right) {
-    return left === right;
-  }
-  return namesMatch(nameTokens(a.title), nameTokens(b.title));
-}
-
 /**
  * Finds which of many token sets match a given one, without comparing to each.
  *
@@ -207,7 +198,7 @@ interface Entry {
  * lot" item type are never combined. Processed in id order, so the result doesn't depend on the
  * order lots are given in.
  */
-export function groupLots(lots: Iterable<Lot>): Map<number, number> {
+function groupLots(lots: Iterable<Lot>): Map<number, number> {
   // Lots with the same identity and the same words (or, without words, the same title) always
   // match: one entry each.
   const entries = new Map<string, Entry>();

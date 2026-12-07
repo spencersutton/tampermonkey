@@ -86,7 +86,7 @@ export const SORTS = {
   },
   random: { label: 'Random', compare: (a, b) => randomKey(a.lot.id) - randomKey(b.lot.id) },
 } satisfies Record<string, { label: string; compare: Compare }>;
-export type SortId = keyof typeof SORTS;
+type SortId = keyof typeof SORTS;
 
 type Window = [start: number, end: number];
 
@@ -116,7 +116,7 @@ export const ENDING = {
   today: { label: 'Today', window: day(0) },
   tomorrow: { label: 'Tomorrow', window: day(1) },
 } satisfies Record<string, { label: string; window: ((now: number) => Window) | null }>;
-export type EndingId = keyof typeof ENDING;
+type EndingId = keyof typeof ENDING;
 
 /** "My lots" filter options. */
 export const MINE = {
@@ -126,7 +126,7 @@ export const MINE = {
   outbid: { label: 'I’m outbid', test: l => hasBidOn(l) && !l.your_standing?.is_leading },
   watch: { label: 'Watchlist', test: l => l.is_watchlisted && !hasBidOn(l) },
 } satisfies Record<string, { label: string; test: (lot: Lot) => boolean }>;
-export type MineId = keyof typeof MINE;
+type MineId = keyof typeof MINE;
 
 export interface ViewState {
   sort: SortId;
@@ -892,7 +892,7 @@ const docCache = new WeakMap<
 >();
 
 /** A lot's description, preferring the newest client detail cache when present. */
-export function itemDescription(
+function itemDescription(
   item: { id: number; description?: Nullable<string> },
   details?: ItemDetails,
 ): Nullable<string> {
@@ -1058,7 +1058,7 @@ function makePredicates(
 }
 
 /** Predicate for the view's own filters (not hide / regex exclusions). */
-export function makeMatcher(
+function makeMatcher(
   v: ViewState,
   now: number,
   details?: ItemDetails,
@@ -1197,20 +1197,6 @@ export function computeFacets(
       count: open.filter(l => inBucket(l.current_price, b)).length,
     })),
   };
-}
-
-/** All attribute groups present in the current results, sorted by lot count descending. */
-export function availableAttrGroups(
-  counts: FacetCounts,
-): { key: string; label: string; count: number }[] {
-  return [...counts.attrLots.entries()]
-    .filter(([, count]) => count > 0)
-    .map(([key, count]) => ({
-      key,
-      label: counts.attrLabels.get(key) ?? key.replace(/\b[a-z]/g, c => c.toUpperCase()),
-      count,
-    }))
-    .toSorted((a, b) => b.count - a.count || collator.compare(a.label, b.label));
 }
 
 /** Attribute groups present among `lots`, sorted by lot count descending then label. */
