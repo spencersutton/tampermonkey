@@ -1,7 +1,7 @@
 import { batch } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { attrKey, extractAttrs } from '../../shared/attrs';
+import { AttrKey, extractAttrs } from '../../shared/attrs';
 import { CDN } from '../../shared/constants';
 import { costBreakdown, maxBidForTotal, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
@@ -510,7 +510,7 @@ export function LotAttrs({
   if (lot.manualAttrs) {
     for (const [name, values] of Object.entries(lot.manualAttrs)) {
       for (const val of values) {
-        manualKeys.add(attrKey(name, val));
+        manualKeys.add(AttrKey.of(name, val));
       }
     }
   }
@@ -609,7 +609,7 @@ export function LotAttrs({
               <dt>{name}</dt>
               <dd>
                 {values.map((val, i) => {
-                  const key = attrKey(name, val);
+                  const key = AttrKey.of(name, val);
                   const isManual = allowEdit && manualKeys.has(key);
                   return (
                     <>

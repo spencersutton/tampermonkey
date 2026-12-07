@@ -7,7 +7,7 @@ import { createTestServer } from './vite.mjs';
 const server = await createTestServer();
 after(() => server.close());
 
-const { attrKey, compareAttrValues, extractAttrs, extractDescriptionAttrs, parseAttrKey } =
+const { AttrKey, compareAttrValues, extractAttrs, extractDescriptionAttrs } =
   await server.ssrLoadModule('/src/shared/attrs.ts');
 
 const APOLLO_PEX_DESC =
@@ -171,8 +171,8 @@ describe('extractAttrs', () => {
       extractAttrs(rawLot({ title: '16-Gauge Extension Cord', description: desc }))['Gauge'],
       ['16'],
     );
-    assert.equal(attrKey('Wire Gauge', '16'), 'gauge:16');
-    assert.deepEqual(parseAttrKey('wire gauge:16'), { name: 'gauge', value: '16' });
+    assert.equal(AttrKey.of('Wire Gauge', '16'), 'gauge:16');
+    assert.deepEqual(AttrKey.parse('wire gauge:16'), { name: 'gauge', value: '16' });
   });
 
   it('extracts AWG wire gauges including aught sizes', () => {

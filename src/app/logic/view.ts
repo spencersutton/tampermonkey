@@ -1,13 +1,6 @@
 import { dequal } from 'dequal';
 
-import {
-  attrKey,
-  attrNoneKey,
-  compareAttrValues,
-  extractAttrs,
-  parseAttrKey,
-  type Attrs,
-} from '../../shared/attrs';
+import { AttrKey, compareAttrValues, extractAttrs, type Attrs } from '../../shared/attrs';
 import { preTaxCost, totalCost } from '../../shared/cost';
 // Catalog view: filters and sorting applied locally to the cached catalog.
 import { buildRegexes, filterMatches } from '../../shared/filters';
@@ -201,9 +194,9 @@ export function normalizeView(v: unknown): ViewState {
     types: strings(view.types),
     brands: strings(view.brands),
     attrs: strings(view.attrs)
-      .map(s => parseAttrKey(s))
+      .map(s => AttrKey.parse(s))
       .filter(p => p != null)
-      .map(p => attrKey(p.name, p.value))
+      .map(p => AttrKey.of(p.name, p.value))
       .toUnique(),
     newSince: typeof view.newSince === 'number' ? view.newSince : null,
     retailPctMax:
@@ -482,7 +475,7 @@ export interface FacetCounts {
   type: Map<string, number>;
   brand: Map<string, number>;
   price: number[]; // per PRICE_BUCKETS entry
-  attr: Map<string, Map<string, { label: string; count: number }>>; // group key -> attrKey -> count
+  attr: Map<string, Map<string, { label: string; count: number }>>; // group key -> AttrKey -> count
   attrLabels: Map<string, string>; // group key -> display label (e.g. "hose length" -> "Hose length")
   attrLots: Map<string, number>; // group key -> matching lots having this attribute
   attrExtra: Map<string, number>; // group key -> lots failing only this attribute's filter
@@ -523,7 +516,7 @@ function tallyAttrGroup(counts: FacetCounts, groupKey: string, label: string, va
   bump(counts.attrLots, groupKey);
   const group = counts.attr.getOrInsertComputed(groupKey, () => new Map());
   for (const val of values) {
-    const key = attrKey(label, val);
+    const key = AttrKey.of(label, val);
     const cur = group.get(key);
     if (cur) {
       cur.count++;
@@ -1022,19 +1015,19 @@ function makePredicates(
   if (v.attrs.length) {
     const byGroup = new Map<string, Set<string>>();
     for (const key of v.attrs) {
-      const parsed = parseAttrKey(key);
+      const parsed = AttrKey.parse(key);
       if (parsed) {
         byGroup.getOrInsertComputed(parsed.name, () => new Set()).add(key);
       }
     }
     for (const [groupKey, wanted] of byGroup) {
-      const wantNone = wanted.has(attrNoneKey(groupKey));
+      const wantNone = wanted.has(AttrKey.none(groupKey));
       dims.push([
         `attr:${groupKey}`,
         r => {
           for (const [label, values] of Object.entries(lotAttrs(r.lot, details))) {
             if (label.toLowerCase() === groupKey) {
-              return values.some(val => wanted.has(attrKey(label, val)));
+              return values.some(val => wanted.has(AttrKey.of(label, val)));
             }
           }
           return wantNone;
@@ -1086,7 +1079,7 @@ export interface Facet<T> {
 export interface AttrFacetGroup {
   key: string; // lowercase attribute name, e.g. "hose length"
   label: string; // display name, e.g. "Hose length"
-  facets: Facet<string>[]; // value is attrKey ("hose length:50 ft"), label is "50 ft"
+  facets: Facet<string>[]; // value is AttrKey ("hose length:50 ft"), label is "50 ft"
 }
 
 export interface Facets {
@@ -1322,7 +1315,7 @@ export function contextualFacets(
   // unless the attribute is actively selected or pinned by the user.
   const selectedByGroup = new Map<string, string[]>();
   for (const key of view.attrs) {
-    const parsed = parseAttrKey(key);
+    const parsed = AttrKey.parse(key);
     if (parsed) {
       selectedByGroup.getOrInsertComputed(parsed.name, () => []).push(key);
     }
@@ -1358,7 +1351,7 @@ export function contextualFacets(
     }
     const label =
       counts.attrLabels.get(groupKey) ?? groupKey.replace(/\b[a-z]/g, c => c.toUpperCase());
-    const noneKey = attrNoneKey(groupKey);
+    const noneKey = AttrKey.none(groupKey);
     const noneSelected = selected.includes(noneKey);
     const regularSelected = selected.filter(k => k !== noneKey);
     const keys = [...(valueMap?.keys() ?? []), ...regularSelected].toSet();
@@ -1366,7 +1359,7 @@ export function contextualFacets(
       const entry = valueMap?.get(key);
       return {
         value: key,
-        label: entry?.label ?? parseAttrKey(key)?.value ?? key,
+        label: entry?.label ?? AttrKey.parse(key)?.value ?? key,
         count: entry?.count ?? 0,
       };
     }).toSorted((a, b) => compareAttrValues(a.label, b.label));

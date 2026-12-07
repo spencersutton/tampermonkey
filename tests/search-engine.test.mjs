@@ -11,7 +11,7 @@ globalThis.localStorage = {
 const vite = await createTestServer();
 after(() => vite.close());
 const search = await vite.ssrLoadModule('/src/shared/search.ts');
-const { attrNoneKey } = await vite.ssrLoadModule('/src/shared/attrs.ts');
+const { AttrKey } = await vite.ssrLoadModule('/src/shared/attrs.ts');
 const {
   DEFAULT_VIEW,
   attrGroupsFromLots,
@@ -335,7 +335,7 @@ test('visible attributes include a "None" option for lots missing that attribute
   ];
   const all = computeFacets(items, now);
   const hoseView = { ...DEFAULT_VIEW, types: ['garden hose'] };
-  const noneLength = attrNoneKey('Hose length');
+  const noneLength = AttrKey.none('Hose length');
 
   // Unfiltered by attribute: "None" appears last with the count of lots lacking Hose length.
   const hoseFacets = contextualFacets(all, run(items, hoseView).facetCounts, hoseView);
@@ -444,11 +444,11 @@ test('visible attributes include a "None" option for lots missing that attribute
     [
       ['included:hose', 'Hose', 1],
       ['included:none', 'None', 1],
-      [attrNoneKey('Included'), 'None', 1],
+      [AttrKey.none('Included'), 'None', 1],
     ],
   );
   assert.deepEqual(titles(run(descItems, { ...pumpView, attrs: ['included:none'] })), ['Pump A']);
-  assert.deepEqual(titles(run(descItems, { ...pumpView, attrs: [attrNoneKey('Included')] })), [
+  assert.deepEqual(titles(run(descItems, { ...pumpView, attrs: [AttrKey.none('Included')] })), [
     'Pump C',
   ]);
 });

@@ -21,7 +21,7 @@
  *
  * Consumed by facet filtering (`src/app/logic/view.ts`) and active-filter chips
  * (`src/app/logic/refinements.ts`), which identify selections using canonical lowercase keys
- * produced by {@link attrKey}.
+ * produced by {@link AttrKey}.
  */
 
 /**
@@ -30,41 +30,46 @@
  */
 export type Attrs = Record<string, string[]>;
 
-/**
- * Build the canonical lowercase selection key (`"<name>:<value>"`) for an attribute value, used in
- * filter state, URL params, and case-insensitive matching.
- *
- * @example
- *   attrKey('Hose length', '50 ft'); // => 'hose length:50 ft'
- */
-export const attrKey = (name: string, value: string) =>
-  `${name.toLowerCase()}:${value.toLowerCase()}`;
-
-/** Sentinel value for the special "None" option matching lots without an attribute. */
-export const ATTR_NONE = '__none__';
-
-/** Build the canonical selection key for lots missing the named attribute. */
-export const attrNoneKey = (name: string) => attrKey(name, ATTR_NONE);
-
-/** Whether a canonical attribute key represents the special "None" (missing attribute) option. */
-export const isAttrNoneKey = (key: string) => parseAttrKey(key)?.value === ATTR_NONE;
+const NONE = '__none__';
 
 /**
- * Split a canonical selection key back into its lowercase attribute `name` and `value` on the first
- * `:` delimiter.
- *
- * Returns `null` if the key has no `:` or if either side is empty.
+ * Canonical lowercase attribute selection keys (`"<name>:<value>"`), used in filter state, URL
+ * params, and case-insensitive matching.
  */
-export function parseAttrKey(key: string): { name: string; value: string } | null {
-  const i = key.indexOf(':');
-  if (i <= 0 || i === key.length - 1) {
-    return null;
-  }
-  return {
-    name: key.slice(0, i).toLowerCase(),
-    value: key.slice(i + 1).toLowerCase(),
-  };
-}
+export const AttrKey = {
+  /** Sentinel value for the special "None" option matching lots without an attribute. */
+  NONE,
+
+  /**
+   * Build the key for an attribute value.
+   *
+   * @example
+   *   AttrKey.of('Hose length', '50 ft'); // => 'hose length:50 ft'
+   */
+  of: (name: string, value: string) => `${name.toLowerCase()}:${value.toLowerCase()}`,
+
+  /** Build the key for lots missing the named attribute. */
+  none: (name: string) => AttrKey.of(name, NONE),
+
+  /** Whether a key represents the special "None" (missing attribute) option. */
+  isNone: (key: string) => AttrKey.parse(key)?.value === NONE,
+
+  /**
+   * Split a key back into its lowercase attribute `name` and `value` on the first `:` delimiter.
+   *
+   * Returns `null` if the key has no `:` or if either side is empty.
+   */
+  parse(key: string): { name: string; value: string } | null {
+    const i = key.indexOf(':');
+    if (i <= 0 || i === key.length - 1) {
+      return null;
+    }
+    return {
+      name: key.slice(0, i).toLowerCase(),
+      value: key.slice(i + 1).toLowerCase(),
+    };
+  },
+};
 
 /**
  * Comparator for sorting attribute facet values in natural order.
