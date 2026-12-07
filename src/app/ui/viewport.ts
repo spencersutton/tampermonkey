@@ -1,7 +1,7 @@
 import { effect, signal } from '@preact/signals';
 
 import { ms } from '../../shared/time';
-import { gridView, onScreen, page, PAGE_SIZE } from './state';
+import { gridCards, onScreen, page, PAGE_SIZE } from './state';
 
 /** How long scrolling must settle before the on-screen lots are published. */
 const PUBLISH_DEBOUNCE = Duration.from({ milliseconds: 150 });
@@ -66,7 +66,7 @@ export function observeEnd(element: HTMLElement | null) {
   endObserver.observe(element);
   const dispose = effect(() => {
     const current = page.value;
-    if (!nearEnd.value || current * PAGE_SIZE >= gridView.value.rows.length) {
+    if (!nearEnd.value || current * PAGE_SIZE >= gridCards.value.length) {
       return;
     }
     const frame = requestAnimationFrame(() => {

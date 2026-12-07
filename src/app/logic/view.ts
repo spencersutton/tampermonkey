@@ -856,6 +856,106 @@ function combineDuplicates(rows: Row[]): { cards: Row[]; groups: Map<number, Row
   return { cards, groups };
 }
 
+/** Maximum cards shown per multi-lot group before requiring an explicit expand click. */
+export const GROUP_PREVIEW_LIMIT = 3;
+
+export type GroupExpandState = 'collapsed' | 'expanded';
+
+/** Visual and interaction metadata for a card that belongs to a multi-lot group. */
+export interface CardGroupInfo {
+  id: number;
+  index: number;
+  total: number;
+  visible: number;
+  hidden: number;
+  collapsed: boolean;
+  alt: boolean;
+  hiddenRows: Row[];
+}
+
+/** One rendered card in the catalog grid, with optional multi-lot group metadata. */
+export interface GridCard {
+  row: Row;
+  group: CardGroupInfo | null;
+}
+
+/**
+ * Unfold sorted group-lead rows into contiguous grid cards, keeping siblings adjacent in their
+ * lead's sorted slot. Small groups (up to GROUP_PREVIEW_LIMIT) show all lots by default; larger
+ * groups preview the first GROUP_PREVIEW_LIMIT unless expanded. Consecutive unfolded groups
+ * alternate `alt` so their boundary stays visually clear.
+ */
+export function flattenGridCards(
+  rows: readonly Row[],
+  overrides: ReadonlyMap<number, GroupExpandState>,
+  defaultCollapsed = false,
+): GridCard[] {
+  const cards: GridCard[] = [];
+  let alt = false;
+  let prevUnfolded = false;
+  for (const lead of rows) {
+    if (lead.others.length === 0) {
+      prevUnfolded = false;
+      cards.push({ row: lead, group: null });
+      continue;
+    }
+    const all = [lead, ...lead.others];
+    const id = lead.lot.groupId ?? lead.lot.id;
+    const state = overrides.get(id);
+    let visible: number;
+    if (state === 'collapsed') {
+      visible = 1;
+    } else if (state === 'expanded') {
+      visible = all.length;
+    } else if (defaultCollapsed) {
+      visible = 1;
+    } else {
+      visible = Math.min(all.length, GROUP_PREVIEW_LIMIT);
+    }
+    const collapsed = visible === 1;
+    const hidden = all.length - visible;
+    const hiddenRows = all.slice(visible);
+    if (collapsed) {
+      prevUnfolded = false;
+    } else {
+      alt = prevUnfolded ? !alt : false;
+      prevUnfolded = true;
+    }
+    for (let i = 0; i < visible; i++) {
+      cards.push({
+        row: all[i]!,
+        group: {
+          id,
+          index: i,
+          total: all.length,
+          visible,
+          hidden,
+          collapsed,
+          alt,
+          hiddenRows,
+        },
+      });
+    }
+  }
+  return cards;
+}
+
+/** Slice flattened grid cards for pagination without splitting an unfolded group across pages. */
+export function sliceGridCards(cards: readonly GridCard[], limit: number): GridCard[] {
+  if (cards.length <= limit) {
+    return cards.slice();
+  }
+  let end = limit;
+  while (
+    end < cards.length &&
+    cards[end]!.group != null &&
+    cards[end - 1]!.group?.id === cards[end]!.group!.id
+  ) {
+    end++;
+  }
+  return cards.slice(0, end);
+}
+
 /** Predicate for "value is one of the selected", where selecting nothing allows everything. */
 function oneOf<T>(selected: T[]): (value: T) => boolean {
   const set = selected.toSet();

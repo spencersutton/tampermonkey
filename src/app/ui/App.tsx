@@ -42,6 +42,7 @@ import {
   closed,
   filteredOnly,
   filteredPattern,
+  gridCards,
   includeExcluded,
   openFiltered,
   modalActions,
@@ -55,6 +56,7 @@ import {
   pickupName,
   rowOf,
   searchStats,
+  setAllGroupsCollapsed,
   setView,
   sidebarOpen,
   storedView,
@@ -62,7 +64,7 @@ import {
   visitSince,
   searchDraft,
   resetSearch,
-  shownRows,
+  shownCards,
   PAGE_SIZE,
 } from './state';
 import { Toasts } from './Toasts';
@@ -237,6 +239,8 @@ function excludedMatchLabel({ total, filtered, hidden }: ExcludedMatches): strin
 function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null } }) {
   const view = storedView.value;
   const result = gridView.value;
+  const allCards = gridCards.value;
+  const visibleCards = shownCards.value;
   const curFiltered = filteredOnly.value;
   const titleLines = getSetting(KEYS.titleLines);
   const activeSaved = activeSavedSearch(view, curFiltered);
@@ -252,8 +256,10 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
     includeExcluded.value && activeFilterCount(view) > 0 && !curFiltered && !view.mine;
   const hasExcludedMatches = result.excludedMatches.total > 0;
   const excludedLabel = hasExcludedMatches ? excludedMatchLabel(result.excludedMatches) : '';
-  const pages = Math.max(1, Math.ceil(result.rows.length / PAGE_SIZE));
-  const curPage = Math.min(page.value, pages);
+  const totalLots = result.rows.length + result.combined;
+  const groupCount = result.rows.filter(r => r.others.length > 0).length;
+  const hiddenInGroups = totalLots - allCards.length;
+  const anyUnfolded = allCards.some(c => c.group != null && !c.group.collapsed);
 
   // Kept mounted under the Won / Lost page so its scroll observers keep working.
   return (
@@ -275,8 +281,8 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
       <Refinements />
       <div class="results-line" ref={gridTop}>
         <span>
-          {result.rows.length > 0 && format.plural(result.rows.length, 'lot')}
-          {result.rows.length === 0 &&
+          {totalLots > 0 && format.plural(totalLots, 'lot')}
+          {totalLots === 0 &&
             loaded.value &&
             !progress.value &&
             (curFiltered ? 'No filtered lots match' : 'No lots match')}
@@ -286,8 +292,24 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
           {result.filteredOut > 0 && (
             <span class="muted"> · {format.num(result.filteredOut)} outside filters</span>
           )}
-          {result.combined > 0 && (
-            <span class="muted"> · {format.num(result.combined)} duplicates combined</span>
+          {groupCount > 0 && (
+            <span class="muted">
+              {' '}
+              · {format.plural(groupCount, 'group')}
+              {hiddenInGroups > 0 && ` (${format.num(hiddenInGroups)} collapsed)`}
+            </span>
+          )}
+          {groupCount > 0 && (
+            <>
+              {' '}
+              <button
+                type="button"
+                class="btn-text groups-toggle"
+                onClick={() => setAllGroupsCollapsed(anyUnfolded)}
+              >
+                {anyUnfolded ? 'Collapse groups' : 'Expand groups'}
+              </button>
+            </>
           )}
         </span>
         {(hasExcludedMatches || view.newSince != null || freshMatches > 0) && (
@@ -332,13 +354,13 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
         class={`grid ${titleLines ? '' : 'full-titles'}`}
         style={titleLines ? { '--title-lines': titleLines } : undefined}
       >
-        {shownRows.value.map(row => (
-          <LotCard key={row.lot.id} row={row} isNew={isNew(row.lot)} />
+        {visibleCards.map(({ row, group }) => (
+          <LotCard key={row.lot.id} row={row} group={group} isNew={isNew(row.lot)} />
         ))}
       </div>
 
       <div ref={observeEnd} />
-      {curPage < pages && <p class="grid-more muted">Loading more lots…</p>}
+      {visibleCards.length < allCards.length && <p class="grid-more muted">Loading more lots…</p>}
     </div>
   );
 }
@@ -347,17 +369,22 @@ function AppDialogs() {
   const curOpenId = openId.value;
   const curModal = modal.value;
   const result = gridView.value;
+  const allCards = gridCards.value;
   const pickup = pickupName.value;
   const now30 = clock(EVERY_30_SECONDS);
   const openLotObj = curOpenId != null ? getLot(curOpenId) : undefined;
   const bidLot = curModal?.kind === 'bid' ? getLot(curModal.req.lotId) : undefined;
   const openIndex = openLotObj
-    ? result.rows.findIndex(
-        r => r.lot.id === openLotObj.id || r.others.some(o => o.lot.id === openLotObj.id),
+    ? allCards.findIndex(
+        c =>
+          c.row.lot.id === openLotObj.id ||
+          (c.group != null &&
+            c.group.index === 0 &&
+            c.group.hiddenRows.some(o => o.lot.id === openLotObj.id)),
       )
     : -1;
   const openAdjacent = (index: number) => {
-    const target = result.rows[index];
+    const target = allCards[index];
     if (!target) {
       return;
     }
@@ -366,21 +393,22 @@ function AppDialogs() {
       if (neededPage > page.peek()) {
         page.value = neededPage;
       }
-      openLot(target.lot);
+      openLot(target.row.lot);
     });
   };
   const onPrev = openIndex > 0 ? () => openAdjacent(openIndex - 1) : undefined;
   const onNext =
-    openIndex >= 0 && openIndex < result.rows.length - 1
+    openIndex >= 0 && openIndex < allCards.length - 1
       ? () => openAdjacent(openIndex + 1)
       : undefined;
   const onAfterHideType =
     openIndex >= 0
       ? (type: string) => {
           const needle = type.trim().toLowerCase();
-          const keep = (i: number) => result.rows[i]!.lot.itemType?.trim().toLowerCase() !== needle;
+          const keep = (i: number) =>
+            allCards[i]!.row.lot.itemType?.trim().toLowerCase() !== needle;
           let nextIdx = -1;
-          for (let i = openIndex + 1; i < result.rows.length; i++) {
+          for (let i = openIndex + 1; i < allCards.length; i++) {
             if (keep(i)) {
               nextIdx = i;
               break;
@@ -402,8 +430,8 @@ function AppDialogs() {
         }
       : undefined;
   const position =
-    openIndex >= 0 && result.rows.length > 1
-      ? { index: openIndex, total: result.rows.length }
+    openIndex >= 0 && allCards.length > 1
+      ? { index: openIndex, total: allCards.length }
       : undefined;
 
   const openLots = () =>
