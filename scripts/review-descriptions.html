@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Descriptions</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; --line: #8884; }
+  body { max-width: 70rem; margin: 1.5rem auto; padding: 0 1rem; }
+  header { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.4rem; }
+  .muted { opacity: .65; font-size: .9rem; }
+  .group { border: 1px solid var(--line); border-radius: 8px; padding: .75rem; margin: 1rem 0; }
+  .group.active { outline: 2px solid #4a8cff; }
+  .meta { display: flex; gap: .75rem; align-items: baseline; flex-wrap: wrap; margin-bottom: .5rem; }
+  .option { display: grid; grid-template-columns: 2rem 1fr auto; gap: .5rem; align-items: start;
+            padding: .4rem; border-radius: 6px; cursor: pointer; }
+  .option:hover { background: #8882; }
+  .key { font: 600 .85rem ui-monospace, monospace; opacity: .6; padding-top: .1rem; }
+  .text { font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }
+  .count { font-size: .85rem; opacity: .7; white-space: nowrap; }
+  mark { background: #fd4a; color: inherit; border-radius: 3px; padding: 0 1px; }
+  mark b { background: #f84; color: #000; border-radius: 2px; }
+  .gap { opacity: .45; }
+  .badge { font-size: .75rem; padding: .05rem .4rem; border-radius: 99px; background: #4a8cff33; }
+  .suggested { border-left: 3px solid #4a8cff; }
+  .rules { font-size: .8rem; opacity: .7; margin: .1rem 0 0 2.5rem; }
+  button { font: inherit; padding: .2rem .6rem; }
+  textarea { width: 100%; box-sizing: border-box; font: 14px/1.5 ui-monospace, monospace; }
+  .error { color: #e44; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Descriptions</h1>
+  <nav><a href="#">Case variants</a> · <a href="#model">By brand + model</a></nav>
+</header>
+<div id="case-mode">
+<p>
+  <span id="status" class="muted">Loading…</span>
+  <label class="muted"><input type="checkbox" id="full"> full text</label>
+  <span class="muted">Keys: <b>1–9</b> pick · <b>s</b> skip · <b>e</b> edit · <b>j/k</b> move</span>
+</p>
+<main id="groups"></main>
+</div>
+<div id="model-mode" hidden>
+  <form id="model-form" class="meta">
+    <input id="brand" placeholder="Brand" required>
+    <input id="model" placeholder="Model" required>
+    <button>Look up</button>
+    <select id="pairs"><option value="">Loading pairs with several descriptions…</option></select>
+  </form>
+  <p class="muted">Pick how the text continues until one description is left, then apply it to
+    every lot with this brand and model. Keys: <b>1–9</b> pick · <b>Backspace</b> back ·
+    <b>Enter</b> apply · <b>n</b> next pair</p>
+  <div id="model-result"></div>
+</div>
+
+<script>
+const $groups = document.getElementById('groups');
+const $status = document.getElementById('status');
+const $full = document.getElementById('full');
+const CONTEXT = 8;
+let groups = [];
+let active = 0;
+
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Words with the whitespace kept as separate entries, so texts can be rebuilt.
+const split = text => text.split(/(\s+)/);
+
+// Indexes (into split()) of words that differ between the texts.
+function diffIndexes(texts) {
+  const parts = texts.map(split);
+  const n = Math.max(...parts.map(p => p.length));
+  const out = new Set();
+  for (let i = 0; i < n; i += 2) {
+    if (new Set(parts.map(p => p[i])).size > 1) out.add(i);
+  }
+  return out;
+}
+
+// Highlights a differing word, with the letters that vary in a stronger colour.
+function markWord(word, others) {
+  const chars = Array.from(word);
+  const html = chars.map((ch, i) => {
+    const varies = others.some(o => Array.from(o)[i] !== ch);
+    return varies ? `<b>${esc(ch)}</b>` : esc(ch);
+  }).join('');
+  return `<mark>${html}</mark>`;
+}
+
+function render(text, allTexts, diffs) {
+  const parts = split(text);
+  const others = allTexts.map(split);
+  const near = i => $full.checked || [...diffs].some(d => Math.abs(d - i) <= CONTEXT * 2);
+  let html = '';
+  let gap = false;
+  parts.forEach((part, i) => {
+    if (!near(i)) {
+      if (!gap) html += '<span class="gap"> … </span>';
+      gap = true;
+      return;
+    }
+    gap = false;
+    html += diffs.has(i) ? markWord(part, others.map(o => o[i] ?? '')) : esc(part);
+  });
+  return html;
+}
+
+function options(group) {
+  const opts = group.variants.map(v => ({ ...v, suggested: v.text === group.suggestion?.text }));
+  if (group.suggestion && !opts.some(o => o.suggested)) {
+    opts.unshift({ text: group.suggestion.text, count: 0, suggested: true, combined: true });
+  }
+  return opts;
+}
+
+function renderGroup(group, index) {
+  const opts = options(group);
+  const texts = opts.map(o => o.text);
+  const diffs = diffIndexes(texts);
+  const total = group.variants.reduce((a, v) => a + v.count, 0);
+  const rows = opts.map((o, i) => `
+    <div class="option ${o.suggested ? 'suggested' : ''}" data-choice="${i}">
+      <span class="key">${i + 1}</span>
+      <span class="text">${render(o.text, texts, diffs)}</span>
+      <span class="count">${o.combined ? '<span class="badge">new combination</span>' : `${o.count} lot${o.count === 1 ? '' : 's'}`}
+        ${o.suggested ? '<span class="badge">suggested</span>' : ''}</span>
+    </div>`).join('');
+  const why = group.suggestion
+    ? `<div class="rules">${esc(group.suggestion.decisions.join('; '))}</div>`
+    : `<div class="rules">No suggestion: ${esc(group.unresolved.join(', '))}</div>`;
+  return `<section class="group ${index === active ? 'active' : ''}" data-index="${index}">
+    <div class="meta"><b>#${index + 1}</b><span class="muted">${total} lots · ${group.variants.length} variants</span>
+      <span style="flex:1"></span>
+      <button data-action="edit">Edit…</button><button data-action="skip">Skip</button></div>
+    ${rows}${why}<div class="edit"></div><div class="error"></div>
+  </section>`;
+}
+
+function draw() {
+  $groups.innerHTML = groups.map(renderGroup).join('');
+  $status.textContent = `${groups.length} group${groups.length === 1 ? '' : 's'} left`;
+  if (groups.length === 0) $groups.innerHTML = '<p>All done 🎉</p>';
+}
+
+function setActive(i, scroll = true) {
+  active = Math.max(0, Math.min(i, groups.length - 1));
+  document.querySelectorAll('.group').forEach(el => el.classList.toggle('active', Number(el.dataset.index) === active));
+  if (scroll) document.querySelector('.group.active')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function remove(index) {
+  groups.splice(index, 1);
+  if (active >= groups.length) active = groups.length - 1;
+  draw();
+  setActive(active);
+}
+
+async function choose(index, text) {
+  const section = document.querySelector(`.group[data-index="${index}"]`);
+  const res = await fetch('/api/choose', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: groups[index].key, choice: text }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    section.querySelector('.error').textContent = body.error;
+    return;
+  }
+  remove(index);
+  $status.textContent += ` · last: ${body.updated} row${body.updated === 1 ? '' : 's'} updated`;
+}
+
+function edit(index) {
+  const section = document.querySelector(`.group[data-index="${index}"]`);
+  const opts = options(groups[index]);
+  section.querySelector('.edit').innerHTML = `
+    <textarea rows="4">${esc(opts[0].text)}</textarea>
+    <button data-action="save">Save</button> <span class="muted">Only letter case may change.</span>`;
+  section.querySelector('textarea').focus();
+}
+
+$groups.addEventListener('click', e => {
+  const section = e.target.closest('.group');
+  if (!section) return;
+  const index = Number(section.dataset.index);
+  setActive(index, false);
+  const action = e.target.closest('[data-action]')?.dataset.action;
+  if (action === 'skip') return remove(index);
+  if (action === 'edit') return edit(index);
+  if (action === 'save') return choose(index, section.querySelector('textarea').value);
+  const option = e.target.closest('[data-choice]');
+  if (option) choose(index, options(groups[index])[Number(option.dataset.choice)].text);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.target.matches('textarea, input, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (location.hash === '#model') return modelKey(e);
+  if (groups.length === 0) return;
+  const opts = options(groups[active]);
+  if (/^[1-9]$/.test(e.key) && Number(e.key) <= opts.length) choose(active, opts[Number(e.key) - 1].text);
+  else if (e.key === 's') remove(active);
+  else if (e.key === 'e') { e.preventDefault(); edit(active); }
+  else if (e.key === 'j') setActive(active + 1);
+  else if (e.key === 'k') setActive(active - 1);
+});
+
+$full.addEventListener('change', draw);
+
+fetch('/api/groups')
+  .then(r => r.json())
+  .then(data => { groups = data; draw(); })
+  .catch(error => { $status.textContent = `Failed to load: ${error}`; });
+
+// --- By brand + model ---
+const $brand = document.getElementById('brand');
+const $model = document.getElementById('model');
+const $pairs = document.getElementById('pairs');
+const $modelResult = document.getElementById('model-result');
+let modelVariants = [];
+
+function showMode() {
+  const model = location.hash === '#model';
+  document.getElementById('case-mode').hidden = model;
+  document.getElementById('model-mode').hidden = !model;
+}
+window.addEventListener('hashchange', showMode);
+showMode();
+
+// Narrowing: `stack` holds the candidate indexes after each pick (last = current).
+let stack = [];
+let branches = [];
+const wordsOf = text => text.split(/\s+/).filter(Boolean);
+const lotCount = idxs => idxs.reduce((a, i) => a + modelVariants[i].count, 0);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// Number of leading words shared by all candidates, starting at `from`.
+function commonLength(idxs, from) {
+  const ws = idxs.map(i => modelVariants[i].words);
+  let n = from;
+  while (ws.every(w => n < w.length && w[n] === ws[0][n])) n++;
+  return n;
+}
+
+function stemHtml(words) {
+  const KEEP = 30;
+  if (words.length <= KEEP) return esc(words.join(' '));
+  return `<details><summary class="muted">${words.length - KEEP} earlier words…</summary>${esc(words.slice(0, -KEEP).join(' '))}</details>${esc(words.slice(-KEEP).join(' '))}`;
+}
+
+function drawModel() {
+  if (modelVariants.length === 0) {
+    $modelResult.innerHTML = '<p>No descriptions for that brand and model.</p>';
+    return;
+  }
+  const cands = stack.at(-1);
+  const header = `<div class="meta"><b>${esc($brand.value)} ${esc($model.value)}</b>
+    <span class="muted">${plural(lotCount(modelVariants.map((_, i) => i)), 'lot')} · ${plural(modelVariants.length, 'description')} · ${cands.length} left</span>
+    <span style="flex:1"></span>
+    <button data-action="back" ${stack.length > 1 ? '' : 'disabled'}>Back</button>
+    <button data-action="reset" ${stack.length > 1 ? '' : 'disabled'}>Reset</button></div>`;
+
+  if (cands.length === 1) {
+    branches = [];
+    const v = modelVariants[cands[0]];
+    $modelResult.innerHTML = `<section class="group">${header}
+      <div class="text">${esc(v.text)}</div>
+      <p><button data-action="apply">Use this for all lots (Enter)</button>
+        <span class="muted">currently on ${plural(v.count, 'lot')}</span></p></section>`;
+    return;
+  }
+
+  const stemLen = commonLength(cands, 0);
+  const groups = new Map();
+  for (const i of cands) {
+    const next = modelVariants[i].words[stemLen] ?? '';
+    groups.set(next, [...(groups.get(next) ?? []), i]);
+  }
+  // Same words, different whitespace: offer each text directly.
+  branches = groups.size > 1 ? [...groups.values()] : cands.map(i => [i]);
+  branches.sort((a, b) => lotCount(b) - lotCount(a));
+
+  const PREVIEW = 15;
+  // Words of the stem repeated before each continuation.
+  const BEFORE = 12;
+  const rows = branches.map((idxs, n) => {
+    let label;
+    if (groups.size === 1) label = `<i>whitespace variant</i> ${esc(JSON.stringify(modelVariants[idxs[0]].text.slice(0, 80)))}`;
+    else {
+      const ws = modelVariants[idxs[0]].words;
+      const end = commonLength(idxs, stemLen);
+      const shown = ws.slice(stemLen, Math.min(end, stemLen + PREVIEW));
+      const before = ws.slice(Math.max(0, stemLen - BEFORE), stemLen).join(' ');
+      const lead = `<span class="gap">${stemLen > BEFORE ? '… ' : ''}${esc(before)}</span> `;
+      label = lead + (ws.length === stemLen && idxs.every(i => modelVariants[i].words.length === stemLen)
+        ? '<i>(ends here)</i>'
+        : `<mark>${esc(shown[0] ?? '')}</mark> ${esc(shown.slice(1).join(' '))}${end > stemLen + PREVIEW || end < ws.length ? ' …' : ''}`);
+    }
+    return `<div class="option" data-choice="${n}">
+      <span class="key">${n + 1}</span>
+      <span class="text">${label}</span>
+      <span class="count">${plural(lotCount(idxs), 'lot')} · ${plural(idxs.length, 'desc')}</span>
+    </div>`;
+  }).join('');
+  const stem = modelVariants[cands[0]].words.slice(0, stemLen);
+  $modelResult.innerHTML = `<section class="group">${header}
+    <div class="text">${stem.length ? stemHtml(stem) : '<i class="muted">(differs from the first word)</i>'}</div>
+    <p class="muted">continues with…</p>${rows}</section>`;
+}
+
+function pickBranch(n) {
+  if (!branches[n]) return;
+  stack.push(branches[n]);
+  drawModel();
+}
+
+async function lookUp() {
+  $modelResult.innerHTML = '<p class="muted">Loading…</p>';
+  const params = new URLSearchParams({ brand: $brand.value, model: $model.value });
+  modelVariants = (await (await fetch(`/api/model?${params}`)).json()).variants;
+  for (const v of modelVariants) v.words = wordsOf(v.text);
+  stack = [modelVariants.map((_, i) => i)];
+  drawModel();
+}
+
+async function applyChoice() {
+  const cands = stack.at(-1);
+  if (cands?.length !== 1) return;
+  const res = await fetch('/api/model/choose', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ brand: $brand.value, model: $model.value, choice: modelVariants[cands[0]].text }),
+  });
+  const body = await res.json();
+  await lookUp();
+  $modelResult.insertAdjacentHTML('afterbegin', `<p class="muted">${plural(body.updated, 'row')} updated</p>`);
+  $pairs.selectedOptions[0]?.remove();
+}
+
+function back() {
+  if (stack.length > 1) stack.pop();
+  drawModel();
+}
+
+function nextPair() {
+  const next = $pairs.options[$pairs.selectedIndex + 1] ?? $pairs.options[1];
+  if (!next?.value) return;
+  $pairs.value = next.value;
+  $pairs.dispatchEvent(new Event('change'));
+}
+
+function modelKey(e) {
+  if (/^[1-9]$/.test(e.key)) pickBranch(Number(e.key) - 1);
+  else if (e.key === 'Enter') applyChoice();
+  else if (e.key === 'Backspace') back();
+  else if (e.key === 'n') nextPair();
+}
+
+document.getElementById('model-form').addEventListener('submit', e => { e.preventDefault(); lookUp(); });
+$pairs.addEventListener('change', () => {
+  if (!$pairs.value) return;
+  [$brand.value, $model.value] = JSON.parse($pairs.value);
+  lookUp();
+});
+$modelResult.addEventListener('click', e => {
+  const action = e.target.closest('[data-action]')?.dataset.action;
+  if (action === 'back') return back();
+  if (action === 'reset') { stack = stack.slice(0, 1); return drawModel(); }
+  if (action === 'apply') return applyChoice();
+  const option = e.target.closest('[data-choice]');
+  if (option) pickBranch(Number(option.dataset.choice));
+});
+
+fetch('/api/models').then(r => r.json()).then(pairs => {
+  $pairs.innerHTML = `<option value="">${pairs.length} pairs with several descriptions…</option>` +
+    pairs.map(p => `<option value="${esc(JSON.stringify([p.brand, p.model]))}">${esc(p.brand)} ${esc(p.model)} (${p.n})</option>`).join('');
+});
+</script>
+</body>
+</html>
