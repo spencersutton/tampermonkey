@@ -44,7 +44,11 @@ having
     await sql.begin(async tx => {
       for (const row of rows) {
         const best = mostUppercase(row.b);
-        console.log(best, '<-', row.b);
+        for (const other of row.b) {
+          if (other !== best) {
+            console.log(`${best}\n${other}\n`);
+          }
+        }
       }
       throw rollback;
     });
