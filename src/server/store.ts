@@ -20,7 +20,7 @@
 import { SQL } from 'bun';
 import { dequal } from 'dequal';
 
-import { addAttr, canonicalAttrName, type Attrs } from '../shared/attrs';
+import { addAttr, type Attrs } from '../shared/attrs';
 import {
   type ClosedBrowseFacets,
   type ClosedBrowseItem,
@@ -276,7 +276,7 @@ function parseCustomCategories(value: unknown): CustomCategory[] {
           ...new Set(
             item['pinnedAttrs']
               .filter((a): a is string => typeof a === 'string')
-              .map(a => canonicalAttrName(a.trim()).toLowerCase())
+              .map(a => a.trim().toLowerCase())
               .filter(Boolean),
           ),
         ].toSorted()
@@ -2027,7 +2027,7 @@ export class Store {
     name: string,
     value: string,
   ): Promise<{ lots: { id: number; manualAttrs: Attrs | null }[]; seq: number }> {
-    const cleanName = canonicalAttrName(name.trim());
+    const cleanName = name.trim();
     const cleanValue = value.trim();
     return this.serializeCatalog(() =>
       this.tx(async tx => {
@@ -2068,7 +2068,7 @@ export class Store {
     name: string,
     value: string,
   ): Promise<{ lots: { id: number; manualAttrs: Attrs | null }[]; seq: number }> {
-    const cleanName = canonicalAttrName(name.trim()).toLowerCase();
+    const cleanName = name.trim().toLowerCase();
     const cleanValue = value.trim().toLowerCase();
     return this.serializeCatalog(() =>
       this.tx(async tx => {

@@ -3,7 +3,6 @@ import { dequal } from 'dequal';
 import {
   attrKey,
   attrNoneKey,
-  canonicalAttrName,
   compareAttrValues,
   extractAttrs,
   parseAttrKey,
@@ -1234,7 +1233,7 @@ export function attrGroupsFromLots(
   for (const lot of lots) {
     const seen = new Set<string>();
     for (const [label] of Object.entries(lotAttrs(lot, details))) {
-      const key = canonicalAttrName(label).toLowerCase();
+      const key = label.toLowerCase();
       if (!key || seen.has(key)) {
         continue;
       }
@@ -1283,7 +1282,7 @@ export function pinnedAttrsForCategories(
       const cat: CustomCategory | undefined = isCustomCategory(cur) ? byValue.get(cur) : undefined;
       if (cat?.pinnedAttrs) {
         for (const attr of cat.pinnedAttrs) {
-          const clean = canonicalAttrName(attr.trim()).toLowerCase();
+          const clean = attr.trim().toLowerCase();
           if (clean) {
             pinned.add(clean);
           }
@@ -1329,7 +1328,7 @@ export function contextualFacets(
     }
   }
   const pinnedSet = pinnedAttrs
-    .map(k => canonicalAttrName(k.trim()).toLowerCase())
+    .map(k => k.trim().toLowerCase())
     .filter(Boolean)
     .toSet();
   const narrowed = Boolean(

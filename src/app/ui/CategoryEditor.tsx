@@ -1,7 +1,6 @@
 import { dequal } from 'dequal';
 import { useMemo, useRef, useState } from 'preact/hooks';
 
-import { canonicalAttrName } from '../../shared/attrs';
 import * as format from '../../shared/format';
 import { KEYS, type CustomCategory } from '../../shared/keys';
 import { collator } from '../../shared/sortKey';
@@ -669,7 +668,7 @@ function CategoryDetailPane({
   const hasAvailableAttrs = inCategoryAttrs.length > 0 || otherCatalogAttrs.length > 0;
 
   const addPinnedAttr = (key: string) => {
-    const cleanKey = canonicalAttrName(key.trim()).toLowerCase();
+    const cleanKey = key.trim().toLowerCase();
     if (!cleanKey || pinnedSet.has(cleanKey)) {
       return;
     }

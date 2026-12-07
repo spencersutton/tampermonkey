@@ -1,4 +1,3 @@
-import { canonicalAttrName } from '../../shared/attrs';
 import type { CustomCategory } from '../../shared/keys';
 import { collator } from '../../shared/sortKey';
 import {
@@ -308,7 +307,7 @@ export const draftValue = (d: Pick<CategoryDraft, 'id'>) => customCategoryValue(
 /** Normalize and deduplicate a list of pinned attribute group keys. */
 export const normalizePinnedAttrs = (attrs: readonly string[] | undefined): string[] =>
   (attrs ?? [])
-    .map(k => canonicalAttrName(k.trim()).toLowerCase())
+    .map(k => k.trim().toLowerCase())
     .filter(Boolean)
     .toUnique();
 
