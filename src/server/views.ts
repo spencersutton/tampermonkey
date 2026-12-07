@@ -113,6 +113,7 @@ SELECT
   b.is_leading,
   b.your_max_bid,
   b.is_watchlisted,
+  h.lot_id IS NOT NULL AS is_hidden,
   b.group_id,
   b.past_close_count,
   b.first_seen_at,
@@ -124,6 +125,7 @@ LEFT JOIN lot_details d ON d.lot_id = b.id
 LEFT JOIN categories cat ON cat.value = b.category_value
 LEFT JOIN conditions cond ON cond.value = b.condition_id
 LEFT JOIN locations loc ON loc.id = b.location_id
+LEFT JOIN hidden_lots h ON h.lot_id = b.id
 CROSS JOIN LATERAL (
   SELECT
     NULLIF(lower(regexp_replace(btrim(d.brand), '\\s+', ' ', 'g')), '') AS brand,
@@ -271,6 +273,7 @@ DECLARE
   v_sold boolean;
   v_final integer;
   v_seq bigint;
+  v_rev bigint;
   v_open_changed boolean := FALSE;
   v_closed_changed boolean := FALSE;
   v_type_changed boolean := FALSE;
@@ -555,14 +558,29 @@ BEGIN
       SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text;
   END IF;
 
+  -- 4. hidden_lots
+  IF NEW.is_hidden IS DISTINCT FROM OLD.is_hidden THEN
+    IF NEW.is_hidden THEN
+      INSERT INTO hidden_lots (lot_id, ts)
+      VALUES (OLD.id, (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
+      ON CONFLICT (lot_id) DO NOTHING;
+    ELSE
+      DELETE FROM hidden_lots WHERE lot_id = OLD.id;
+    END IF;
+    INSERT INTO meta (key, value) VALUES ('settingsRev', '1')
+      ON CONFLICT (key) DO UPDATE
+      SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
+      RETURNING value::bigint INTO v_rev;
+    INSERT INTO meta (key, value) VALUES ('hiddenLotsRev', v_rev::text)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+  END IF;
+
   RETURN NEW;
 END;
 $fn$`;
 
 const CREATE_LOTS_VIEW_FN_SQL = `CREATE OR REPLACE FUNCTION lots_view_dml() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
-DECLARE
-  v_rev bigint;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     DELETE FROM all_lots_view WHERE id = OLD.id;
@@ -599,27 +617,12 @@ BEGIN
     is_leading = NEW.is_leading,
     your_max_bid = NEW.your_max_bid,
     is_watchlisted = NEW.is_watchlisted,
+    is_hidden = NEW.is_hidden,
     group_id = NEW.group_id,
     past_close_count = NEW.past_close_count,
     first_seen_at = NEW.first_seen_at,
     version = NEW.version
   WHERE id = OLD.id;
-
-  IF NEW.is_hidden IS DISTINCT FROM OLD.is_hidden THEN
-    IF NEW.is_hidden THEN
-      INSERT INTO hidden_lots (lot_id, ts)
-      VALUES (OLD.id, (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
-      ON CONFLICT (lot_id) DO NOTHING;
-    ELSE
-      DELETE FROM hidden_lots WHERE lot_id = OLD.id;
-    END IF;
-    INSERT INTO meta (key, value) VALUES ('settingsRev', '1')
-      ON CONFLICT (key) DO UPDATE
-      SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
-      RETURNING value::bigint INTO v_rev;
-    INSERT INTO meta (key, value) VALUES ('hiddenLotsRev', v_rev::text)
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
-  END IF;
 
   RETURN NEW;
 END;

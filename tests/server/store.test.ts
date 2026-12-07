@@ -1285,7 +1285,7 @@ describe('normalized closed_lots and editable views', () => {
     ];
     expect(cleared).toEqual({ item_type: null });
 
-    // Editing lots_view (including is_hidden) works and bumps settingsRev.
+    // Editing lots_view (including is_hidden) works and bumps settingsRev, and reflects in all_lots_view.
     const settingsBefore = await store.settingsRev();
     await store.sql.unsafe(
       `UPDATE lots_view SET is_hidden = TRUE, item_type = 'hammer drill' WHERE id = 1`,
@@ -1295,6 +1295,22 @@ describe('normalized closed_lots and editable views', () => {
       ...(await store.sql.unsafe('SELECT is_hidden, item_type FROM lots_view WHERE id = 1')),
     ];
     expect(lvRow).toEqual({ is_hidden: true, item_type: 'hammer drill' });
+    const [alvHidden] = [
+      ...(await store.sql.unsafe('SELECT is_hidden FROM all_lots_view WHERE id = 1')),
+    ];
+    expect(alvHidden).toEqual({ is_hidden: true });
+
+    // Toggling is_hidden directly through all_lots_view works for both open and closed lots.
+    await store.sql.unsafe('UPDATE all_lots_view SET is_hidden = FALSE WHERE id = 1');
+    await store.sql.unsafe('UPDATE all_lots_view SET is_hidden = TRUE WHERE id = 2');
+    expect(await store.settingsRev()).toBe(settingsBefore + 3);
+    const hiddenRows = [
+      ...(await store.sql.unsafe('SELECT id::integer, is_hidden FROM all_lots_view ORDER BY id')),
+    ];
+    expect(hiddenRows).toEqual([
+      { id: 1, is_hidden: false },
+      { id: 2, is_hidden: true },
+    ]);
 
     // Reject invalid lookup values and immutable columns.
     await expect(
