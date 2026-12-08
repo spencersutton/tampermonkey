@@ -258,7 +258,7 @@ export function HideFilterSection({
       >
         View filtered lots
       </button>
-      <Collapsible id="words" title={`Filter patterns (${words.length})`}>
+      <div class="add-filter-field">
         <div class="add-filter">
           <input
             type="text"
@@ -280,6 +280,8 @@ export function HideFilterSection({
           </button>
         </div>
         <p class={patternHelpBad ? 'error small' : 'muted small'}>{patternHelp}</p>
+      </div>
+      <Collapsible id="words" title={`Filter patterns (${words.length})`}>
         {redundantCount > 0 && (
           <button
             type="button"

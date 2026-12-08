@@ -322,6 +322,44 @@ test('HideFilterSection prune button ignores 0-match filters and only prunes red
   }
 });
 
+test('HideFilterSection renders the regex filter input and Add button outside the words collapsible', async () => {
+  const { HideFilterSection } = await vite.ssrLoadModule(
+    '/src/app/ui/Sidebar/HideFilterSection.tsx',
+  );
+  const { Collapsible } = await vite.ssrLoadModule('/src/app/ui/Sidebar/Collapsible.tsx');
+  const vnode = h(HideFilterSection, {
+    matchCounts: gridView.value.matchCounts,
+    typeMatchCounts: gridView.value.typeMatchCounts,
+  });
+  vnode.__c = new Component(vnode.props);
+  vnode.__c.__h = [];
+  options.__r(vnode);
+  const tree = vnode.type(vnode.props);
+  options.diffed(vnode);
+  options.unmount?.(vnode);
+
+  const nodes = node => {
+    if (node == null || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    return [node, ...nodes(node.props?.children)];
+  };
+
+  const wordsCollapsible = nodes(tree).find(n => n.type === Collapsible && n.props?.id === 'words');
+  assert.ok(wordsCollapsible);
+
+  const allInputs = nodes(tree).filter(
+    n => n.type === 'input' && n.props?.['aria-label'] === 'Add filter regex',
+  );
+  assert.equal(allInputs.length, 1);
+
+  const insideWords = nodes(wordsCollapsible.props.children);
+  assert.equal(
+    insideWords.find(n => n.type === 'input' && n.props?.['aria-label'] === 'Add filter regex'),
+    undefined,
+  );
+  assert.ok(insideWords.find(n => n.type === 'ul'));
+});
+
 test('LotCard is dimmed in the main catalog but not in the filtered lots view', async () => {
   const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
   const renderCard = row => {

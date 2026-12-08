@@ -136,6 +136,12 @@
 }
 
 /* Hide filters */
+.add-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .add-filter {
   display: flex;
   align-items: center;
