@@ -31,6 +31,7 @@ import {
   lotQuantities,
   lots,
   progress,
+  syncMetadataFromCatalog,
   updateItemType,
   updateManualAttrs,
 } from './catalog';
@@ -83,6 +84,7 @@ function applyCatalog(r: CatalogReply) {
       lotModels.value = models;
       lotDescriptions.value = descriptions;
       lotQuantities.value = quantities;
+      syncMetadataFromCatalog(r.lots);
     }
     for (const [id, edit] of typeEdits) {
       if (r.seq >= edit.seq) {

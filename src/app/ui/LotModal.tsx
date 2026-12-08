@@ -25,6 +25,7 @@ import {
   loadDetail,
   loadMetadata,
   lotBrands,
+  lotDescriptions,
   lotModels,
   lotQuantities,
 } from '../server/catalog';
@@ -102,19 +103,19 @@ function LotContent({
 
   useEffect(() => {
     let active = true;
-    let refreshed = false;
     setError(null);
     setMetadataError(null);
     setRefreshing(true);
     setDetail(cachedDetail(lot.id) ?? null);
     loadMetadata(lot).then(
       saved => {
-        if (active && !refreshed && saved) {
+        if (active && saved) {
           setMetadata(saved);
+          setMetadataError(null);
         }
       },
       e => {
-        if (active && !refreshed) {
+        if (active) {
           setMetadataError(errorMessage(e));
         }
       },
@@ -125,10 +126,8 @@ function LotContent({
         if (!active) {
           return;
         }
-        refreshed = true;
         setDetail(data);
-        setMetadata(cachedMetadata(lot.id) ?? null);
-        setMetadataError(null);
+        setMetadata(cur => cur ?? cachedMetadata(lot.id) ?? null);
         setRefreshing(false);
       },
       e => {
@@ -161,7 +160,8 @@ function LotContent({
   const model = pickField(metadata?.model, lotModels.value, lot.model);
   const quantity = pickField(metadata?.quantity, lotQuantities.value, lot.quantity);
   const images = lot.images;
-  const description = metadata?.description ? cleanDescription(metadata.description) : '';
+  const rawDescription = pickField(metadata?.description, lotDescriptions.value, lot.description);
+  const description = rawDescription ? cleanDescription(rawDescription) : '';
   const auction = detail && detail.version >= lot.version ? detail : null;
   const img = images[Math.min(imgIdx, images.length - 1)];
   /** Move through the images by `delta`, wrapping around. */

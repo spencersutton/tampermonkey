@@ -180,15 +180,48 @@ describe('/backend proxy', () => {
       auction_period: string;
       brand: string;
       description: string;
+      title: string;
     };
+    const cleanedDesc = raw.description
+      .replace(/^Quantity:\s*1,\s*/, '')
+      .replace(/\s+Lot Number:[^\n]*\nBrand:[^\n]*$/, '');
     const res = await request(DETAIL.request.path);
-    expect(await res.json()).toEqual(raw);
+    expect(await res.json()).toEqual({
+      ...raw,
+      description: cleanedDesc,
+      quantity: 1,
+    });
     expect(await store.lotMetadata(raw.id)).toMatchObject({
       brand: raw.brand,
       quantity: 1,
-      description: raw.description
-        .replace(/^Quantity:\s*1,\s*/, '')
-        .replace(/\s+Lot Number:[^\n]*\nBrand:[^\n]*$/, ''),
+      description: cleanedDesc,
+    });
+
+    // Subsequent detail fetches serve the DB's static fields without overwriting them.
+    await store.replaceAll([
+      rawLot({
+        id: raw.id,
+        auction_period: raw.auction_period,
+        title: 'DB Edited Title',
+        version: 1,
+        current_price: 5,
+      }),
+    ]);
+    await store.sql.unsafe(
+      `UPDATE lot_details SET description = 'DB Edited Description', brand = 'DB Brand', model = 'DB Model', quantity = 3 WHERE lot_id = $1`,
+      [raw.id],
+    );
+    const second = await (await request(DETAIL.request.path)).json();
+    expect(second.title).toBe('DB Edited Title');
+    expect(second.description).toBe('DB Edited Description');
+    expect(second.brand).toBe('DB Brand');
+    expect(second.model).toBe('DB Model');
+    expect(second.quantity).toBe(3);
+    expect(await store.lotMetadata(raw.id)).toEqual({
+      description: 'DB Edited Description',
+      brand: 'DB Brand',
+      model: 'DB Model',
+      quantity: 3,
     });
   });
 

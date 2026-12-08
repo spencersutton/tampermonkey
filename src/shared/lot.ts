@@ -69,6 +69,7 @@ export interface Lot extends RawLot {
 
 export interface RawLotDetail extends RawLot {
   description: string;
+  quantity?: number | null | undefined;
   brand: string | null;
   model: string | null;
   lot_fee: number;

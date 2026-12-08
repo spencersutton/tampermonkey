@@ -27,18 +27,19 @@ export function mergeCatalogLots(
   }
   for (const fresh of reply.lots) {
     const mine = cur.get(fresh.id);
-    // Keep newer live prices, but take server-owned metadata from the poll.
+    // Always use the server/DB version for static fields; keep only newer live/account fields.
     if (mine && mine.version > fresh.version) {
       next.set(fresh.id, {
-        ...mine,
-        ...(fresh.brand !== undefined ? { brand: fresh.brand } : {}),
-        ...(fresh.model !== undefined ? { model: fresh.model } : {}),
-        ...(fresh.description !== undefined ? { description: fresh.description } : {}),
-        ...(fresh.quantity !== undefined ? { quantity: fresh.quantity } : {}),
-        firstSeenAt: fresh.firstSeenAt,
-        itemType: fresh.itemType,
-        pastCloses: fresh.pastCloses,
-        groupId: fresh.groupId,
+        ...fresh,
+        version: mine.version,
+        current_price: mine.current_price,
+        bid_count: mine.bid_count,
+        next_min_increment: mine.next_min_increment,
+        ends_at: mine.ends_at,
+        status: mine.status,
+        your_standing: mine.your_standing,
+        is_watchlisted: mine.is_watchlisted,
+        has_bid: mine.has_bid,
       });
     } else {
       next.set(fresh.id, fresh);

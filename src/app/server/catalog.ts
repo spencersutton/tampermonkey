@@ -100,6 +100,32 @@ onAuthChange(() => details.clear());
 
 export const cachedMetadata = (id: number) => metadata.get(id);
 
+/** Keep the per-lot metadata cache in sync with DB-backed updates from `/api/catalog`. */
+export function syncMetadataFromCatalog(incoming: Iterable<Lot>) {
+  for (const lot of incoming) {
+    if (
+      !metadata.has(lot.id) ||
+      (lot.brand === undefined &&
+        lot.model === undefined &&
+        lot.description === undefined &&
+        lot.quantity === undefined)
+    ) {
+      continue;
+    }
+    const prev = metadata.get(lot.id)!;
+    const next: LotMetadata = {
+      description: lot.description !== undefined ? (lot.description ?? '') : prev.description,
+      brand: lot.brand !== undefined ? (lot.brand ?? null) : prev.brand,
+      model: lot.model !== undefined ? (lot.model ?? null) : prev.model,
+    };
+    const quantity = lot.quantity !== undefined ? lot.quantity : prev.quantity;
+    if (quantity !== undefined) {
+      next.quantity = quantity;
+    }
+    metadata.set(lot.id, next);
+  }
+}
+
 /** Reuse the server's item metadata even after the price cache expires or a bid invalidates it. */
 export function loadMetadata(lot: Pick<Lot, 'id'>): Promise<LotMetadata | null> {
   const hit = metadata.get(lot.id);
@@ -112,15 +138,18 @@ export function loadMetadata(lot: Pick<Lot, 'id'>): Promise<LotMetadata | null> 
   }
   const promise = fetchLotMetadata(lot.id)
     .then(saved => {
-      // A concurrent live response is newer than the saved copy.
-      const current = metadata.get(lot.id);
-      if (current) {
-        return current;
-      }
+      // Saved DB metadata always wins over any concurrent live site response.
       if (saved) {
         metadata.set(lot.id, saved);
+        batch(() => {
+          updateDetailMap(lotBrands, lot.id, saved.brand?.trim() || null);
+          updateDetailMap(lotModels, lot.id, saved.model?.trim() || null);
+          updateDetailMap(lotDescriptions, lot.id, saved.description.trim() || null);
+          updateDetailMap(lotQuantities, lot.id, saved.quantity ?? null);
+        });
+        return saved;
       }
-      return saved;
+      return metadata.get(lot.id) ?? null;
     })
     .finally(() => metadataRequests.delete(lot.id));
   metadataRequests.set(lot.id, promise);
@@ -190,26 +219,50 @@ export function loadDetail(
       if (details.get(lot.id)?.promise !== promise) {
         return d;
       }
-      const { description: cleanedDesc, quantity } = parseLotDescription(d.description);
-      metadata.set(lot.id, {
-        description: d.description,
-        quantity,
-        brand: d.brand,
-        model: d.model,
-      });
+      const { description: cleanedDesc, quantity: parsedQty } = parseLotDescription(d.description);
+      const quantity = d.quantity !== undefined ? d.quantity : parsedQty;
+      if (!metadata.has(lot.id)) {
+        metadata.set(lot.id, {
+          description: cleanedDesc ?? d.description,
+          quantity,
+          brand: d.brand,
+          model: d.model,
+        });
+      }
       details.set(lot.id, { at: Temporal.Now.instant(), data: d });
       batch(() => {
-        updateDetailMap(lotBrands, lot.id, d.brand?.trim() || null);
-        updateDetailMap(lotModels, lot.id, d.model?.trim() || null);
-        updateDetailMap(lotDescriptions, lot.id, cleanedDesc?.trim() || null);
-        updateDetailMap(lotQuantities, lot.id, quantity);
+        if (!lotBrands.peek().has(lot.id)) {
+          updateDetailMap(lotBrands, lot.id, d.brand?.trim() || null);
+        }
+        if (!lotModels.peek().has(lot.id)) {
+          updateDetailMap(lotModels, lot.id, d.model?.trim() || null);
+        }
+        if (!lotDescriptions.peek().has(lot.id)) {
+          updateDetailMap(lotDescriptions, lot.id, cleanedDesc?.trim() || null);
+        }
+        if (!lotQuantities.peek().has(lot.id)) {
+          updateDetailMap(lotQuantities, lot.id, quantity);
+        }
       });
-      // oxlint-disable-next-line no-unused-vars
-      const { description, brand, model, lot_fee, bid_history, similar, ...base } = d;
       const cur = lots.peek().get(lot.id);
-      // Detail responses are authoritative for account fields even at equal versions.
-      if (cur && base.version >= cur.version) {
-        updateLot(lot.id, base, { force: true });
+      // Detail responses are authoritative for live & account fields even at equal versions,
+      // but never overwrite static DB-owned fields (title, category, condition, location, etc.).
+      if (cur && d.version >= cur.version) {
+        updateLot(
+          lot.id,
+          {
+            version: d.version,
+            current_price: d.current_price,
+            bid_count: d.bid_count,
+            next_min_increment: d.next_min_increment,
+            ends_at: d.ends_at,
+            status: d.status,
+            your_standing: d.your_standing,
+            is_watchlisted: d.is_watchlisted,
+            has_bid: d.has_bid,
+          },
+          { force: true },
+        );
       }
       return d;
     },

@@ -676,14 +676,43 @@ export function createApp(deps: Deps) {
       if (LOT_DETAIL_PATH.test(path)) {
         const raw: unknown = JSON.parse(new TextDecoder().decode(data));
         if (isRecord(raw) && typeof raw['id'] === 'number') {
-          await store.patchLot(raw['id'], detailLotPatch(raw, authed));
+          const id = raw['id'];
+          await store.patchLot(id, detailLotPatch(raw, authed));
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
-          const identity = await store.saveLotDetail(raw as unknown as RawLotDetail);
-          if (identity.identityChanged) {
+          const saved = await store.saveLotDetail(raw as unknown as RawLotDetail);
+          if (saved.identityChanged) {
             history.wake();
           }
-          raw['brand'] = identity.brand;
-          raw['model'] = identity.model;
+          // Always serve the DB's versions of static fields (title, description, brand, model, etc.).
+          raw['brand'] = saved.brand;
+          raw['model'] = saved.model;
+          raw['description'] = saved.description ?? '';
+          if (saved.quantity !== null) {
+            raw['quantity'] = saved.quantity;
+          }
+          const open = await store.lot(id);
+          if (open) {
+            raw['title'] = open.title;
+            raw['lot_number'] = open.lot_number;
+            raw['auction_period'] = open.auction_period;
+            raw['category'] = open.category;
+            raw['condition'] = open.condition;
+            raw['location'] = open.location;
+            raw['is_transferable'] = open.is_transferable;
+            raw['transfer_fee'] = open.transfer_fee;
+            raw['estimated_retail_price'] = open.estimated_retail_price;
+            if (open.images.length) {
+              raw['images'] = open.images;
+            }
+          } else {
+            const closed = await store.closedLot(id);
+            if (closed) {
+              raw['title'] = closed.title;
+              if (closed.retail !== null) {
+                raw['estimated_retail_price'] = closed.retail;
+              }
+            }
+          }
           return JSON.stringify(raw);
         }
       } else if (CLOSED_PATH.test(path)) {

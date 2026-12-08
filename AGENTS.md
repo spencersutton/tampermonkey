@@ -99,6 +99,16 @@ committing.
   `INSTEAD OF UPDATE OR DELETE` triggers live in `src/server/views.ts` and are
   dropped before migrations and recreated at the end of `Store.open()`, keeping
   them in sync with schema changes and testable in isolated schemas.
+- DB-owned static lot fields (`title`, `description`, `brand`, `model`,
+  `quantity`, `category`, `condition`, `location`, `estimated_retail_price`,
+  `lot_number`, etc.) are never overwritten by later upstream site responses:
+  `Store.replaceAll`, `Store.finishClose`, `Store.saveLotDetail`, `Catalog.pull`,
+  the `/backend/v1/auctions/lots/...` proxy in `src/server/app.ts`, and client
+  `loadDetail`/`LotModal`/`mergeCatalogLots` only take changing live/account
+  fields (`current_price`, `bid_count`, `next_min_increment`, `ends_at`,
+  `status`, `version`, `your_standing`, `is_watchlisted`, `has_bid`,
+  `bid_history`, `similar`) from the site and always serve the DB's versions of
+  static fields.
 - Server tests (`bun test ./tests/server/`) require a running Postgres with a
   `tlx_test` database (override via `TLX_TEST_DB`). Each test uses `testDb()`
   from `tests/server/pg.ts` for an isolated schema (`Store.open(url, { schema })`)

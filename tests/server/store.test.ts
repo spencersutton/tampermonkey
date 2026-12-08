@@ -48,24 +48,21 @@ describe('brands and models from lot details', () => {
     expect((await reopened.changes(before)).lots[0]).toMatchObject({ brand: 'Acme', model: 'D-1' });
   });
 
-  test('only brand, model or description changes publish catalog deltas', async () => {
-    await store.saveLotDetail({ id: 1, brand: null, description: 'Initial' });
-    let before = await store.seq();
-    await store.saveLotDetail({ id: 1, brand: null, description: 'Initial' });
+  test('existing lot details are never overwritten by later site fetches', async () => {
+    await store.saveLotDetail({ id: 1, brand: null, model: 'D-1', description: 'Initial' });
+    const before = await store.seq();
+    await store.saveLotDetail({ id: 1, brand: 'Acme', model: 'D-2', description: 'Updated' });
     expect(await store.seq()).toBe(before);
-    await store.saveLotDetail({ id: 1, brand: null, description: 'Updated' });
-    expect((await store.changes(before)).lots.map(l => [l.id, l.description])).toEqual([
-      [1, 'Updated'],
-    ]);
-    before = await store.seq();
-    await store.saveLotDetail({ id: 1, brand: 'Acme', description: 'Updated' });
-    expect((await store.changes(before)).lots.map(l => [l.id, l.brand])).toEqual([[1, 'Acme']]);
-    before = await store.seq();
-    await store.saveLotDetail({ id: 1, brand: 'Other', description: 'Updated' });
-    expect(await store.seq()).toBe(before);
-    await store.saveLotDetail({ id: 1, brand: '', description: 'Updated' });
-    expect(await store.seq()).toBe(before);
-    expect((await store.lot(1))?.brand).toBe('Acme');
+    expect(await store.lot(1)).toMatchObject({
+      brand: null,
+      model: 'D-1',
+      description: 'Initial',
+    });
+    expect(await store.lotMetadata(1)).toEqual({
+      brand: null,
+      model: 'D-1',
+      description: 'Initial',
+    });
   });
 
   test('cached details are there when a lot enters the catalog', async () => {
@@ -76,26 +73,44 @@ describe('brands and models from lot details', () => {
     expect(byId((await store.changes(0)).lots).get(4)?.brand).toBe('Already cached');
   });
 
-  test('non-null brand and model are preserved, while null values can be filled in', async () => {
-    await store.saveLotDetail({ id: 1, brand: null, model: 'D-1' });
-    let before = await store.seq();
-    await store.saveLotDetail({ id: 1, brand: null, model: ' D-1 ' });
-    expect(await store.seq()).toBe(before);
-    await store.saveLotDetail({ id: 1, brand: null, model: 'D-2' });
-    expect(await store.seq()).toBe(before);
-    await store.saveLotDetail({ id: 1, brand: null, model: null });
-    expect(await store.seq()).toBe(before);
-    await store.saveLotDetail({ id: 1, brand: 'Acme', model: 'D-2' });
-    expect((await store.changes(before)).lots.map(l => [l.id, l.brand, l.model])).toEqual([
-      [1, 'Acme', 'D-1'],
+  test('replaceAll and finishClose keep static DB fields and only update changing fields', async () => {
+    await store.replaceAll([
+      rawLot({
+        id: 1,
+        title: 'Site Title',
+        current_price: 99,
+        bid_count: 5,
+        version: 4,
+        estimated_retail_price: 999,
+      }),
     ]);
+    const open = (await store.lot(1))!;
+    expect(open.title).toBe('Item 1');
+    expect(open.estimated_retail_price).toBe(rawLot({ id: 1 }).estimated_retail_price);
+    expect(open.current_price).toBe(99);
+    expect(open.bid_count).toBe(5);
+    expect(open.version).toBe(4);
 
-    await store.saveLotDetail({ id: 2, brand: 'Acme', model: null });
-    before = await store.seq();
-    await store.saveLotDetail({ id: 2, brand: 'Other', model: 'D-2' });
-    expect((await store.changes(before)).lots.map(l => [l.id, l.brand, l.model])).toEqual([
-      [2, 'Acme', 'D-2'],
-    ]);
+    // When the lot closes and is later finalized from the site, DB title/retail stay intact.
+    await store.replaceAll([]);
+    await store.finishClose(
+      1,
+      rawLot({
+        id: 1,
+        title: 'Site Closed Title',
+        estimated_retail_price: 500,
+        current_price: 120,
+        bid_count: 7,
+        status: 'sold',
+      }),
+    );
+    const closed = (await store.closedLot(1))!;
+    expect(closed.title).toBe('Item 1');
+    expect(closed.retail).toBe(rawLot({ id: 1 }).estimated_retail_price);
+    expect(closed.price).toBe(120);
+    expect(closed.bidCount).toBe(7);
+    expect(closed.sold).toBe(true);
+    expect(closed.final).toBe(true);
   });
 });
 
@@ -134,11 +149,8 @@ describe('lot metadata', () => {
     const reopened = await db.openStore(schema);
     expect(await reopened.lotMetadata(1)).toEqual(expected);
     expect(await reopened.lotMetadata(2)).toBeNull();
-    await reopened.saveLotDetail({ ...raw, description: 'Corrected' });
-    expect(await reopened.lotMetadata(1)).toEqual({
-      ...expected,
-      description: 'Corrected',
-    });
+    await reopened.saveLotDetail({ ...raw, description: 'Site overwrite attempt' });
+    expect(await reopened.lotMetadata(1)).toEqual(expected);
   });
 
   test('opening a legacy schema drops dead lot_details columns and lots_title while keeping data', async () => {
@@ -253,8 +265,8 @@ describe('lot metadata', () => {
       id: 10,
       description: 'Quantity: 8,\n\nImpact driver kit.\n\nLot Number: 21810009,\nBrand: Lasko,',
     });
-    const delta = await store.changes(seqBefore);
-    expect(delta.lots.map(l => [l.id, l.quantity])).toEqual([[10, 8]]);
+    expect(await store.seq()).toBe(seqBefore);
+    expect((await store.lot(10))?.quantity).toBe(6);
   });
 });
 

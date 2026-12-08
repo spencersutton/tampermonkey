@@ -14,11 +14,14 @@ const {
   loadDetail,
   loadMetadata,
   lotBrands,
+  lotDescriptions,
   lotModels,
   lotQuantities,
   lots,
+  syncMetadataFromCatalog,
   updateLot,
 } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+const { mergeCatalogLots } = await vite.ssrLoadModule('/src/app/logic/catalog.ts');
 const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
 /** A detail as the catalog lists the lot: without the detail-only fields. */
 // oxlint-disable-next-line no-unused-vars
@@ -46,7 +49,7 @@ const saved = {
 };
 const lot = id => ({ id, auction_period: 'test' });
 
-test('saved metadata arrives before live details, without changing price or account state', async t => {
+test('saved metadata arrives before live details, and live details only update changing fields', async t => {
   let live;
   const requests = [];
   t.mock.method(globalThis, 'fetch', url => {
@@ -57,7 +60,7 @@ test('saved metadata arrives before live details, without changing price or acco
       live = resolve;
     });
   });
-  const current = catalogLot(raw(101, { version: 1, current_price: 10 }));
+  const current = catalogLot(raw(101, { version: 1, current_price: 10, title: 'DB Title' }));
   lots.value = new Map([[101, current]]);
   const metadata = loadMetadata(lot(101));
   assert.equal(loadMetadata(lot(101)), metadata, 'concurrent metadata requests are shared');
@@ -66,9 +69,11 @@ test('saved metadata arrives before live details, without changing price or acco
   assert.equal(lots.peek().get(101), current);
   assert.equal(cachedDetail(101), undefined);
   assert.equal(cachedMetadata(101).description, 'Saved description');
-  live(Response.json(raw(101)));
+  live(Response.json(raw(101, { title: 'Site Title', description: 'Fresh description' })));
   await fresh;
-  assert.equal(cachedMetadata(101).description, 'Fresh description');
+  assert.equal(cachedMetadata(101).description, 'Saved description');
+  assert.equal(lotDescriptions.peek().get(101), 'Saved description');
+  assert.equal(lots.peek().get(101).title, 'DB Title');
   assert.equal(lots.peek().get(101).current_price, 20);
   assert.equal(cachedDetail(101).bid_history.length, 1);
   assert.deepEqual(requests, ['/api/lot-metadata?id=101', '/backend/v1/auctions/lots/test/101/']);
@@ -109,7 +114,7 @@ test('new live versions bypass the short-lived auction cache and never roll pric
   assert.equal(cachedDetail(103).version, 4);
 });
 
-test('late cached responses cannot replace freshly fetched metadata', async t => {
+test('saved DB metadata always beats a concurrent live detail response', async t => {
   let resolveSaved;
   t.mock.method(globalThis, 'fetch', url =>
     url.startsWith('/api/')
@@ -121,8 +126,49 @@ test('late cached responses cannot replace freshly fetched metadata', async t =>
   const pending = loadMetadata(lot(104));
   await loadDetail(lot(104));
   resolveSaved(Response.json({ metadata: saved }));
-  assert.equal((await pending).description, 'Fresh description');
-  assert.equal(cachedMetadata(104).description, 'Fresh description');
+  assert.equal((await pending).description, 'Saved description');
+  assert.equal(cachedMetadata(104).description, 'Saved description');
+  assert.equal(lotDescriptions.peek().get(104), 'Saved description');
+});
+
+test('catalog updates sync cached metadata and keep DB static fields over newer live versions', () => {
+  const mine = catalogLot(
+    raw(108, { version: 5, current_price: 55, bid_count: 9, title: 'Old Title' }),
+  );
+  const fresh = {
+    ...catalogLot(raw(108, { version: 3, current_price: 20, bid_count: 2, title: 'DB Title' })),
+    description: 'Updated DB description',
+    brand: 'DB Brand',
+    model: 'DB Model',
+    quantity: 3,
+  };
+  const merged = mergeCatalogLots(
+    new Map([[108, mine]]),
+    { full: false, ids: null, lots: [fresh] },
+    [],
+  );
+  assert.equal(merged.get(108).title, 'DB Title');
+  assert.equal(merged.get(108).description, 'Updated DB description');
+  assert.equal(merged.get(108).current_price, 55);
+  assert.equal(merged.get(108).bid_count, 9);
+  assert.equal(merged.get(108).version, 5);
+
+  syncMetadataFromCatalog([
+    {
+      ...fresh,
+      id: 104,
+      description: 'Edited in DB',
+      brand: 'Edited Brand',
+      model: 'Edited Model',
+      quantity: 2,
+    },
+  ]);
+  assert.deepEqual(cachedMetadata(104), {
+    description: 'Edited in DB',
+    brand: 'Edited Brand',
+    model: 'Edited Model',
+    quantity: 2,
+  });
 });
 
 test('metadata errors are explicit, retryable, and do not erase saved details after a live refresh failure', async t => {

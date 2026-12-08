@@ -62,6 +62,39 @@ describe('first seen', () => {
     ]);
     expect(pulled.get(1)?.has_bid).toBe(true);
   });
+
+  test('later pulls keep static DB fields and only take changing fields from the site', async () => {
+    const previous = new Map<number, Lot>([
+      [
+        1,
+        rawLot({
+          id: 1,
+          title: 'DB Edited Title',
+          estimated_retail_price: 250,
+          current_price: 10,
+          bid_count: 1,
+          version: 1,
+        }),
+      ],
+    ]);
+    const pulled = await pull(previous, [
+      rawLot({
+        id: 1,
+        title: 'Site Raw Title',
+        estimated_retail_price: 999,
+        current_price: 45,
+        bid_count: 6,
+        version: 4,
+      }),
+    ]);
+    expect(pulled.get(1)).toMatchObject({
+      title: 'DB Edited Title',
+      estimated_retail_price: 250,
+      current_price: 45,
+      bid_count: 6,
+      version: 4,
+    });
+  });
 });
 
 describe('a pull', () => {

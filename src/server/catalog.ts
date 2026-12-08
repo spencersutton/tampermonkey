@@ -120,15 +120,25 @@ export class Catalog {
       // on the very first pull everything is treated as already listed.
       const old = prev.get(lot.id);
       if (old) {
-        lot.firstSeenAt = old.firstSeenAt || 0;
-      } else {
-        lot.firstSeenAt = firstLoad ? 0 : started;
-      }
-      if (!authed && old) {
-        for (const key of ACCOUNT_FIELDS) {
-          Object.assign(lot, { [key]: old[key] });
+        // Keep static DB-owned fields from the stored lot; only take live/account fields from the site.
+        const merged: Lot = {
+          ...old,
+          current_price: lot.current_price,
+          ends_at: lot.ends_at,
+          status: lot.status,
+          version: lot.version,
+          bid_count: lot.bid_count,
+          next_min_increment: lot.next_min_increment,
+          firstSeenAt: old.firstSeenAt || 0,
+        };
+        if (authed) {
+          for (const key of ACCOUNT_FIELDS) {
+            Object.assign(merged, { [key]: lot[key] });
+          }
         }
+        return merged;
       }
+      lot.firstSeenAt = firstLoad ? 0 : started;
       return lot;
     };
 

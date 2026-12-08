@@ -196,22 +196,45 @@ const LOT_UPDATE_SET = [
 // and the site no longer has the lot (-1), or the last one seen, to be asked for (0).
 const CLOSED_COLUMNS =
   'id, title, auction_period, ends_at, price, bid_count, sold, final, condition, location, category, retail, thumb';
-const CLOSED_UPDATE_SET = [
-  'title',
-  'auction_period',
-  'ends_at',
-  'price',
-  'bid_count',
-  'sold',
-  'final',
-  'condition',
-  'location',
-  'category',
-  'retail',
-]
+const CLOSED_UPDATE_SET = ['ends_at', 'price', 'bid_count', 'sold', 'final']
   .map(col => `${col} = EXCLUDED.${col}`)
-  .concat('thumb = COALESCE(EXCLUDED.thumb, closed_lots.thumb)')
+  .concat('thumb = COALESCE(closed_lots.thumb, EXCLUDED.thumb)')
   .join(', ');
+
+/**
+ * Keep static DB-owned fields from `existing`, taking only live, account, and computed fields from
+ * `incoming`.
+ */
+function mergeExistingLot(existing: Lot, incoming: Lot): Lot {
+  const merged: Lot = {
+    ...existing,
+    current_price: incoming.current_price,
+    ends_at: incoming.ends_at,
+    status: incoming.status,
+    version: incoming.version,
+    bid_count: incoming.bid_count,
+    next_min_increment: incoming.next_min_increment,
+    your_standing: incoming.your_standing,
+    is_watchlisted: incoming.is_watchlisted,
+    has_bid: incoming.has_bid,
+  };
+  if (incoming.firstSeenAt !== undefined) {
+    merged.firstSeenAt = incoming.firstSeenAt;
+  } else {
+    delete merged.firstSeenAt;
+  }
+  if (incoming.pastCloses !== undefined) {
+    merged.pastCloses = incoming.pastCloses;
+  } else {
+    delete merged.pastCloses;
+  }
+  if (incoming.groupId !== undefined) {
+    merged.groupId = incoming.groupId;
+  } else {
+    delete merged.groupId;
+  }
+  return merged;
+}
 
 const SCHEMA_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const BATCH_SIZE = 500;
@@ -967,7 +990,7 @@ export class Store {
     return byId;
   }
 
-  /** Attach saved brand/model details (by `idField`), including to the site's closed-lot pages. */
+  /** Attach saved brand/model details and DB titles (by `idField`), including to Won/Lost pages. */
   async annotateIdentities<T extends object>(
     lots: Iterable<T>,
     idField: keyof T & string,
@@ -984,21 +1007,38 @@ export class Store {
     if (!ids.length) {
       return;
     }
-    const rows = await this.all<{
-      lotId: string | number;
-      brand: string | null;
-      model: string | null;
-    }>(
-      'SELECT lot_id AS "lotId", brand, model FROM lot_details WHERE lot_id = ANY($1::bigint[])',
-      [ids],
-      q,
-    );
-    const byId = new Map(rows.map(r => [toInt(r.lotId), { brand: r.brand, model: r.model }]));
+    const [detailRows, titleRows] = await Promise.all([
+      this.all<{
+        lotId: string | number;
+        brand: string | null;
+        model: string | null;
+      }>(
+        'SELECT lot_id AS "lotId", brand, model FROM lot_details WHERE lot_id = ANY($1::bigint[])',
+        [ids],
+        q,
+      ),
+      this.all<{ id: string | number; title: string }>(
+        `SELECT id, title FROM lots WHERE id = ANY($1::bigint[])
+         UNION ALL
+         SELECT id, title FROM closed_lots WHERE id = ANY($1::bigint[])`,
+        [ids],
+        q,
+      ),
+    ]);
+    const byId = new Map(detailRows.map(r => [toInt(r.lotId), { brand: r.brand, model: r.model }]));
+    const titlesById = new Map(titleRows.map(r => [toInt(r.id), r.title]));
     for (const lot of list) {
       const id: unknown = lot[idField];
-      const identity = typeof id === 'number' ? byId.get(id) : undefined;
+      if (typeof id !== 'number') {
+        continue;
+      }
+      const identity = byId.get(id);
       if (identity) {
         Object.assign(lot, identity);
+      }
+      const title = titlesById.get(id);
+      if (title !== undefined) {
+        Object.assign(lot, { title });
       }
     }
   }
@@ -1259,7 +1299,12 @@ export class Store {
     return this.serializeCatalog(async () => {
       const old = await this.load();
       let seq = await this.int('seq');
-      const fresh = new Map(incoming.map(lot => [lot.id, lot]));
+      const fresh = new Map(
+        incoming.map(lot => {
+          const prev = old.get(lot.id);
+          return [lot.id, prev ? mergeExistingLot(prev, lot) : lot] as const;
+        }),
+      );
       await this.annotateItems(fresh.values());
       const changed = fresh
         .values()
@@ -1777,13 +1822,17 @@ export class Store {
   }
 
   /**
-   * Keep a lot's detail (RawLotDetail in src/shared/lot.ts), updating an existing row without
-   * overwriting non-null brand or model. Returns the effective saved brand and model and whether
-   * the identity changed.
+   * Keep a lot's detail (RawLotDetail in src/shared/lot.ts) the first time it is seen, never
+   * overwriting an existing DB row. Returns the effective saved detail fields and whether a new row
+   * was inserted.
    */
-  async saveLotDetail(
-    d: Detail,
-  ): Promise<{ brand: string | null; model: string | null; identityChanged: boolean }> {
+  async saveLotDetail(d: Detail): Promise<{
+    brand: string | null;
+    model: string | null;
+    description: string | null;
+    quantity: number | null;
+    identityChanged: boolean;
+  }> {
     return this.serializeCatalog(() =>
       this.tx(async tx => {
         const previous = await this.get<{
@@ -1796,33 +1845,32 @@ export class Store {
           [d.id],
           tx,
         );
-        const brand = previous?.brand ?? ((d.brand ?? '').trim() || null);
-        const model = previous?.model ?? ((d.model ?? '').trim() || null);
+        if (previous) {
+          return {
+            brand: previous.brand,
+            model: previous.model,
+            description: previous.description,
+            quantity: previous.quantity,
+            identityChanged: false,
+          };
+        }
+        const brand = (d.brand ?? '').trim() || null;
+        const model = (d.model ?? '').trim() || null;
         const { description, quantity } = parseLotDescription(d.description);
-        const identityChanged = !previous || previous.brand !== brand || previous.model !== model;
-        const catalogChanged =
-          identityChanged || previous.description !== description || previous.quantity !== quantity;
         await this.run(
           `INSERT INTO lot_details (lot_id, description, quantity, brand, model) VALUES ${valuePlaceholders(1, 5)}
-           ON CONFLICT (lot_id) DO UPDATE SET
-            description = EXCLUDED.description, quantity = EXCLUDED.quantity,
-            brand = COALESCE(lot_details.brand, EXCLUDED.brand), model = COALESCE(lot_details.model, EXCLUDED.model)`,
+           ON CONFLICT (lot_id) DO NOTHING`,
           [d.id, description, quantity, brand, model],
           tx,
         );
-        if (
-          identityChanged &&
-          (await this.get('SELECT 1 FROM closed_lots WHERE id = $1', [d.id], tx))
-        ) {
+        if (await this.get('SELECT 1 FROM closed_lots WHERE id = $1', [d.id], tx)) {
           await this.bumpClosedRev(tx);
         }
-        if (catalogChanged) {
-          const seq = (await this.int('seq', tx)) + 1;
-          if (await this.run('UPDATE lots SET seq = $1 WHERE id = $2', [seq, d.id], tx)) {
-            await this.setMeta('seq', seq, tx);
-          }
+        const seq = (await this.int('seq', tx)) + 1;
+        if (await this.run('UPDATE lots SET seq = $1 WHERE id = $2', [seq, d.id], tx)) {
+          await this.setMeta('seq', seq, tx);
         }
-        return { brand, model, identityChanged };
+        return { brand, model, description, quantity, identityChanged: true };
       }),
     );
   }
