@@ -492,6 +492,72 @@ describe('settings and sessions', () => {
     expect(await store.settings(1)).toEqual({ rev: 2, values: { filterWords: [] } });
   });
 
+  test('updating normalized settings preserves extra columns on kept rows', async () => {
+    const store = await db.openStore();
+    await store.putSetting(KEYS.words, ['alpha', 'beta']);
+    await store.sql.unsafe('ALTER TABLE filter_words ADD COLUMN note TEXT');
+    await store.sql.unsafe("UPDATE filter_words SET note = 'keep me' WHERE word = 'alpha'");
+
+    await store.putSetting(KEYS.words, ['alpha', 'gamma']);
+    expect([
+      ...(await store.sql.unsafe('SELECT word, note FROM filter_words ORDER BY word')),
+    ]).toEqual([
+      { word: 'alpha', note: 'keep me' },
+      { word: 'gamma', note: null },
+    ]);
+
+    await store.putSetting(KEYS.filterTypes, ['drill', 'saw']);
+    await store.sql.unsafe('ALTER TABLE filter_types ADD COLUMN note TEXT');
+    await store.sql.unsafe("UPDATE filter_types SET note = 'kept' WHERE type = 'drill'");
+    await store.putSetting(KEYS.filterTypes, ['drill', 'lamp']);
+    expect([
+      ...(await store.sql.unsafe('SELECT type, note FROM filter_types ORDER BY type')),
+    ]).toEqual([
+      { type: 'drill', note: 'kept' },
+      { type: 'lamp', note: null },
+    ]);
+
+    await store.putSetting(KEYS.hiddenCategories, ['cat-a', 'cat-b']);
+    await store.sql.unsafe('ALTER TABLE hidden_categories ADD COLUMN note TEXT');
+    await store.sql.unsafe("UPDATE hidden_categories SET note = 'kept' WHERE category = 'cat-a'");
+    await store.putSetting(KEYS.hiddenCategories, ['cat-a', 'cat-c']);
+    expect([
+      ...(await store.sql.unsafe('SELECT category, note FROM hidden_categories ORDER BY category')),
+    ]).toEqual([
+      { category: 'cat-a', note: 'kept' },
+      { category: 'cat-c', note: null },
+    ]);
+
+    await store.putSetting(KEYS.hidden, { '10': { ts: 100 }, '20': { ts: 200 } });
+    await store.sql.unsafe('ALTER TABLE hidden_lots ADD COLUMN note TEXT');
+    await store.sql.unsafe("UPDATE hidden_lots SET note = 'kept' WHERE lot_id = 10");
+    await store.putSetting(KEYS.hidden, { '10': { ts: 150 }, '30': { ts: 300 } });
+    expect([
+      ...(await store.sql.unsafe(
+        'SELECT lot_id::int AS id, ts::int AS ts, note FROM hidden_lots ORDER BY lot_id',
+      )),
+    ]).toEqual([
+      { id: 10, ts: 150, note: 'kept' },
+      { id: 30, ts: 300, note: null },
+    ]);
+
+    await store.putSetting(KEYS.customCategories, [
+      { id: 'c1', name: 'One', types: ['drill', 'saw'], pinnedAttrs: ['brand'] },
+      { id: 'c2', name: 'Two', types: ['lamp'] },
+    ]);
+    await store.sql.unsafe('ALTER TABLE custom_categories ADD COLUMN note TEXT');
+    await store.sql.unsafe("UPDATE custom_categories SET note = 'kept' WHERE id = 'c1'");
+    await store.putSetting(KEYS.customCategories, [
+      { id: 'c1', name: 'One Renamed', types: ['drill', 'router'], pinnedAttrs: ['brand'] },
+    ]);
+    expect([
+      ...(await store.sql.unsafe('SELECT id, name, note FROM custom_categories ORDER BY id')),
+    ]).toEqual([{ id: 'c1', name: 'One Renamed', note: 'kept' }]);
+    expect(await store.customCategories()).toEqual([
+      { id: 'c1', name: 'One Renamed', types: ['drill', 'router'], pinnedAttrs: ['brand'] },
+    ]);
+  });
+
   test('existing settings.filterWords rows migrate into filter_words on open', async () => {
     const schema = db.nextSchema();
     const raw = new SQL({ url: db.url, max: 1 });

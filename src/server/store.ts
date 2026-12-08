@@ -2203,8 +2203,12 @@ export class Store {
   }
 
   private async writeFilterWords(words: Iterable<string>, q: Queryable): Promise<void> {
-    await this.run('DELETE FROM filter_words', [], q);
     const cleaned = [...new Set([...words].map(raw => raw.trim()).filter(Boolean))];
+    if (!cleaned.length) {
+      await this.run('DELETE FROM filter_words', [], q);
+      return;
+    }
+    await this.run('DELETE FROM filter_words WHERE NOT (word = ANY($1::text[]))', [cleaned], q);
     for (let i = 0; i < cleaned.length; i += BATCH_SIZE) {
       const batch = cleaned.slice(i, i + BATCH_SIZE);
       await this.run(
@@ -2247,12 +2251,17 @@ export class Store {
   }
 
   private async writeFilterTypes(types: Iterable<string>, q: Queryable): Promise<void> {
-    await this.run('DELETE FROM filter_types', [], q);
     const cleaned = [...new Set([...types].map(raw => raw.trim().toLowerCase()).filter(Boolean))];
-    if (cleaned.length) {
+    if (!cleaned.length) {
+      await this.run('DELETE FROM filter_types', [], q);
+      return;
+    }
+    await this.run('DELETE FROM filter_types WHERE NOT (type = ANY($1::text[]))', [cleaned], q);
+    for (let i = 0; i < cleaned.length; i += BATCH_SIZE) {
+      const batch = cleaned.slice(i, i + BATCH_SIZE);
       await this.run(
-        `INSERT INTO filter_types (type) VALUES ${valuePlaceholders(cleaned.length, 1)} ON CONFLICT DO NOTHING`,
-        cleaned,
+        `INSERT INTO filter_types (type) VALUES ${valuePlaceholders(batch.length, 1)} ON CONFLICT DO NOTHING`,
+        batch,
         q,
       );
     }
@@ -2292,7 +2301,12 @@ export class Store {
   }
 
   private async writeHiddenLots(entries: [number, HiddenLot][], q: Queryable): Promise<void> {
-    await this.run('DELETE FROM hidden_lots', [], q);
+    if (!entries.length) {
+      await this.run('DELETE FROM hidden_lots', [], q);
+      return;
+    }
+    const ids = entries.map(([id]) => id);
+    await this.run('DELETE FROM hidden_lots WHERE NOT (lot_id = ANY($1::bigint[]))', [ids], q);
     for (let i = 0; i < entries.length; i += BATCH_SIZE) {
       const batch = entries.slice(i, i + BATCH_SIZE);
       const params: Param[] = [];
@@ -2341,8 +2355,16 @@ export class Store {
   }
 
   private async writeHiddenCategories(categories: Iterable<string>, q: Queryable): Promise<void> {
-    await this.run('DELETE FROM hidden_categories', [], q);
     const cleaned = [...new Set([...categories].map(raw => raw.trim()).filter(Boolean))];
+    if (!cleaned.length) {
+      await this.run('DELETE FROM hidden_categories', [], q);
+      return;
+    }
+    await this.run(
+      'DELETE FROM hidden_categories WHERE NOT (category = ANY($1::text[]))',
+      [cleaned],
+      q,
+    );
     for (let i = 0; i < cleaned.length; i += BATCH_SIZE) {
       const batch = cleaned.slice(i, i + BATCH_SIZE);
       await this.run(
@@ -2421,7 +2443,12 @@ export class Store {
     categories: readonly CustomCategory[],
     q: Queryable,
   ): Promise<void> {
-    await this.run('DELETE FROM custom_categories', [], q);
+    if (!categories.length) {
+      await this.run('DELETE FROM custom_categories', [], q);
+      return;
+    }
+    const ids = categories.map(c => c.id ?? c.name);
+    await this.run('DELETE FROM custom_categories WHERE NOT (id = ANY($1::text[]))', [ids], q);
     for (let i = 0; i < categories.length; i += BATCH_SIZE) {
       const batch = categories.slice(i, i + BATCH_SIZE);
       const params: Param[] = [];
@@ -2445,6 +2472,32 @@ export class Store {
       for (const a of c.pinnedAttrs ?? []) {
         attrPairs.push([id, a]);
       }
+    }
+    if (!typePairs.length) {
+      await this.run('DELETE FROM custom_category_types', [], q);
+    } else {
+      await this.run(
+        `DELETE FROM custom_category_types t
+         WHERE NOT EXISTS (
+           SELECT 1 FROM unnest($1::text[], $2::text[]) AS v(category_id, type)
+           WHERE v.category_id = t.category_id AND v.type = t.type
+         )`,
+        [typePairs.map(([id]) => id), typePairs.map(([, t]) => t)],
+        q,
+      );
+    }
+    if (!attrPairs.length) {
+      await this.run('DELETE FROM custom_category_pinned_attrs', [], q);
+    } else {
+      await this.run(
+        `DELETE FROM custom_category_pinned_attrs a
+         WHERE NOT EXISTS (
+           SELECT 1 FROM unnest($1::text[], $2::text[]) AS v(category_id, attr)
+           WHERE v.category_id = a.category_id AND v.attr = a.attr
+         )`,
+        [attrPairs.map(([id]) => id), attrPairs.map(([, a]) => a)],
+        q,
+      );
     }
     for (let i = 0; i < typePairs.length; i += BATCH_SIZE) {
       const batch = typePairs.slice(i, i + BATCH_SIZE);
