@@ -10,7 +10,6 @@ import {
   hideItemTypeView,
   rememberSearchList,
   removeFilterType,
-  resolveVisit,
   toggleHiddenLot,
   unhideItemTypeView,
 } from '../logic/catalog';
@@ -39,7 +38,6 @@ import type { BidRequest } from '../server/bid';
 import { lotBrands, lotDescriptions, lotModels, lotQuantities, lots, rev } from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { getSetting, setSetting } from '../server/settings';
-import { settingsReady } from '../server/source';
 import { keepScrollAnchor } from './dom';
 
 // Navigation and lot actions
@@ -438,63 +436,13 @@ export const searchStats = computed(() => {
 /** New lots across all saved searches. */
 export const totalNew = computed(() => searchStats.value.values().sumBy(s => s.fresh));
 
-/** Coming back after being away this long starts a new visit (and clears previous "New" badges). */
-const VISIT_GAP = Duration.from({ minutes: 30 });
-/**
- * While the tab stays visible, refresh `at` this often so a reload after long browsing stays in the
- * same visit.
- */
-const VISIT_HEARTBEAT = Duration.from({ minutes: 10 });
-
 /** How long the account's pickup location is reused before asking the site again. */
 const PICKUP_TTL = Duration.from({ days: 1 });
-
-/**
- * Lots first seen after this count as new: preserved across reloads and short gaps within
- * VISIT_GAP, advancing only after VISIT_GAP away (shared across devices). null until the synced
- * settings have arrived.
- */
-export const visitSince = signal<number | null>(null);
-
-function trackVisits() {
-  const visit = () => {
-    const next = resolveVisit(
-      getSetting(KEYS.lastVisit),
-      lots.peek().values(),
-      Date.now(),
-      VISIT_GAP,
-    );
-    visitSince.value = next.since;
-    setSetting(KEYS.lastVisit, next);
-  };
-  const touch = () => {
-    const since = visitSince.peek();
-    if (since != null) {
-      setSetting(KEYS.lastVisit, { since, at: Date.now() });
-    }
-  };
-  void settingsReady.then(() => {
-    visit();
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') {
-        touch();
-      } else {
-        visit();
-      }
-    });
-    setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        touch();
-      }
-    }, ms(VISIT_HEARTBEAT));
-  });
-}
 
 // App initialization
 
 /** Start the app-wide effects; call once. */
 export function startApp() {
-  trackVisits();
   startAlerts(openLot);
   effect(() => resetSearch(committedSearch.value));
 

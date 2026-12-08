@@ -5,11 +5,13 @@ import { useRef, useState } from 'preact/hooks';
 import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
+import { ms } from '../../shared/time';
 import { closingSoonLots, isLeading, quickBidAmount, shortTitle } from '../logic/bid';
 import { ago, countdown } from '../logic/util';
 import {
   activeFilterCount,
   firstSeenAfter,
+  NEW_WINDOW,
   normalizeView,
   sameFilters,
   savedFilters,
@@ -61,7 +63,6 @@ import {
   sidebarOpen,
   storedView,
   totalNew,
-  visitSince,
   searchDraft,
   resetSearch,
   shownCards,
@@ -244,14 +245,19 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
   const curFiltered = filteredOnly.value;
   const titleLines = getSetting(KEYS.titleLines);
   const activeSaved = activeSavedSearch(view, curFiltered);
-  // Lots that are new since the previous visit get a badge; while a saved
+  // Lots first seen within the last 12 hours get a badge; while a saved
   // search is open, since that search's previous visit instead.
+  const now30 = clock(EVERY_30_SECONDS);
   const hl = highlight.value;
   const sinceSaved = hl != null && activeSaved?.id === hl.id;
-  const newSince = view.newSince ?? (sinceSaved ? hl.since : visitSince.value);
-  const isNew = (lot: Lot) => newSince != null && firstSeenAfter(lot, newSince);
-  const freshMatches =
-    view.newSince == null && newSince != null ? result.rows.filter(r => isNew(r.lot)).length : 0;
+  let newSince = now30 - ms(NEW_WINDOW);
+  if (typeof view.newSince === 'number') {
+    newSince = view.newSince;
+  } else if (sinceSaved) {
+    newSince = hl.since;
+  }
+  const isNew = (lot: Lot) => firstSeenAfter(lot, newSince);
+  const freshMatches = view.newSince == null ? result.rows.filter(r => isNew(r.lot)).length : 0;
   const showingExcluded =
     includeExcluded.value && activeFilterCount(view) > 0 && !curFiltered && !view.mine;
   const hasExcludedMatches = result.excludedMatches.total > 0;
@@ -331,7 +337,9 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
             )}
             {view.newSince != null && (
               <span class="new-line">
-                Only lots listed since {format.shortTime(view.newSince)}
+                {view.newSince === '12h'
+                  ? 'Only lots listed in the last 12 hours'
+                  : `Only lots listed since ${format.shortTime(view.newSince)}`}
                 <button type="button" class="btn-text" onClick={() => setView({ newSince: null })}>
                   Show all
                 </button>
@@ -339,9 +347,15 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
             )}
             {freshMatches > 0 && (
               <span class="new-line">
-                {format.num(freshMatches)} new since your last{' '}
-                {sinceSaved ? `look at “${activeSaved.name}”` : 'visit'}
-                <button type="button" class="btn-text" onClick={() => setView({ newSince })}>
+                {format.num(freshMatches)} new{' '}
+                {sinceSaved
+                  ? `since your last look at “${activeSaved.name}”`
+                  : 'in the last 12 hours'}
+                <button
+                  type="button"
+                  class="btn-text"
+                  onClick={() => setView({ newSince: sinceSaved ? hl.since : '12h' })}
+                >
                   Show only new
                 </button>
               </span>

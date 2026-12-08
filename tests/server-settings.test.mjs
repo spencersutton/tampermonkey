@@ -121,7 +121,7 @@ test('shared settings never read or write localStorage, while browser-only UI st
 test('startup uses server values and defaults without uploading stale browser settings', async t => {
   const { settings, source, KEYS, reads, writes, requests } = await setup(t, {
     filterWords: [],
-    tlxLastVisit: 123,
+    tlxSyncMinutes: 15,
     tlxSavedSearches: [{ id: 'server', name: 'Server', lastViewedAt: 456 }],
     tlxView: { search: 'must stay browser-local' },
   });
@@ -129,7 +129,7 @@ test('startup uses server values and defaults without uploading stale browser se
   await source.settingsReady;
   assert.equal(source.settingsLoaded.value, true);
   assert.deepEqual(settings.getSetting(KEYS.words), []);
-  assert.equal(settings.getSetting(KEYS.lastVisit), 123);
+  assert.equal(settings.getSetting(KEYS.syncMinutes), 15);
   assert.equal(settings.getSetting(KEYS.savedSearches)[0].lastViewedAt, 456);
   assert.deepEqual(settings.getSetting(KEYS.view), { search: 'local view' });
   assert.deepEqual(reads, [`tlx:${KEYS.view}`]);
@@ -149,13 +149,13 @@ test('edits save directly to the server with timestamps encoded and no local cop
   source.startCatalog();
   await source.settingsReady;
   settings.setSetting(KEYS.words, ['drill']);
-  settings.setSetting(KEYS.lastVisit, 123);
+  settings.setSetting(KEYS.syncMinutes, 15);
   settings.setSetting(KEYS.savedSearches, [
     { id: 'new', name: 'New', view: {}, lastViewedAt: 456 },
   ]);
   await settle();
   assert.deepEqual(values.filterWords, ['drill']);
-  assert.equal(values.tlxLastVisit, 123);
+  assert.equal(values.tlxSyncMinutes, 15);
   assert.equal(values.tlxSavedSearches[0].lastViewedAt, 456);
   assert.equal(requests.filter(({ method }) => method === 'PUT').length, 3);
   assert.deepEqual(writes, []);

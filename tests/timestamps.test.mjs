@@ -13,22 +13,23 @@ const vite = await createTestServer();
 after(() => vite.close());
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { getSetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
-const { resolveVisit } = await vite.ssrLoadModule('/src/app/logic/catalog.ts');
-const { normalizeView, firstSeenAfter } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { computeView, DEFAULT_VIEW, NEW_WINDOW, normalizeView, firstSeenAfter } =
+  await vite.ssrLoadModule('/src/app/logic/view.ts');
 const { ago, timeLabel, countdown } = await vite.ssrLoadModule('/src/app/logic/util.ts');
+const { ms } = await vite.ssrLoadModule('/src/shared/time.ts');
+const { rawLot } = await import('./raw-lot.mjs');
 
 test('ignores browser copies of server-backed timestamp settings', () => {
-  storage.set(`tlx:${KEYS.lastVisit}`, JSON.stringify('1970-01-01T00:00:00.123Z'));
   storage.set(
     `tlx:${KEYS.savedSearches}`,
     JSON.stringify([{ id: 'one', lastViewedAt: '1970-01-01T00:00:00.456Z' }]),
   );
-  assert.equal(getSetting(KEYS.lastVisit), null);
   assert.deepEqual(getSetting(KEYS.savedSearches), []);
 });
 
 test('restores serialized new-since filters', () => {
   assert.equal(normalizeView({ newSince: 123 }).newSince, 123);
+  assert.equal(normalizeView({ newSince: '12h' }).newSince, '12h');
   assert.equal(normalizeView({ newSince: '1970-01-01T00:00:00.123Z' }).newSince, null);
 });
 
@@ -48,24 +49,42 @@ test('compares and formats epoch-ms timestamps', () => {
   assert.equal(countdown(61_000), '1:01');
 });
 
-test('resolveVisit keeps `since` across reloads within the gap and advances it after a gap away', () => {
-  const gap = Duration.from({ minutes: 30 });
-  const M = 60_000;
-  const t0 = 1_000_000_000;
-
-  // First visit ever: starts at `now` when there are no lots.
-  const first = resolveVisit(null, [], t0, gap);
-  assert.deepEqual(first, { since: t0, at: t0 });
-
-  // Refresh 5 minutes later: stays in the same visit, keeping `since`.
-  const reloaded = resolveVisit(first, [], t0 + 5 * M, gap);
-  assert.deepEqual(reloaded, { since: t0, at: t0 + 5 * M });
-
-  // Come back 35 minutes after last activity: starts a new visit from previous `at`.
-  const next = resolveVisit(reloaded, [], t0 + 40 * M, gap);
-  assert.deepEqual(next, { since: t0 + 5 * M, at: t0 + 40 * M });
-
-  // Legacy plain-number stored value upgrades cleanly.
-  assert.deepEqual(resolveVisit(t0, [], t0 + 5 * M, gap), { since: t0, at: t0 + 5 * M });
-  assert.deepEqual(resolveVisit(t0, [], t0 + 35 * M, gap), { since: t0, at: t0 + 35 * M });
+test('newSince "12h" keeps only lots first seen within the last 12 hours', () => {
+  const now = 1_700_000_000_000;
+  const windowMs = ms(NEW_WINDOW);
+  assert.equal(windowMs, 12 * 3_600_000);
+  const endsAt = new Date(now + 86_400_000).toISOString();
+  const lots = [
+    {
+      ...rawLot({ id: 1, title: 'Fresh', current_end_time: endsAt }),
+      firstSeenAt: now - windowMs + 1,
+    },
+    {
+      ...rawLot({ id: 2, title: 'Boundary', current_end_time: endsAt }),
+      firstSeenAt: now - windowMs,
+    },
+    {
+      ...rawLot({ id: 3, title: 'Older', current_end_time: endsAt }),
+      firstSeenAt: now - windowMs - 1000,
+    },
+    { ...rawLot({ id: 4, title: 'Initial', current_end_time: endsAt }), firstSeenAt: 0 },
+  ];
+  const ex = {
+    words: [],
+    filterTypes: [],
+    filterOn: true,
+    removeFiltered: false,
+    hidden: {},
+    showHidden: false,
+    customCategories: [],
+    hiddenCategories: [],
+  };
+  const result = computeView(lots, { ...DEFAULT_VIEW, newSince: '12h' }, 'Raleigh', ex, now);
+  assert.deepEqual(
+    result.rows.map(r => r.lot.id),
+    [1],
+  );
+  // Once 12 hours have elapsed past lot 1's firstSeenAt, it drops out automatically.
+  const later = computeView(lots, { ...DEFAULT_VIEW, newSince: '12h' }, 'Raleigh', ex, now + 1);
+  assert.deepEqual(later.rows, []);
 });

@@ -151,8 +151,11 @@ export interface ViewState {
   multiUnit: boolean; // only lots with quantity > 1
   ending: EndingId;
   mine: MineId;
-  newSince: number | null; // epoch ms; only lots first seen after this time (not saved with searches)
+  newSince: number | '12h' | null; // '12h' = rolling 12h window; number = epoch ms (saved search); not saved with searches
 }
+
+/** How long a newly listed lot stays marked as "New" outside a saved search. */
+export const NEW_WINDOW = Duration.from({ hours: 12 });
 
 /** View with no filters, sorted by ending soonest. */
 export const DEFAULT_VIEW: ViewState = {
@@ -198,7 +201,7 @@ export function normalizeView(v: unknown): ViewState {
       .filter(p => p != null)
       .map(p => AttrKey.of(p.name, p.value))
       .toUnique(),
-    newSince: typeof view.newSince === 'number' ? view.newSince : null,
+    newSince: typeof view.newSince === 'number' || view.newSince === '12h' ? view.newSince : null,
     retailPctMax:
       typeof view.retailPctMax === 'number' &&
       Number.isFinite(view.retailPctMax) &&
@@ -1070,7 +1073,7 @@ function makePredicates(
   customCategories?: CustomCategory[],
 ): Predicates {
   const win = ENDING[v.ending].window?.(now);
-  const newSince = v.newSince;
+  const newSince = v.newSince === '12h' ? now - ms(NEW_WINDOW) : v.newSince;
   const mine: (lot: Lot) => boolean = MINE[v.mine].test;
   const excludedTypes = v.excludedTypes.toSet();
   const dims: Predicates['dims'] = [];
