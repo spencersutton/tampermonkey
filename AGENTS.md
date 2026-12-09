@@ -93,7 +93,9 @@ committing.
 - The server uses PostgreSQL via Bun's built-in `SQL` (`src/server/store.ts`,
   default `postgres://localhost:5432/tlx`, override via `--db`, `TLX_DB`, or
   `DATABASE_URL`). Local Postgres is Homebrew `postgresql@19` (keg-only at
-  `/opt/homebrew/opt/postgresql@19/bin`, managed with `brew services`).
+  `/opt/homebrew/opt/postgresql@19/bin`, managed with `brew services`). Back up
+  and restore with `npm run db:backup` / `npm run db:restore` (`scripts/db.ts`,
+  writes gitignored `*.dump` files in the repo root).
 - Editable combined views (`all_lots_view` across open `lots` + `closed_lots` +
   `lot_details` + `item_types`, and `lots_view` for open lots) plus their
   `INSTEAD OF UPDATE OR DELETE` triggers live in `src/server/views.ts` and are
