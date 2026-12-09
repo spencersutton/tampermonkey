@@ -378,8 +378,14 @@ test('LotCard is dimmed in the main catalog but not in the filtered lots view', 
 
   assert.equal(renderCard(row).props.class, 'card dim');
   openFiltered();
-  assert.equal(renderCard(row).props.class, 'card ');
+  assert.equal(renderCard(row).props.class, 'card');
 });
+
+const washerHose = id =>
+  lot(id, 'Milwaukee M18 3200 PSI 50 ft Black & Red Pressure Washer Hose', {
+    description: 'Battery system: M18. Power source: Battery. Color: Black, Red.',
+    manualAttrs: { PSI: ['3200 PSI'], 'Hose length': ['50 ft'] },
+  });
 
 test('LotAttrs renders every extracted attribute on the lot detail view and filters on click', async () => {
   const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
@@ -402,7 +408,7 @@ test('LotAttrs renders every extracted attribute on the lot detail view and filt
 
   const selected = [];
   const tree = render(LotAttrs, {
-    lot: lot(2, 'Milwaukee M18 3200 PSI 50 ft Black & Red Pressure Washer Hose'),
+    lot: washerHose(2),
     onSelect: key => selected.push(key),
   });
   assert.ok(tree);
@@ -524,7 +530,7 @@ test('LotAttrs clamps overflowing attributes behind a Show more / Show less togg
   const toggleBtn = () =>
     findAll(root, n => n.tagName === 'BUTTON' && n.className.includes('lot-attrs-toggle'))[0];
 
-  const sample = lot(2, 'Milwaukee M18 3200 PSI 50 ft Black & Red Pressure Washer Hose');
+  const sample = washerHose(2);
 
   // Fits within max-height: no toggle button and no fade class.
   mount(h(LotAttrs, { lot: sample, onSelect() {} }), root);

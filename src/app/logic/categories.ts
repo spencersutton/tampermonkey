@@ -546,7 +546,7 @@ export function addTypesToDraft(
 const SIMILAR_LIMIT = 12;
 
 /** "drill bit set" -> "Drill Bit Sets" */
-function categoryName(type: string): string {
+export function categoryName(type: string): string {
   const words = type.split(' ');
   const last = words.pop()!;
   let many = `${last}s`;

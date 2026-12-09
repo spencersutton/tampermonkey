@@ -1165,7 +1165,7 @@ function makePredicates(
 }
 
 /** Predicate for the view's own filters (not hide / regex exclusions). */
-function makeMatcher(
+export function makeMatcher(
   v: ViewState,
   now: number,
   details?: ItemDetails,

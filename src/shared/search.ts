@@ -53,7 +53,7 @@ export function parseQuery(query: string): Term[] {
 }
 
 /** Write terms back as a query string. */
-function formatQuery(terms: Term[]): string {
+export function formatQuery(terms: Term[]): string {
   return terms
     .map(t => {
       const needsQuotes = t.phrase || /\s/.test(t.value);

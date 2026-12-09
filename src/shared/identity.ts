@@ -198,7 +198,7 @@ interface Entry {
  * lot" item type are never combined. Processed in id order, so the result doesn't depend on the
  * order lots are given in.
  */
-function groupLots(lots: Iterable<Lot>): Map<number, number> {
+export function groupLots(lots: Iterable<Lot>): Map<number, number> {
   // Lots with the same identity and the same words (or, without words, the same title) always
   // match: one entry each.
   const entries = new Map<string, Entry>();

@@ -21,12 +21,28 @@ committing.
 - Formatter is oxfmt, not Prettier: check with `npx oxfmt --check <files>` and
   fix with `npx oxfmt <files>`.
 - Validation commands: `npm run lint` (`oxlint`), `npm run typecheck` (checks
-  both root and `src/server/tsconfig.json`), `npm test` (web + server), and
-  `npm run build`.
+  root, `src/server/tsconfig.json` and `scripts/tsconfig.json`), `npm test`
+  (web + server), and `npm run build`. The tracked `.githooks/pre-commit`
+  (enabled by `npm install` via `core.hooksPath`) runs typecheck, lint and
+  `npm test`, so commits need Postgres running.
 - Run focused web tests quickly with `node --test tests/<file>.test.mjs`; server
   tests use `bun test ./tests/server/`. Web tests get their Vite server from
   `createTestServer()` in `tests/vite.mjs` (installs Temporal and the
   `monkeypatch` helpers, then load modules with `ssrLoadModule`).
+- Web tests are untyped `.mjs` and outside oxlint/tsc, and they are real
+  consumers of exports they load via `ssrLoadModule`: grep `tests/` before
+  un-exporting or deleting a function (otherwise it fails only at test time with
+  `X is not a function`).
+- Every directory with type-checked code needs its own (or an ancestor's)
+  `tsconfig.json` including it; otherwise oxlint's type-aware rules fall back to
+  default options and contradict `tsc` (e.g. flagging `!` that
+  `noUncheckedIndexedAccess` requires).
+- Item attributes come only from description spec blocks and `manual_attrs`
+  (title-based extraction and the Wire Gauge → Gauge alias were removed); tests
+  that need attributes give lots `manualAttrs` or a spec-block `description`.
+- If `$USER` is unset in the shell, Bun.SQL connects as role `postgres` and
+  every server test fails with `role "postgres" does not exist`; set
+  `TLX_TEST_DB=postgres://$(whoami)@localhost:5432/tlx_test`.
 - Watch for strict `oxlint` rules: prefer `Array#toReversed()` over
   `Array#reverse()`, avoid nested ternaries, avoid `[...arr]` in `for...of`
   (use `.slice()` if iterating a snapshot while mutating), and avoid mutating a
@@ -81,8 +97,9 @@ committing.
   `Temporal.Instant`, with helpers in `src/shared/time.ts` (`ms()` for
   setTimeout/AbortSignal, `within(at, age)`, `sleep()`). Epoch ms numbers stay
   only at JSON/storage boundaries (store meta, API, synced settings) and in hot
-  lot paths (`endsAtMs`, `clock()`). Pass `clock()` the shared
-  `EVERY_SECOND` / `EVERY_30_SECONDS` constants from `reactive.ts` (clocks are
+  lot paths (`endsAtMs`, `clock()`). Call `clock()` with no argument for
+  per-second ticks or pass the exported `EVERY_30_SECONDS` from `reactive.ts`;
+  never build a Duration inline (clocks are
   keyed by Duration identity, and building one per render is wasteful). Tests that fake time mock
   `Temporal.Now.instant`, not `Date.now` (the web polyfill and Bun's native
   Temporal don't read `Date.now`).

@@ -6,7 +6,7 @@
 import { SQL } from 'bun';
 
 export const connect = () =>
-  new SQL(process.env.TLX_DB ?? process.env.DATABASE_URL ?? 'postgres://localhost:5432/tlx');
+  new SQL(process.env['TLX_DB'] ?? process.env['DATABASE_URL'] ?? 'postgres://localhost:5432/tlx');
 
 const ACRONYMS = new Set(['3d', 'btu', 'diy', 'gm', 'hd', 'led', 'pvc', 'psi', 'usb', 'uv', 'uvb']);
 const UNIT_ABBREVIATIONS = new Set(['in', 'ft', 'vs']);
@@ -38,7 +38,7 @@ export function corpusCounts(texts: string[]): Map<string, number> {
     const ws = words(text);
     for (let i = 1; i < ws.length; i++) {
       if (!startsSentence(ws[i - 1])) {
-        const c = core(ws[i]);
+        const c = core(ws[i]!);
         counts.set(c, (counts.get(c) ?? 0) + 1);
       }
     }
@@ -51,20 +51,20 @@ export type Rule = (cores: string[], prev: string | undefined) => string | undef
 export function makeRules(corpus: Map<string, number>): Record<string, Rule> {
   return {
     acronym: cores => {
-      const lower = cores[0].toLowerCase();
+      const lower = cores[0]!.toLowerCase();
       return ACRONYMS.has(lower) || /^\d+k$/.test(lower) || /^[a-z]\d{2}$/.test(lower)
         ? lower.toUpperCase()
         : undefined;
     },
     unit: cores => {
-      const lower = cores[0].toLowerCase();
+      const lower = cores[0]!.toLowerCase();
       return UNIT_ABBREVIATIONS.has(lower) ? lower : undefined;
     },
     // Capitalized vs not at a sentence start; doesn't touch inner capitals (HeadLOK).
     sentenceStart: (cores, prev) =>
-      startsSentence(prev) && onlyFirstLetterDiffers(cores) ? capitalize(cores[0]) : undefined,
+      startsSentence(prev) && onlyFirstLetterDiffers(cores) ? capitalize(cores[0]!) : undefined,
     functionWord: cores => {
-      const lower = cores[0].toLowerCase();
+      const lower = cores[0]!.toLowerCase();
       return FUNCTION_WORDS.has(lower) ? lower : undefined;
     },
     // Ordinary word vs stray capitals: how the word is usually written elsewhere.
@@ -76,7 +76,7 @@ export function makeRules(corpus: Map<string, number>): Record<string, Rule> {
       const counts = cores.map(c => corpus.get(c) ?? 0);
       const total = counts.reduce((a, b) => a + b, 0);
       const best = counts.indexOf(Math.max(...counts));
-      return total >= CORPUS_MIN && counts[best] / total >= CORPUS_SHARE ? cores[best] : undefined;
+      return total >= CORPUS_MIN && counts[best]! / total >= CORPUS_SHARE ? cores[best] : undefined;
     },
   };
 }
@@ -89,14 +89,14 @@ export interface Resolution {
 
 export function resolve(variants: string[], rules: Record<string, Rule>): Resolution {
   const tokenized = variants.map(words);
-  const out = tokenized[0].slice();
+  const out = tokenized[0]!.slice();
   const decisions: string[] = [];
   const unresolved: string[] = [];
   if (tokenized.some(ws => ws.length !== out.length)) {
     return { decisions, unresolved: ['(word boundaries differ)'] };
   }
   for (let i = 0; i < out.length; i++) {
-    const tokens = [...new Set(tokenized.map(ws => ws[i]))];
+    const tokens = [...new Set(tokenized.map(ws => ws.at(i) ?? ''))];
     if (tokens.length === 1) {
       continue;
     }
@@ -123,6 +123,6 @@ export function resolve(variants: string[], rules: Record<string, Rule>): Resolu
   }
   // Rebuild from the first variant so its original whitespace is kept.
   let i = 0;
-  const canonical = variants[0].replace(/\S+/g, () => out[i++]);
+  const canonical = (variants.at(0) ?? '').replace(/\S+/g, () => out.at(i++) ?? '');
   return { canonical, decisions, unresolved };
 }

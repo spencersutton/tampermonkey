@@ -1062,7 +1062,7 @@ describe('settings and sessions', () => {
     const delta = await store.changes(seq0);
     expect(delta.seq).toBeGreaterThan(seq0);
     const byId = new Map(delta.lots.map(l => [l.id, l]));
-    expect(byId.get(1)?.manualAttrs).toEqual({ Gauge: ['1/0'], Length: ['20 ft'] });
+    expect(byId.get(1)?.manualAttrs).toEqual({ 'Wire Gauge': ['1/0'], Length: ['20 ft'] });
     expect(byId.get(2)?.manualAttrs).toEqual({ 'Chuck size': ['1/2 in'] });
     expect(byId.get(3)?.manualAttrs).toEqual({ Color: ['Red'] });
 
@@ -1081,7 +1081,7 @@ describe('settings and sessions', () => {
     );
     const afterUpdate = await store.changes(seqAfterInsert);
     expect(afterUpdate.lots.map(l => l.id)).toEqual([1]);
-    expect(afterUpdate.lots[0]?.manualAttrs).toEqual({ Gauge: ['2/0'], Length: ['20 ft'] });
+    expect(afterUpdate.lots[0]?.manualAttrs).toEqual({ 'Wire Gauge': ['2/0'], Length: ['20 ft'] });
 
     await store.sql.unsafe(`DELETE FROM manual_attrs WHERE title = 'Exact Title Item'`);
     const afterDelete = await store.changes(afterUpdate.seq);

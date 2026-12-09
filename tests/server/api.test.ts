@@ -411,13 +411,13 @@ describe('/api/manual-attr', () => {
       { id: 2, manualAttrs: { 'Chuck size': ['1/2 in'] } },
     ]);
 
-    const [aliasStatus, aliasBody] = await send(s, 'POST', {
+    const [wireStatus, wireBody] = await send(s, 'POST', {
       lotId: 3,
       name: 'Wire Gauge',
       value: '1/0',
     });
-    expect(aliasStatus).toBe(200);
-    expect(aliasBody.lots).toEqual([{ id: 3, manualAttrs: { Gauge: ['1/0'] } }]);
+    expect(wireStatus).toBe(200);
+    expect(wireBody.lots).toEqual([{ id: 3, manualAttrs: { 'Wire Gauge': ['1/0'] } }]);
 
     const [delStatus, delBody] = await send(s, 'DELETE', {
       lotId: 2,

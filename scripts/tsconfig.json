@@ -1,0 +1,6 @@
+{
+  // Maintenance scripts: Bun, like the server. Its own file so oxlint's type-aware rules see the
+  // repo's strict compiler options here too.
+  "extends": "../src/server/tsconfig.json",
+  "include": [".", "../src/shared"]
+}

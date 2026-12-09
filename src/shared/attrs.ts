@@ -176,7 +176,7 @@ function splitDescValues(raw: string): string[] {
  * from the end of the description to collect the contiguous trailing run of valid fields, requiring
  * at least {@link MIN_DESC_SPEC_FIELDS} entries so isolated prose colons are ignored.
  */
-function extractDescriptionAttrs(description: Nullable<string>): Attrs {
+export function extractDescriptionAttrs(description: Nullable<string>): Attrs {
   const out: Attrs = {};
   const text = description?.trim();
   if (!text) {

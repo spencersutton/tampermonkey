@@ -11,12 +11,13 @@
     "dev": "vite",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
+    "prepare": "git config core.hooksPath .githooks",
     "server": "bun src/server/main.ts",
     "server:watch": "bun --watch src/server/main.ts",
     "test": "npm run test:web; web=$?; npm run test:server && exit $web",
     "test:server": "bun test ./tests/server/",
     "test:web": "node --test 'tests/*.test.mjs'",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p src/server/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/server/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
     "watch": "bun scripts/watch.ts"
   },
   "dependencies": {

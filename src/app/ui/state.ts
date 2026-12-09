@@ -240,7 +240,7 @@ export function toggleHideItemType(
   hideItemType(type, from, temporary);
   return true;
 }
-function hideItemType(type: string, from?: EventTarget | null, temporary = false) {
+export function hideItemType(type: string, from?: EventTarget | null, temporary = false) {
   if (temporary) {
     const next = hideItemTypeView(storedView.value, type);
     keepScrollAnchor(from, () => setSetting(KEYS.view, next));

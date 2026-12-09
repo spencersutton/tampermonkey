@@ -62,8 +62,9 @@ const server = Bun.serve({
     '/api/choose': {
       POST: async req => {
         const { key, choice } = (await req.json()) as { key: string; choice: string };
-        const [check]: { ok: boolean }[] = await sql`SELECT lower(${choice}) = ${key} AS ok`;
-        if (!check.ok) {
+        const [check]: ({ ok: boolean } | undefined)[] =
+          await sql`SELECT lower(${choice}) = ${key} AS ok`;
+        if (!check?.ok) {
           return Response.json(
             { error: 'Choice must match the group ignoring case' },
             { status: 400 },

@@ -6,7 +6,7 @@ import { createTestServer } from './vite.mjs';
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { brandModelKey, groupLots, ItemIndex, ItemTypeIndex, itemsMatch, setGroups } =
+const { brandModelKey, groupLots, ItemIndex, ItemTypeIndex, setGroups } =
   await vite.ssrLoadModule('/src/shared/identity.ts');
 
 const LATER = 4_000_000_000_000;
@@ -21,6 +21,11 @@ const item = (id, title = 'Cordless drill', fields = {}) => ({
   endsAt: LATER,
   ...fields,
 });
+/** Whether two items (in the same condition) group together. */
+const itemsMatch = (a, b) => {
+  const groups = groupLots([a, b]);
+  return groups.get(a.id) === groups.get(b.id);
+};
 
 test('identity keys collapse case and whitespace, keep model punctuation, and need both fields', () => {
   assert.equal(
@@ -39,7 +44,6 @@ test('identity matches ignore titles, case and whitespace but not model punctuat
     itemsMatch(
       first,
       item(2, 'Completely different 99-pack', { brand: ' ACME ', model: ' d-100 ' }),
-      100,
     ),
   );
   for (const change of [
@@ -48,18 +52,15 @@ test('identity matches ignore titles, case and whitespace but not model punctuat
     { model: 'D100' },
     { model: '100-D' },
   ]) {
-    assert.equal(itemsMatch(first, item(2, undefined, change), 50), false, JSON.stringify(change));
+    assert.equal(itemsMatch(first, item(2, undefined, change)), false, JSON.stringify(change));
   }
   for (const change of [{ brand: null }, { model: null }, { brand: '   ' }]) {
     const partial = item(2, undefined, change);
-    assert.ok(itemsMatch(first, partial, 100), JSON.stringify(change));
-    assert.ok(itemsMatch(partial, first, 100), JSON.stringify(change));
+    assert.ok(itemsMatch(first, partial), JSON.stringify(change));
+    assert.ok(itemsMatch(partial, first), JSON.stringify(change));
   }
   const noBrand = { brand: null };
-  assert.equal(
-    itemsMatch(item(1, 'Drill Qty 2', noBrand), item(2, 'Drill Qty 3', noBrand), 50),
-    false,
-  );
+  assert.equal(itemsMatch(item(1, 'Drill Qty 2', noBrand), item(2, 'Drill Qty 3', noBrand)), false);
 });
 
 test('grouping keeps known models separate even when an unknown title matches both', () => {
@@ -94,12 +95,12 @@ test('title fallback ignores case and order but never differing numbers', () => 
 
 test('"Qty" only joins its number at the start of a word', () => {
   const noBrand = { brand: null };
-  assert.ok(itemsMatch(item(1, 'Drill qty.3', noBrand), item(2, 'Drill Qty 3', noBrand), 100));
+  assert.ok(itemsMatch(item(1, 'Drill qty.3', noBrand), item(2, 'Drill Qty 3', noBrand)));
   assert.equal(
-    itemsMatch(item(1, 'Drill xqty 3', noBrand), item(2, 'Drill qty 3', noBrand), 0),
+    itemsMatch(item(1, 'Drill xqty 3', noBrand), item(2, 'Drill qty 3', noBrand)),
     false,
   );
-  assert.ok(itemsMatch(item(1, 'Drill xqty 3', noBrand), item(2, 'Drill 3 xqty', noBrand), 100));
+  assert.ok(itemsMatch(item(1, 'Drill xqty 3', noBrand), item(2, 'Drill 3 xqty', noBrand)));
 });
 
 test('title fallback uses a fixed 90 percent threshold', () => {

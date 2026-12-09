@@ -511,7 +511,7 @@ function LotContent({
 }
 
 /** All attributes extracted from the lot title and description, regardless of dropdown facets. */
-function LotAttrs({
+export function LotAttrs({
   lot,
   description,
   onSelect,

@@ -15,7 +15,6 @@ const { AttrKey } = await vite.ssrLoadModule('/src/shared/attrs.ts');
 const {
   DEFAULT_VIEW,
   attrGroupsFromLots,
-  availableAttrGroups,
   computeView,
   computeFacets,
   contextualFacets,
@@ -281,9 +280,18 @@ test('a combined card leads with the best condition and notes a cheaper worse on
 
 test('contextual attributes stay hidden when unfiltered and surface with natural sort and disjunctive counts when narrowed', () => {
   const items = [
-    lot('Flexzilla 50 ft. 5/8 in. Garden Hose', { itemType: 'garden hose' }),
-    lot('Flexzilla 100 ft. 5/8 in. Garden Hose', { itemType: 'garden hose' }),
-    lot('Zero-G 25 ft. 3/4 in. Garden Hose', { itemType: 'garden hose' }),
+    lot('Flexzilla 50 ft. 5/8 in. Garden Hose', {
+      itemType: 'garden hose',
+      manualAttrs: { 'Hose length': ['50 ft'], 'Hose diameter': ['5/8 in'] },
+    }),
+    lot('Flexzilla 100 ft. 5/8 in. Garden Hose', {
+      itemType: 'garden hose',
+      manualAttrs: { 'Hose length': ['100 ft'], 'Hose diameter': ['5/8 in'] },
+    }),
+    lot('Zero-G 25 ft. 3/4 in. Garden Hose', {
+      itemType: 'garden hose',
+      manualAttrs: { 'Hose length': ['25 ft'], 'Hose diameter': ['3/4 in'] },
+    }),
     lot('8x10 Blue Area Rug', { itemType: 'area rug' }),
     lot('5x7 Gray Area Rug', { itemType: 'area rug' }),
   ];
@@ -327,11 +335,23 @@ test('contextual attributes stay hidden when unfiltered and surface with natural
 
 test('visible attributes include a "None" option for lots missing that attribute', () => {
   const items = [
-    lot('Flexzilla 50 ft. 5/8 in. Garden Hose', { itemType: 'garden hose' }),
-    lot('Flexzilla 100 ft. 5/8 in. Garden Hose', { itemType: 'garden hose' }),
-    lot('Zero-G 25 ft. 3/4 in. Garden Hose', { itemType: 'garden hose' }),
+    lot('Flexzilla 50 ft. 5/8 in. Garden Hose', {
+      itemType: 'garden hose',
+      manualAttrs: { 'Hose length': ['50 ft'], 'Hose diameter': ['5/8 in'] },
+    }),
+    lot('Flexzilla 100 ft. 5/8 in. Garden Hose', {
+      itemType: 'garden hose',
+      manualAttrs: { 'Hose length': ['100 ft'], 'Hose diameter': ['5/8 in'] },
+    }),
+    lot('Zero-G 25 ft. 3/4 in. Garden Hose', {
+      itemType: 'garden hose',
+      manualAttrs: { 'Hose length': ['25 ft'], 'Hose diameter': ['3/4 in'] },
+    }),
     lot('Heavy Duty Garden Hose', { itemType: 'garden hose' }),
-    lot('Flexible 5/8 in. Garden Hose', { itemType: 'garden hose' }),
+    lot('Flexible 5/8 in. Garden Hose', {
+      itemType: 'garden hose',
+      manualAttrs: { 'Hose diameter': ['5/8 in'] },
+    }),
   ];
   const all = computeFacets(items, now);
   const hoseView = { ...DEFAULT_VIEW, types: ['garden hose'] };
@@ -455,22 +475,31 @@ test('visible attributes include a "None" option for lots missing that attribute
 
 test('pinned attributes stay visible regardless of automatic criteria and sort by lot count', () => {
   const items = [
-    lot('10 AWG Welding Cable Red', { itemType: 'cable' }),
-    lot('12 AWG Welding Cable Blue', { itemType: 'cable' }),
-    lot('Heavy Duty Black Cable', { itemType: 'cable' }),
-    lot('Extra Long White Cable', { itemType: 'cable' }),
-    lot('Green Cable 500W', { itemType: 'cable' }),
-    lot('Yellow Cable', { itemType: 'cable' }),
-    lot('Orange Cable', { itemType: 'cable' }),
-    lot('Brown Cable', { itemType: 'cable' }),
-    lot('Gray Cable', { itemType: 'cable' }),
+    lot('10 AWG Welding Cable Red', {
+      itemType: 'cable',
+      manualAttrs: { Color: ['Red'], Gauge: ['10'] },
+    }),
+    lot('12 AWG Welding Cable Blue', {
+      itemType: 'cable',
+      manualAttrs: { Color: ['Blue'], Gauge: ['12'] },
+    }),
+    lot('Heavy Duty Black Cable', { itemType: 'cable', manualAttrs: { Color: ['Black'] } }),
+    lot('Extra Long White Cable', { itemType: 'cable', manualAttrs: { Color: ['White'] } }),
+    lot('Green Cable 500W', {
+      itemType: 'cable',
+      manualAttrs: { Color: ['Green'], Watts: ['500 Watts'] },
+    }),
+    lot('Yellow Cable', { itemType: 'cable', manualAttrs: { Color: ['Yellow'] } }),
+    lot('Orange Cable', { itemType: 'cable', manualAttrs: { Color: ['Orange'] } }),
+    lot('Brown Cable', { itemType: 'cable', manualAttrs: { Color: ['Brown'] } }),
+    lot('Gray Cable', { itemType: 'cable', manualAttrs: { Color: ['Gray'] } }),
   ];
   const all = computeFacets(items, now);
 
   // Unfiltered: automatic criteria hides all attributes, but pinned ones still appear sorted by lot count.
   const unfilteredCounts = run(items, DEFAULT_VIEW).facetCounts;
   assert.deepEqual(
-    availableAttrGroups(unfilteredCounts).map(g => [g.key, g.count]),
+    [...unfilteredCounts.attrLots].filter(([, n]) => n > 0).toSorted((a, b) => b[1] - a[1]),
     [
       ['color', 9],
       ['gauge', 2],
