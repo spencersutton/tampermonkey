@@ -104,7 +104,7 @@ function WatchStar({ lot }: { lot: Lot }) {
 }
 
 /** Watchlist toggle for the lot popup; hidden when the lot can't be watched. */
-export function WatchButton({ lot }: { lot: Lot }) {
+export function WatchButton({ lot, onToggle }: { lot: Lot; onToggle?: (() => void) | undefined }) {
   const pending = watchPending(lot.id);
   if (!canWatch(lot)) {
     return null;
@@ -115,7 +115,7 @@ export function WatchButton({ lot }: { lot: Lot }) {
       class="btn btn-text"
       aria-pressed={lot.is_watchlisted}
       disabled={pending}
-      onClick={() => void toggleWatch(lot.id)}
+      onClick={() => (onToggle ? onToggle() : void toggleWatch(lot.id))}
     >
       <Icon name={lot.is_watchlisted ? 'star' : 'starBorder'} />{' '}
       {lot.is_watchlisted ? 'On watchlist' : 'Add to watchlist'}

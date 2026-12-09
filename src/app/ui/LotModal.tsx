@@ -33,7 +33,7 @@ import { siteConditions } from '../server/conditions';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { addManualAttr, deleteManualAttr, fetchPastCloses } from '../server/source';
 import { toast } from '../server/toast';
-import { canWatch, toggleWatch } from '../server/watch';
+import { canWatch, toggleWatch, watchPending } from '../server/watch';
 import type { LotDetail, PastCloseDetail } from '../types';
 import { LoginLink } from './Auth';
 import { BrandModel } from './Brands';
@@ -46,6 +46,7 @@ import { ListingRow } from './ListingRow';
 import { LocationText, StandingBadge, TimeLeft, WatchButton } from './LotCard';
 import { CollapseRail } from './Sidebar/Collapsible';
 import {
+  closed,
   modal,
   modalActions,
   openId,
@@ -188,6 +189,19 @@ function LotContent({
     });
   };
 
+  const handleToggleWatch = () => {
+    if (!canWatch(lot) || watchPending(lot.id) || !getLot(lot.id)) {
+      return;
+    }
+    const unwatching = lot.is_watchlisted;
+    batch(() => {
+      void toggleWatch(lot.id);
+      if (unwatching && !closed.peek() && storedView.peek().mine === 'watch') {
+        advanceOrClose();
+      }
+    });
+  };
+
   const handleHideItemType = (temporary = false) => {
     const type = lot.itemType;
     if (!type) {
@@ -252,7 +266,7 @@ function LotContent({
       onPrev();
     } else if (e.key === 'w' && canWatch(lot)) {
       e.preventDefault();
-      void toggleWatch(lot.id);
+      handleToggleWatch();
     } else if (e.key === 'h' || (e.key === 'H' && e.shiftKey)) {
       e.preventDefault();
       if (e.shiftKey && row.hidden) {
@@ -439,7 +453,7 @@ function LotContent({
             >
               Open on Triangle Liquidators <Icon name="open" size={16} />
             </a>
-            <WatchButton lot={lot} />
+            <WatchButton lot={lot} onToggle={handleToggleWatch} />
             <button
               type="button"
               class="btn btn-text"

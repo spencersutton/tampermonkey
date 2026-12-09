@@ -20,9 +20,11 @@ const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
   '/src/app/server/settings.ts',
 );
+const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
 const { lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/view.ts');
-const { filteredOnly, modal, openId, rowOf } = await vite.ssrLoadModule('/src/app/ui/state.ts');
+const { closed, filteredOnly, modal, openId, rowOf } =
+  await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
 const { App } = await vite.ssrLoadModule('/src/app/ui/App.tsx');
 const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
@@ -103,9 +105,11 @@ beforeEach(() => {
   applySetting(KEYS.showHidden, false);
   applySetting(KEYS.hidden, {});
   lots.value = new Map();
+  closed.value = null;
   filteredOnly.value = false;
   modal.value = null;
   openId.value = null;
+  me.value = null;
 });
 
 test('slash jumps to the search box outside text fields', t => {
@@ -556,4 +560,178 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
     .props.onClick();
   assert.deepEqual(customHiddenTypes, ['drill']);
   assert.deepEqual(nextAfterType, [2, 2, 2, 2]);
+});
+
+test('unwatchlisting in the lot modal advances only on the watchlist page', async t => {
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    json: async () => ({}),
+    text: async () => '{}',
+  });
+  globalThis.window = { setInterval: () => 0 };
+  t.after(() => {
+    globalThis.fetch = prevFetch;
+    delete globalThis.window;
+  });
+
+  me.value = {
+    version: 'test',
+    app: { locked: false, password: false },
+    site: { loggedIn: true, email: 'a@b.c', name: 'Test' },
+  };
+
+  const makeLot = (id, is_watchlisted) =>
+    rawLot({
+      id,
+      auction_period: 'p1',
+      ends_at: new Date(Date.now() + id * 3_600_000).toISOString(),
+      is_watchlisted,
+    });
+
+  const renderLotContent = props => {
+    const dialog = LotModal(props);
+    const contentVnode = dialog.props.children;
+    contentVnode.__c = new Component(contentVnode.props);
+    contentVnode.__c.__h = [];
+    options.__r(contentVnode);
+    const rendered = contentVnode.type(contentVnode.props);
+    options.diffed(contentVnode);
+    options.unmount?.(contentVnode);
+    return rendered;
+  };
+
+  const clickWatch = tree => {
+    const watchVnode = nodes(tree).find(n => n.type?.name === 'WatchButton');
+    assert.ok(watchVnode);
+    const btn = watchVnode.type(watchVnode.props);
+    btn.props.onClick();
+  };
+
+  const pressW = tree => {
+    let prevented = false;
+    tree.props.onKeyDown({
+      key: 'w',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      repeat: false,
+      isComposing: false,
+      defaultPrevented: false,
+      target: null,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    return prevented;
+  };
+
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  // On a normal page, unwatchlisting does not advance.
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, mine: '' });
+  const lot1 = makeLot(1, true);
+  const lot2 = makeLot(2, true);
+  lots.value = new Map([
+    [1, lot1],
+    [2, lot2],
+  ]);
+  const moved = [];
+  clickWatch(
+    renderLotContent({
+      row: rowOf(lot1),
+      onClose: () => moved.push('close'),
+      onNext: () => moved.push('next'),
+    }),
+  );
+  await flush();
+  assert.equal(lots.value.get(1).is_watchlisted, false);
+  assert.deepEqual(moved, []);
+
+  // On the watchlist page, clicking the watch button to unwatch advances to next.
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, mine: 'watch' });
+  lots.value = new Map([
+    [1, makeLot(1, true)],
+    [2, makeLot(2, true)],
+  ]);
+  clickWatch(
+    renderLotContent({
+      row: rowOf(lots.value.get(1)),
+      onClose: () => moved.push('close'),
+      onNext: () => moved.push('next'),
+    }),
+  );
+  await flush();
+  assert.equal(lots.value.get(1).is_watchlisted, false);
+  assert.deepEqual(moved, ['next']);
+
+  // Pressing w on the watchlist page also unwatches and advances.
+  lots.value = new Map([
+    [1, makeLot(1, true)],
+    [2, makeLot(2, true)],
+  ]);
+  assert.equal(
+    pressW(
+      renderLotContent({
+        row: rowOf(lots.value.get(1)),
+        onClose: () => moved.push('close'),
+        onNext: () => moved.push('next'),
+      }),
+    ),
+    true,
+  );
+  await flush();
+  assert.equal(lots.value.get(1).is_watchlisted, false);
+  assert.deepEqual(moved, ['next', 'next']);
+
+  // Last lot falls back to onPrev; only lot closes.
+  lots.value = new Map([[2, makeLot(2, true)]]);
+  clickWatch(
+    renderLotContent({
+      row: rowOf(lots.value.get(2)),
+      onClose: () => moved.push('close'),
+      onPrev: () => moved.push('prev'),
+    }),
+  );
+  await flush();
+  assert.deepEqual(moved, ['next', 'next', 'prev']);
+
+  lots.value = new Map([[2, makeLot(2, true)]]);
+  clickWatch(
+    renderLotContent({
+      row: rowOf(lots.value.get(2)),
+      onClose: () => moved.push('close'),
+    }),
+  );
+  await flush();
+  assert.deepEqual(moved, ['next', 'next', 'prev', 'close']);
+
+  // Adding to watchlist while on the watchlist page does not advance.
+  lots.value = new Map([[3, makeLot(3, false)]]);
+  clickWatch(
+    renderLotContent({
+      row: rowOf(lots.value.get(3)),
+      onClose: () => moved.push('close'),
+      onNext: () => moved.push('next'),
+    }),
+  );
+  await flush();
+  assert.equal(lots.value.get(3).is_watchlisted, true);
+  assert.deepEqual(moved, ['next', 'next', 'prev', 'close']);
+
+  // On the Closed page (even if view.mine is still 'watch'), unwatchlisting does not advance or close.
+  closed.value = 'won';
+  lots.value = new Map([[4, makeLot(4, true)]]);
+  clickWatch(
+    renderLotContent({
+      row: rowOf(lots.value.get(4)),
+      onClose: () => moved.push('close'),
+      onNext: () => moved.push('next'),
+    }),
+  );
+  await flush();
+  assert.equal(lots.value.get(4).is_watchlisted, false);
+  assert.deepEqual(moved, ['next', 'next', 'prev', 'close']);
 });
