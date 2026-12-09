@@ -149,6 +149,7 @@ export interface ViewState {
   noBids: boolean; // only lots with 0 bids
   hasPastSales: boolean; // only lots with matching past sold closes
   multiUnit: boolean; // only lots with quantity > 1
+  excludeWatchlisted: boolean; // exclude lots on your watchlist
   ending: EndingId;
   mine: MineId;
   newSince: number | '12h' | null; // '12h' = rolling 12h window; number = epoch ms (saved search); not saved with searches
@@ -179,6 +180,7 @@ export const DEFAULT_VIEW: ViewState = {
   noBids: false,
   hasPastSales: false,
   multiUnit: false,
+  excludeWatchlisted: false,
   ending: '',
   mine: '',
   newSince: null,
@@ -238,6 +240,7 @@ export const activeFilterCount = (v: ViewState) =>
     v.noBids,
     v.hasPastSales,
     v.multiUnit,
+    v.excludeWatchlisted,
     v.ending,
     v.mine,
     v.newSince != null,
@@ -1153,6 +1156,7 @@ function makePredicates(
         (!v.noBids || lot.bid_count === 0) &&
         (!v.hasPastSales || pastPct != null) &&
         (!v.multiUnit || (qty != null && qty > 1)) &&
+        (!v.excludeWatchlisted || !lot.is_watchlisted) &&
         (!win || (endsAtMs(lot) >= win[0] && endsAtMs(lot) < win[1])) &&
         mine(lot)
       );
@@ -1552,6 +1556,7 @@ export function suggestName(v: ViewState, facets: Facets): string {
     v.noBids && '0 bids',
     v.hasPastSales && 'has past sales',
     v.multiUnit && 'multi-unit',
+    v.excludeWatchlisted && 'not watchlisted',
   ];
   return parts.filter(Boolean).join(' · ') || 'Saved search';
 }

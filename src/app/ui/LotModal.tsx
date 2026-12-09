@@ -196,7 +196,11 @@ function LotContent({
     const unwatching = lot.is_watchlisted;
     batch(() => {
       void toggleWatch(lot.id);
-      if (unwatching && !closed.peek() && storedView.peek().mine === 'watch') {
+      const view = storedView.peek();
+      if (
+        !closed.peek() &&
+        ((unwatching && view.mine === 'watch') || (!unwatching && view.excludeWatchlisted))
+      ) {
         advanceOrClose();
       }
     });

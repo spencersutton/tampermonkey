@@ -622,6 +622,15 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
           />
           <span>Multi-unit (Qty &gt; 1)</span>
         </label>
+        <label class={`check ${authed || view.excludeWatchlisted ? '' : 'zero'}`}>
+          <input
+            type="checkbox"
+            checked={view.excludeWatchlisted}
+            disabled={!authed && !view.excludeWatchlisted}
+            onChange={() => setView({ excludeWatchlisted: !view.excludeWatchlisted })}
+          />
+          <span>Exclude watchlisted</span>
+        </label>
       </Collapsible>
 
       <Collapsible id="f-location" title="Location">

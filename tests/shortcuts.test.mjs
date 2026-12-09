@@ -734,4 +734,22 @@ test('unwatchlisting in the lot modal advances only on the watchlist page', asyn
   await flush();
   assert.equal(lots.value.get(4).is_watchlisted, false);
   assert.deepEqual(moved, ['next', 'next', 'prev', 'close']);
+
+  // With excludeWatchlisted active, adding a lot to watchlist advances to next.
+  closed.value = null;
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, excludeWatchlisted: true });
+  lots.value = new Map([
+    [5, makeLot(5, false)],
+    [6, makeLot(6, false)],
+  ]);
+  clickWatch(
+    renderLotContent({
+      row: rowOf(lots.value.get(5)),
+      onClose: () => moved.push('close'),
+      onNext: () => moved.push('next'),
+    }),
+  );
+  await flush();
+  assert.equal(lots.value.get(5).is_watchlisted, true);
+  assert.deepEqual(moved, ['next', 'next', 'prev', 'close', 'next']);
 });

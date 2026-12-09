@@ -64,6 +64,7 @@ export function navToUrl(
   put('noBids', view.noBids ? 1 : null);
   put('hasPast', view.hasPastSales ? 1 : null);
   put('multiUnit', view.multiUnit ? 1 : null);
+  put('excludeWatchlisted', view.excludeWatchlisted ? 1 : null);
   for (const f of NUMBERS) {
     put(f, view[f]);
   }
@@ -104,6 +105,7 @@ export function navFromUrl(search: string): NavState | null {
     noBids: q.has('noBids') && q.get('noBids') !== '0',
     hasPastSales: q.has('hasPast') && q.get('hasPast') !== '0',
     multiUnit: q.has('multiUnit') && q.get('multiUnit') !== '0',
+    excludeWatchlisted: q.has('excludeWatchlisted') && q.get('excludeWatchlisted') !== '0',
     ...Object.fromEntries(NUMBERS.map(f => [f, num(f)])),
     ending: q.get('ending') ?? undefined,
     mine: q.get('mine') ?? undefined,

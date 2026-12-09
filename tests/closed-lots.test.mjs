@@ -402,7 +402,9 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   const { pastConditionSummary, pastPrice } = await vite.ssrLoadModule('/src/app/logic/catalog.ts');
   const { closingSoonLots } = await vite.ssrLoadModule('/src/app/logic/bid.ts');
   const { groupPendingPickups } = await vite.ssrLoadModule('/src/app/logic/closed.ts');
-  const { computeView, DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+  const { activeFilterCount, computeFacets, computeView, DEFAULT_VIEW } =
+    await vite.ssrLoadModule('/src/app/logic/view.ts');
+  const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
   const { navFromUrl, navToUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');
   const { countFilterMatches } = await vite.ssrLoadModule('/src/shared/filters.ts');
 
@@ -518,6 +520,31 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
     [10],
   );
   assert.deepEqual(
+    computeView(
+      [lotA, lotB],
+      { ...DEFAULT_VIEW, excludeWatchlisted: true },
+      'Raleigh',
+      ex,
+      now,
+    ).rows.map(r => r.lot.id),
+    [11],
+  );
+  assert.equal(activeFilterCount({ ...DEFAULT_VIEW, excludeWatchlisted: true }), 1);
+  assert.deepEqual(
+    chipsFor(
+      { ...DEFAULT_VIEW, excludeWatchlisted: true },
+      computeFacets([lotA, lotB], now),
+      'Raleigh',
+    ),
+    [
+      {
+        key: 'excludeWatchlisted',
+        label: 'Exclude watchlisted',
+        remove: { excludeWatchlisted: false },
+      },
+    ],
+  );
+  assert.deepEqual(
     computeView([lotA, lotB], { ...DEFAULT_VIEW, retailPctMax: 20 }, 'Raleigh', ex, now).rows.map(
       r => r.lot.id,
     ),
@@ -536,7 +563,14 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
 
   // URL round-trip for quick filters
   const url = navToUrl({
-    view: { ...DEFAULT_VIEW, noBids: true, hasPastSales: true, multiUnit: true, retailPctMax: 25 },
+    view: {
+      ...DEFAULT_VIEW,
+      noBids: true,
+      hasPastSales: true,
+      multiUnit: true,
+      excludeWatchlisted: true,
+      retailPctMax: 25,
+    },
     page: 1,
     openId: null,
     closed: null,
@@ -546,6 +580,7 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   assert.equal(parsed.view.noBids, true);
   assert.equal(parsed.view.hasPastSales, true);
   assert.equal(parsed.view.multiUnit, true);
+  assert.equal(parsed.view.excludeWatchlisted, true);
   assert.equal(parsed.view.retailPctMax, 25);
 
   // Live regex preview count

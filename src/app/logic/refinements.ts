@@ -136,6 +136,13 @@ export function chipsFor(v: ViewState, facets: Facets, pickup: string): Chip[] {
   if (v.multiUnit) {
     chips.push({ key: 'multiUnit', label: 'Multi-unit (Qty > 1)', remove: { multiUnit: false } });
   }
+  if (v.excludeWatchlisted) {
+    chips.push({
+      key: 'excludeWatchlisted',
+      label: 'Exclude watchlisted',
+      remove: { excludeWatchlisted: false },
+    });
+  }
   if (v.ending) {
     chips.push({
       key: 'ending',
