@@ -611,11 +611,24 @@ test('location is one pickup choice, each counted regardless of the current one'
       },
     };
   };
-  const counts = { anywhere: 4, reachable: 3, Raleigh: 2, Anderson: 2 };
+  const counts = {
+    anywhere: 4,
+    reachable: 3,
+    pickupOnly: new Map([['Anderson', 1]]),
+    Raleigh: 2,
+    Anderson: 2,
+  };
   assert.deepEqual(choose({}), { titles: ['Drill', 'Planer', 'Sander', 'Saw'], counts });
   // Available at my pickup location: there already, or transferable (not pickup-only elsewhere).
   assert.deepEqual(choose({ reachable: true }), { titles: ['Drill', 'Sander', 'Saw'], counts });
   assert.deepEqual(choose({ locations: ['Anderson'] }), { titles: ['Planer', 'Sander'], counts });
+  // At Anderson only, and can't be transferred to my pickup location.
+  assert.deepEqual(choose({ locations: ['Anderson'], pickupOnly: true }), {
+    titles: ['Planer'],
+    counts,
+  });
+  assert.equal(navFromUrl('?location=Anderson&pickupOnly=1').view.pickupOnly, true);
+  assert.equal(normalizeView({ pickupOnly: true }).pickupOnly, false); // needs a location
 
   // Older views that combined choices map onto one.
   assert.deepEqual(normalizeView({ locations: ['Anderson'], reachable: true }).locations, []);
