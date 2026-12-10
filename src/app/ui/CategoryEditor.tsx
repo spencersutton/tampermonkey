@@ -22,6 +22,7 @@ import {
 import { newCategoryId } from '../logic/categoryTree';
 import {
   categoryId,
+  categoryOf,
   categoryPath,
   compareCategoryNames,
   customCategoryValue,
@@ -56,10 +57,13 @@ const toDraft = (c: CustomCategory): Draft => ({
  */
 export function CategoryEditor({
   lots,
+  visibleCategories = [],
   initialCategory,
   onClose,
 }: {
   lots: Lot[];
+  /** The catalog's selected categories; when set, only their item types are suggested. */
+  visibleCategories?: readonly string[];
   initialCategory?: string | undefined;
   onClose: () => void;
 }) {
@@ -100,8 +104,14 @@ export function CategoryEditor({
   const descriptions = lotDescriptions.value;
   const catalogAttrs = useMemo(() => attrGroupsFromLots(lots, descriptions), [lots, descriptions]);
 
-  // Open lots of each item type, sorted most common first.
-  const typeCounts = useMemo(() => countItemTypes(lots), [lots]);
+  // Open lots of each item type in the visible categories, sorted most common first.
+  const typeCounts = useMemo(() => {
+    if (!visibleCategories.length) {
+      return countItemTypes(lots);
+    }
+    const visible = visibleCategories.toSet();
+    return countItemTypes(lots.filter(l => visible.has(categoryOf(l, initial).value)));
+  }, [lots, visibleCategories, initial]);
   const typeSuggestions = useMemo(
     () =>
       typeCounts
