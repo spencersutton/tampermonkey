@@ -16,6 +16,7 @@ import {
   filterClosedLots,
   groupPendingPickups,
   isPendingPickup,
+  pickupStatusLabel,
   relistedRowsFor,
 } from '../logic/closed';
 import type { Row } from '../logic/rows';
@@ -266,7 +267,7 @@ function ClosedRow(props: {
           </a>
           <span class="muted small">
             {c.location_name} · Lot #{c.lot_number}
-            {c.fulfillment_status && ` · ${c.fulfillment_status}`}
+            {pickupStatusLabel(c) && ` · ${pickupStatusLabel(c)}`}
             {c.collect_by_date &&
               ` · collect by ${format.shortDate(collectByDate(c.collect_by_date))}`}
             {relisted && (

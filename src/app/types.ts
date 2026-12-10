@@ -24,7 +24,8 @@ export interface ClosedLot {
   final_price: number;
   hero_image: string | null; // path on the CDN
   user_id: number;
-  fulfillment_status?: string; // won lots only; "Picked Up" in every capture
+  item_status?: string; // won lots: "won", "awaiting_payment" or "picked_up" (since Dec 2026)
+  fulfillment_status?: string; // won lots, before item_status: e.g. "Picked Up"
   collect_by_date?: string | null; // won lots only; YYYY-MM-DD
   // Added by the tlx server's proxy:
   brand?: Nullable<string>; // saved identity, when it has one

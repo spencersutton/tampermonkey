@@ -57,13 +57,31 @@ export function closedTotals(lots: ClosedLot[], pickup: string): { bids: number;
   };
 }
 
-/** Whether a won lot has not yet been picked up. */
-export function isPendingPickup(c: ClosedLot): boolean {
-  const status = c.fulfillment_status?.trim().toLowerCase() ?? '';
-  if (status) {
-    return status !== 'picked up' && status !== 'cancelled' && status !== 'canceled';
+/**
+ * A won lot's pickup status, lowercase with underscores ("won", "awaiting_payment", "picked_up"),
+ * from the site's `item_status` or its older `fulfillment_status` ("Picked Up"); empty if neither.
+ */
+export const pickupStatus = (c: ClosedLot): string =>
+  (c.item_status ?? c.fulfillment_status ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+
+/** How pickupStatus reads on a Won row, or null when it says nothing beyond "won". */
+export function pickupStatusLabel(c: ClosedLot): string | null {
+  const status = pickupStatus(c);
+  if (!status || status === 'won') {
+    return null;
   }
-  return Boolean(c.collect_by_date);
+  const words = status.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Whether a won lot still has to be collected: not picked up or cancelled, with a collect-by date
+ * (lots from before the site set one are long gone).
+ */
+export function isPendingPickup(c: ClosedLot): boolean {
+  return (
+    !['picked_up', 'cancelled', 'canceled'].includes(pickupStatus(c)) && Boolean(c.collect_by_date)
+  );
 }
 
 export interface PickupGroup {
