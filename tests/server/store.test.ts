@@ -670,6 +670,24 @@ describe('settings and sessions', () => {
     expect(await reopened.filterTypes()).toEqual(['drill', 'phone case']);
   });
 
+  test('hidden lots survive their lot closing (no foreign key to open lots)', async () => {
+    const schema = db.nextSchema();
+    const store = await db.openStore(schema);
+    await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 })]);
+    // A stray FK once added by hand cascaded hidden entries away on close and
+    // then rejected the client's next hidden-lots sync.
+    await store.sql.unsafe(
+      'ALTER TABLE hidden_lots ADD CONSTRAINT hidden_lots_lots_fk FOREIGN KEY (lot_id) REFERENCES lots(id) ON DELETE CASCADE',
+    );
+    const reopened = await db.openStore(schema);
+    const hidden = { '1': { ts: Date.now() }, '2': { ts: Date.now() } };
+    await reopened.putSetting(KEYS.hidden, hidden);
+    await reopened.replaceAll([rawLot({ id: 2 })]);
+    expect(await reopened.hiddenLots()).toEqual(hidden);
+    await reopened.putSetting(KEYS.hidden, { ...hidden, '3': { ts: Date.now() } });
+    expect(Object.keys(await reopened.hiddenLots())).toEqual(['1', '2', '3']);
+  });
+
   test('hiddenLots is stored in its own hidden_lots table with revision tracking', async () => {
     const store = await db.openStore();
     expect(await store.setting(KEYS.hidden)).toBeUndefined();
