@@ -141,7 +141,7 @@ function Switch({
   );
 }
 
-/** Regex title filters, item type filters, and the list of manually hidden lots. */
+/** Regex title/brand filters, item type filters, and the list of manually hidden lots. */
 export function HideFilterSection({
   matchCounts,
   typeMatchCounts,
@@ -195,22 +195,21 @@ export function HideFilterSection({
     .filter(t => !filteredSet.has(t.trim().toLowerCase()));
   const catalog = lots.value;
   const now30 = clock(EVERY_30_SECONDS);
-  const openTitles = useMemo(
+  const openLots = useMemo(
     () =>
       catalog
         .values()
         .filter(l => endsAtMs(l) > now30)
-        .map(l => l.title)
         .toArray(),
     [catalog, now30],
   );
   const draftPreview = useMemo(
-    () => (input.trim() ? countFilterMatches(input, openTitles) : undefined),
-    [input, openTitles],
+    () => (input.trim() ? countFilterMatches(input, openLots) : undefined),
+    [input, openLots],
   );
   const prunePlan = useMemo(
-    () => (openTitles.length && words.length ? pruneRedundantFilters(words, openTitles) : null),
-    [words, openTitles],
+    () => (openLots.length && words.length ? pruneRedundantFilters(words, openLots) : null),
+    [words, openLots],
   );
   const redundantCount = prunePlan?.removed.length ?? 0;
 
@@ -233,7 +232,8 @@ export function HideFilterSection({
     toast('good', `Removed ${format.plural(prunePlan.removed.length, 'redundant filter')}`);
   };
 
-  let patternHelp = 'Case-insensitive, whole words: \\b(?:pattern)\\b.';
+  let patternHelp =
+    'Case-insensitive, whole words in the title (\\b(?:pattern)\\b) or the whole brand.';
   let patternHelpBad = false;
   if (inputError) {
     patternHelp = inputError;

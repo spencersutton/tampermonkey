@@ -18,7 +18,7 @@ export interface Row {
   total: number;
   retailPct: number | null;
   pastPct: number | null; // current bid as a share of usual past sold median
-  matched: string | null; // regex filter that matched the title
+  matched: string | null; // regex filter that matched the title or brand
   hidden: boolean;
   others: Row[]; // listings of the same item folded into this card (best condition, then cheapest, first)
   cheaper: Row | null; // the cheapest of `others` in a worse condition that costs less than this lot
@@ -37,15 +37,18 @@ export interface Exclusions {
 }
 
 /**
- * The filter words whose regex matches a lot's title (in filter order), cached by title until the
- * filter words change, so view changes don't re-run every regex on every lot.
+ * The filter words whose regex matches a lot's title or brand (in filter order), cached by title
+ * and brand until the filter words change, so view changes don't re-run every regex on every lot.
  */
 export const lotMatcher = memoLast((words: string[]) => {
   const compiled = buildRegexes(words);
-  const byTitle = memoize((title: string) =>
-    compiled.filter(f => filterMatches(f, title)).map(({ word }) => word),
-  );
-  return (lot: Lot) => byTitle(lot.title);
+  const byKey = memoize((key: string) => {
+    const cut = key.indexOf('\n');
+    const brand = key.slice(0, cut);
+    const title = key.slice(cut + 1);
+    return compiled.filter(f => filterMatches(f, { title, brand })).map(({ word }) => word);
+  });
+  return (lot: Lot) => byKey(`${lot.brand?.trim() ?? ''}\n${lot.title}`);
 });
 
 const typeFilterSet = memoLast((types: readonly string[]) =>

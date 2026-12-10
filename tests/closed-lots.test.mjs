@@ -615,8 +615,16 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   assert.equal(parsed.view.retailPctMax, 25);
 
   // Live regex preview count
-  assert.equal(countFilterMatches('drill', ['Alpha Drill', 'Beta Saw']), 1);
-  assert.equal(countFilterMatches('[bad', ['Alpha Drill']), null);
+  assert.equal(countFilterMatches('drill', [{ title: 'Alpha Drill' }, { title: 'Beta Saw' }]), 1);
+  assert.equal(countFilterMatches('[bad', [{ title: 'Alpha Drill' }]), null);
+  // Brands must match the whole pattern.
+  const branded = [
+    { title: 'Earbuds', brand: 'Sony' },
+    { title: 'Phone', brand: 'Sony Ericsson' },
+    { title: 'Cable', brand: null },
+  ];
+  assert.equal(countFilterMatches('sony', branded), 1);
+  assert.equal(countFilterMatches('sony.*', branded), 2);
 
   // Pickup grouping on Won lots
   const groups = groupPendingPickups(
