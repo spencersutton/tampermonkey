@@ -420,7 +420,10 @@ function LotContent({
               <div class="muted small">Current bid · {format.plural(lot.bid_count, 'bid')}</div>
             </div>
             <div>
-              <div class="total big" title={costBreakdown(lot.current_price, row.transferFee)}>
+              <div
+                class="total big"
+                title={costBreakdown(lot.current_price, row.transferFee, row.lotFee)}
+              >
                 ≈ {format.money(row.total)}
               </div>
               <div class="muted small">Estimated total</div>
@@ -971,7 +974,9 @@ function BidPanel({ row }: { row: Row }) {
   const error = maxBidError(value, n, min);
   const targetNum = parseNum(targetTotal);
   const calcBid =
-    targetNum != null && targetNum > 0 ? maxBidForTotal(targetNum, row.transferFee) : null;
+    targetNum != null && targetNum > 0
+      ? maxBidForTotal(targetNum, row.transferFee, row.lotFee)
+      : null;
 
   let hint = 'A max bid bids for you automatically, only as much as needed to keep you winning.';
   if (pending) {
@@ -1040,7 +1045,7 @@ function BidPanel({ row }: { row: Row }) {
         {calcBid != null && calcBid >= min && (
           <span>
             → max bid <b>{format.dollars(calcBid)}</b> (≈{' '}
-            {format.money(totalCost(calcBid, row.transferFee))}){' '}
+            {format.money(totalCost(calcBid, row.transferFee, row.lotFee))}){' '}
             <button type="button" class="btn-text" onClick={() => setValue(String(calcBid))}>
               Use {format.dollars(calcBid)}
             </button>

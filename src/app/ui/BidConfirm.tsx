@@ -63,8 +63,8 @@ export function BidConfirm({ req, row, pickup, onClose }: Props) {
           </div>
           <dl class="confirm-facts">
             <dt>{isMax ? 'Total if you win at your max' : 'Total if you win at this bid'}</dt>
-            <dd title={costBreakdown(amount, row.transferFee)}>
-              ≈ {format.money(totalCost(amount, row.transferFee))}
+            <dd title={costBreakdown(amount, row.transferFee, row.lotFee)}>
+              ≈ {format.money(totalCost(amount, row.transferFee, row.lotFee))}
             </dd>
             <dt>Current bid</dt>
             <dd>

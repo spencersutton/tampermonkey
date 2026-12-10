@@ -45,7 +45,7 @@ export const rawDetail = (patch = {}) => ({
   description: '',
   brand: '',
   model: null,
-  lot_fee: 0,
+  lot_fee: 1,
   bid_history: [],
   similar: [],
   ...patch,

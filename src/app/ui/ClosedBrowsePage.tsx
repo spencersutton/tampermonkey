@@ -10,7 +10,7 @@ import type {
   SoldFilter,
 } from '../../shared/closed';
 import { CDN } from '../../shared/constants';
-import { costBreakdown, totalCost } from '../../shared/cost';
+import { costBreakdown, DEFAULT_LOT_FEE, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { KEYS, lotHref } from '../../shared/keys';
 import { ms } from '../../shared/time';
@@ -925,6 +925,7 @@ function ClosedBrowseRow(props: {
   const now = Date.now();
   const badge = closedItemBadge(item, now);
   const fee = closedItemTransferFee(item.location, pickup);
+  const lotFee = item.lotFee ?? DEFAULT_LOT_FEE;
   const pct = closedRetailPct(item.price, item.retail);
   const href = item.auctionPeriod ? lotHref(item.auctionPeriod, item.id) : `#lot-${item.id}`;
   const click = openHandler(onOpen);
@@ -1022,8 +1023,8 @@ function ClosedBrowseRow(props: {
             )}
           </span>
           {showEstimatedTotal && (
-            <span class="muted small" title={costBreakdown(item.price!, fee)}>
-              ≈ {format.money(totalCost(item.price!, fee))}
+            <span class="muted small" title={costBreakdown(item.price!, fee, lotFee)}>
+              ≈ {format.money(totalCost(item.price!, fee, lotFee))}
             </span>
           )}
           <span class="muted small">
@@ -1218,6 +1219,7 @@ function ClosedLotModalContent({
   const now = Date.now();
   const badge = lot ? closedItemBadge(lot, now) : null;
   const fee = lot ? closedItemTransferFee(lot.location, pickup) : 0;
+  const lotFee = lot?.lotFee ?? DEFAULT_LOT_FEE;
   const pct = lot ? closedRetailPct(lot.price, lot.retail) : null;
   const description = lot?.description ? cleanDescription(lot.description) : '';
   const hasNav = Boolean(onPrev || onNext || position);
@@ -1439,8 +1441,8 @@ function ClosedLotModalContent({
               </div>
               {lot.price != null && lot.sold && badge !== 'removed' && (
                 <div>
-                  <div class="total big" title={costBreakdown(lot.price, fee)}>
-                    ≈ {format.money(totalCost(lot.price, fee))}
+                  <div class="total big" title={costBreakdown(lot.price, fee, lotFee)}>
+                    ≈ {format.money(totalCost(lot.price, fee, lotFee))}
                   </div>
                   <div class="muted small">Estimated total</div>
                 </div>

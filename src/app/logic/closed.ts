@@ -1,5 +1,5 @@
 import { TRANSFER_FEE } from '../../shared/constants';
-import { totalCost } from '../../shared/cost';
+import { DEFAULT_LOT_FEE, totalCost } from '../../shared/cost';
 import { endsAtMs } from '../../shared/lot';
 import type { ClosedLot } from '../types';
 import { makeRow, type Exclusions, type Row } from './view';
@@ -51,7 +51,9 @@ export function relistedRowsFor(
 export function closedTotals(lots: ClosedLot[], pickup: string): { bids: number; total: number } {
   return {
     bids: lots.sumBy(c => c.final_price),
-    total: lots.sumBy(c => totalCost(c.final_price, closedTransferFee(c, pickup))),
+    total: lots.sumBy(c =>
+      totalCost(c.final_price, closedTransferFee(c, pickup), c.lot_fee ?? DEFAULT_LOT_FEE),
+    ),
   };
 }
 

@@ -603,10 +603,7 @@ function without(
 }
 
 /** Root site category value of `cat`, or null if top-level custom. */
-function rootSiteCategory(
-  cat: CustomCategory,
-  cats: readonly CustomCategory[],
-): string | null {
+function rootSiteCategory(cat: CustomCategory, cats: readonly CustomCategory[]): string | null {
   const byValue = new Map(cats.map(c => [customCategoryValue(c), c]));
   const seen = new Set([customCategoryValue(cat)]);
   let parent = cat.parent;

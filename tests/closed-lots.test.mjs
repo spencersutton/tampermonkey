@@ -10,7 +10,8 @@ const { fetchClosed } = await vite.ssrLoadModule('/src/app/server/api.ts');
 const { loadDetail, lots: catalogLots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { openHandler } = await vite.ssrLoadModule('/src/app/ui/dom.ts');
 const { makeRow, SORTS } = await vite.ssrLoadModule('/src/app/logic/view.ts');
-const { preTaxCost, totalCost, costBreakdown } = await vite.ssrLoadModule('/src/shared/cost.ts');
+const { preTaxCost, totalCost, costBreakdown, maxBidForTotal } =
+  await vite.ssrLoadModule('/src/shared/cost.ts');
 const { ListingRow } = await vite.ssrLoadModule('/src/app/ui/ListingRow.tsx');
 const { LocationText, TimeLeft } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
 
@@ -156,13 +157,41 @@ test('lot links open in-app only for unhandled, unmodified primary clicks', () =
   assert.equal(opened, 1);
 });
 
-test('estimated costs use the supplied transfer fee', () => {
-  assert.equal(preTaxCost(100), 100 * 1.15 + 1);
-  assert.equal(preTaxCost(100, 8), 100 * 1.15 + 1 + 8);
-  assert.equal(totalCost(100), (100 * 1.15 + 1) * 1.0725);
-  assert.equal(totalCost(100, 8), (100 * 1.15 + 1 + 8) * 1.0725);
+test('estimated costs use the supplied transfer and lot fees', () => {
+  assert.equal(preTaxCost(100), 116);
+  assert.equal(preTaxCost(100, 8), 124);
+  assert.equal(totalCost(100), 124.41);
+  assert.equal(totalCost(100, 8), 132.99);
+  assert.equal(totalCost(100, 0, 2), 125.48);
   assert.match(costBreakdown(100, 8), /\$8\.00 transfer/);
+  assert.match(costBreakdown(100, 0, 2), /\$2\.00 lot fee/);
   assert.doesNotMatch(costBreakdown(100), /transfer/);
+});
+
+test('premium and tax are each rounded to the cent like an invoice', () => {
+  // 13 + 1.95 premium + 1 = 15.95; tax 1.156375 -> 1.16 (unrounded total would be 17.106375).
+  assert.equal(totalCost(13), 17.11);
+  // 7 + 1.05 + 1 = 9.05; tax 0.656125 -> 0.66.
+  assert.equal(totalCost(7), 9.71);
+  // 0.15 × 3 = 0.45 exactly, despite floating point.
+  assert.equal(preTaxCost(3), 4.45);
+});
+
+test('maxBidForTotal finds the largest whole-dollar bid within a target total', () => {
+  assert.equal(maxBidForTotal(124.41), 100);
+  assert.equal(maxBidForTotal(124.4), 99);
+  assert.equal(maxBidForTotal(132.99, 8), 100);
+  assert.equal(maxBidForTotal(125.48, 0, 2), 100);
+  assert.equal(maxBidForTotal(2), 0);
+  assert.equal(maxBidForTotal(0), 0);
+  assert.equal(maxBidForTotal(Number.NaN), 0);
+  for (let target = 2.31; target < 600; target += 0.37) {
+    for (const transfer of [0, 5]) {
+      const bid = maxBidForTotal(target, transfer);
+      assert.ok(totalCost(bid, transfer) <= target || bid === 0, `${target}: ${bid} fits`);
+      assert.ok(totalCost(bid + 1, transfer) > target, `${target}: ${bid + 1} doesn't fit`);
+    }
+  }
 });
 
 test('best deal (% of retail) includes buyers premium, lot fee, and applicable transfer fee', () => {
@@ -292,9 +321,7 @@ test('sortBy compares numbers numerically and relistedRowsFor sorts fractional t
       is_transferable: false,
       transfer_fee: 0,
     });
-  // totalCost(9) ≈ 12.172875, totalCost(10) ≈ 13.40625, totalCost(1) ≈ 2.305875
-  // Note: totalCost(10) = 13.40625 vs totalCost(9) = 12.172875; test fractional digits 12.2 vs 12.15
-  // Pick bids whose totals share the same integer part: bid 19 (24.506625) vs bid 19.2 (24.7533)
+  // Bids whose totals share the same integer part: 19 (≈ $24.51) vs 19.2 (≈ $24.75).
   const lots = new Map([
     [1, make(1, 19.2)],
     [2, make(2, 19)],

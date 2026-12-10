@@ -281,7 +281,10 @@ export const LotCard = memo(function LotCard({ row, group = null, isNew }: Props
             <span class="price" title="Current bid">
               {format.dollars(lot.current_price)}
             </span>
-            <span class="card-total" title={costBreakdown(lot.current_price, row.transferFee)}>
+            <span
+              class="card-total"
+              title={costBreakdown(lot.current_price, row.transferFee, row.lotFee)}
+            >
               ≈ {format.money(row.total)} total
             </span>
             <CardBidButton row={row} />

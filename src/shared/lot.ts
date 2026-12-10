@@ -60,6 +60,7 @@ export interface Lot extends RawLot {
   model?: Nullable<string>; // same cache semantics as brand
   description?: Nullable<string>; // same cache semantics as brand (cleaned by parseLotDescription)
   quantity?: Nullable<number>; // same cache semantics as brand (parsed by parseLotDescription)
+  lot_fee?: number | undefined; // the site's per-lot fee from the saved detail; absent until fetched (see DEFAULT_LOT_FEE)
   firstSeenAt?: number | undefined; // epoch ms when a full pull first saw this lot (0 = already there on the first pull)
   itemType?: string | undefined; // what the item is ("pressure washer"), named by the LLM or corrected manually; missing until assigned
   pastCloses?: { n: number; recent: PastClose[] } | undefined; // closed lots with the same or a similar name (most recent first); missing if none

@@ -48,6 +48,22 @@ describe('brands and models from lot details', () => {
     expect((await reopened.changes(before)).lots[0]).toMatchObject({ brand: 'Acme', model: 'D-1' });
   });
 
+  test('lot fees reach the catalog, and fill in once for details saved without one', async () => {
+    await store.saveLotDetail({ id: 1, brand: 'Acme', model: 'D-1', lot_fee: 2 });
+    await store.saveLotDetail({ id: 2, brand: 'Acme', model: 'D-2' });
+    let catalog = byId((await store.changes(0)).lots);
+    expect(catalog.get(1)?.lot_fee).toBe(2);
+    expect(catalog.get(2)).not.toHaveProperty('lot_fee');
+
+    const before = await store.seq();
+    await store.saveLotDetail({ id: 2, lot_fee: 3 });
+    await store.saveLotDetail({ id: 1, lot_fee: 5 }); // already known: kept
+    expect((await store.changes(before)).lots.map(l => l.id)).toEqual([2]);
+    catalog = byId((await store.changes(0)).lots);
+    expect(catalog.get(1)?.lot_fee).toBe(2);
+    expect(catalog.get(2)).toMatchObject({ brand: 'Acme', model: 'D-2', lot_fee: 3 });
+  });
+
   test('existing lot details are never overwritten by later site fetches', async () => {
     await store.saveLotDetail({ id: 1, brand: null, model: 'D-1', description: 'Initial' });
     const before = await store.seq();
@@ -194,7 +210,7 @@ describe('lot metadata', () => {
         [schema, 'lot_details'],
       )),
     ].map(r => (r as { column_name: string }).column_name);
-    expect(cols).toEqual(['lot_id', 'description', 'quantity', 'brand', 'model']);
+    expect(cols).toEqual(['lot_id', 'description', 'quantity', 'brand', 'model', 'lot_fee']);
     const idx = [
       ...(await store.sql.unsafe(
         'SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND indexname = $2',

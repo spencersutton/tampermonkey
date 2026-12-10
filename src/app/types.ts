@@ -29,5 +29,6 @@ export interface ClosedLot {
   // Added by the tlx server's proxy:
   brand?: Nullable<string>; // saved identity, when it has one
   model?: Nullable<string>;
+  lot_fee?: number | undefined; // from the saved detail, when known
   relisted?: number[] | undefined; // open lots of the same item
 }

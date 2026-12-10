@@ -39,6 +39,7 @@ export interface ClosedBrowseItem {
   model: string | null;
   quantity: number | null;
   description: string | null;
+  lotFee: number | null; // from the saved detail, when known
   itemType: string | null;
   thumb: string | null;
 }

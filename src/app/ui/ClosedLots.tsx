@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
-import { costBreakdown, totalCost } from '../../shared/cost';
+import { costBreakdown, DEFAULT_LOT_FEE, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 // The site's "Closed Auctions" pages (Won / Lost), shown in place of the grid.
@@ -238,6 +238,7 @@ function ClosedRow(props: {
 }) {
   const { lot: c, won, relisted, opening, onOpen } = props;
   const fee = closedTransferFee(c, pickupName.value);
+  const lotFee = c.lot_fee ?? DEFAULT_LOT_FEE;
   const [showRelisted, setShowRelisted] = useState(false);
   const href = lotHref(c.auction_period, c.lot_id);
   const click = openHandler(onOpen);
@@ -248,8 +249,8 @@ function ClosedRow(props: {
   let priceNote = <span class="muted small">sold for</span>;
   if (won) {
     priceNote = (
-      <span class="muted small" title={costBreakdown(c.final_price, fee)}>
-        ≈ {format.money(totalCost(c.final_price, fee))}
+      <span class="muted small" title={costBreakdown(c.final_price, fee, lotFee)}>
+        ≈ {format.money(totalCost(c.final_price, fee, lotFee))}
       </span>
     );
   }

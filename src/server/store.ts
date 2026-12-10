@@ -126,7 +126,7 @@ const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS closed_lots_pending ON closed_lots (final, ends_at)',
   'CREATE INDEX IF NOT EXISTS closed_lots_ends_at ON closed_lots (ends_at DESC NULLS LAST, id DESC)',
   `CREATE TABLE IF NOT EXISTS lot_details (
-    lot_id BIGINT PRIMARY KEY, description TEXT, quantity INTEGER, brand TEXT, model TEXT
+    lot_id BIGINT PRIMARY KEY, description TEXT, quantity INTEGER, brand TEXT, model TEXT, lot_fee DOUBLE PRECISION
   )`,
   'ALTER TABLE lot_details ADD COLUMN IF NOT EXISTS quantity INTEGER',
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS images',
@@ -135,7 +135,6 @@ const SCHEMA_STATEMENTS = [
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS title',
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS status',
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS current_price',
-  'ALTER TABLE lot_details DROP COLUMN IF EXISTS lot_fee',
   'ALTER TABLE lot_details DROP COLUMN IF EXISTS fetched_at',
   `CREATE TABLE IF NOT EXISTS manual_attrs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -393,7 +392,8 @@ const CLOSED_ORDER: Record<ClosedSort, string> = {
 const CLOSED_BROWSE_SELECT = `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at AS "endsAt",
   c.price, c.bid_count AS "bidCount", c.sold, c.final,
   k.label AS condition, p.name AS location, c.category,
-  cat.label AS "categoryLabel", c.retail, c.thumb, d.brand, d.model, d.quantity, d.description
+  cat.label AS "categoryLabel", c.retail, c.thumb, d.brand, d.model, d.quantity, d.description,
+  d.lot_fee AS "lotFee"
   FROM closed_lots c
   LEFT JOIN lot_details d ON d.lot_id = c.id
   LEFT JOIN categories cat ON cat.value = c.category
@@ -419,6 +419,7 @@ interface ClosedBrowseRow {
   model: string | null;
   quantity: number | null;
   description: string | null;
+  lotFee: number | null;
 }
 
 const BRAND_KEY_SQL = `lower(regexp_replace(btrim(d.brand), '\\s+', ' ', 'g'))`;
@@ -570,6 +571,7 @@ export interface Detail {
   description?: Nullable<string>;
   brand?: Nullable<string>;
   model?: Nullable<string>;
+  lot_fee?: Nullable<number>;
 }
 
 /** Ends at, as the epoch ms closed_lots keeps. */
@@ -1020,8 +1022,9 @@ export class Store {
         lotId: string | number;
         brand: string | null;
         model: string | null;
+        lotFee: number | null;
       }>(
-        'SELECT lot_id AS "lotId", brand, model FROM lot_details WHERE lot_id = ANY($1::bigint[])',
+        'SELECT lot_id AS "lotId", brand, model, lot_fee AS "lotFee" FROM lot_details WHERE lot_id = ANY($1::bigint[])',
         [ids],
         q,
       ),
@@ -1033,7 +1036,16 @@ export class Store {
         q,
       ),
     ]);
-    const byId = new Map(detailRows.map(r => [toInt(r.lotId), { brand: r.brand, model: r.model }]));
+    const byId = new Map(
+      detailRows.map(r => [
+        toInt(r.lotId),
+        {
+          brand: r.brand,
+          model: r.model,
+          ...(r.lotFee === null ? {} : { lot_fee: r.lotFee }),
+        },
+      ]),
+    );
     const titlesById = new Map(titleRows.map(r => [toInt(r.id), r.title]));
     for (const lot of list) {
       const id: unknown = lot[idField];
@@ -1065,15 +1077,22 @@ export class Store {
         model: string | null;
         description: string | null;
         quantity: number | null;
+        lotFee: number | null;
       }>(
-        'SELECT lot_id AS "lotId", brand, model, description, quantity FROM lot_details WHERE lot_id = ANY($1::bigint[])',
+        'SELECT lot_id AS "lotId", brand, model, description, quantity, lot_fee AS "lotFee" FROM lot_details WHERE lot_id = ANY($1::bigint[])',
         [ids],
         q,
       );
       const byId = new Map(
         rows.map(r => [
           toInt(r.lotId),
-          { brand: r.brand, model: r.model, description: r.description, quantity: r.quantity },
+          {
+            brand: r.brand,
+            model: r.model,
+            description: r.description,
+            quantity: r.quantity,
+            ...(r.lotFee === null ? {} : { lot_fee: r.lotFee }),
+          },
         ]),
       );
       for (const lot of list) {
@@ -1573,6 +1592,7 @@ export class Store {
         model: r.model,
         quantity: r.quantity,
         description: r.description,
+        lotFee: r.lotFee,
         itemType: null,
         thumb: r.thumb,
       };
@@ -1821,6 +1841,14 @@ export class Store {
     ).map(r => ({ id: toInt(r.id), auctionPeriod: r.auctionPeriod }));
   }
 
+  /** Mark an open lot changed so clients re-fetch it. */
+  private async bumpLotSeq(id: number, q: Queryable): Promise<void> {
+    const seq = (await this.int('seq', q)) + 1;
+    if (await this.run('UPDATE lots SET seq = $1 WHERE id = $2', [seq, id], q)) {
+      await this.setMeta('seq', seq, q);
+    }
+  }
+
   /** Whether a lot's detail is already saved. */
   async hasLotDetail(id: number): Promise<boolean> {
     return (await this.get('SELECT 1 FROM lot_details WHERE lot_id = $1', [id])) !== null;
@@ -1828,8 +1856,8 @@ export class Store {
 
   /**
    * Keep a lot's detail (RawLotDetail in src/shared/lot.ts) the first time it is seen, never
-   * overwriting an existing DB row. Returns the effective saved detail fields and whether a new row
-   * was inserted.
+   * overwriting an existing DB row (except to fill in a lot fee saved before it was kept). Returns
+   * the effective saved detail fields and whether a new row was inserted.
    */
   async saveLotDetail(d: Detail): Promise<{
     brand: string | null;
@@ -1850,7 +1878,18 @@ export class Store {
           [d.id],
           tx,
         );
+        const lotFee = typeof d.lot_fee === 'number' ? d.lot_fee : null;
         if (previous) {
+          if (
+            lotFee !== null &&
+            (await this.run(
+              'UPDATE lot_details SET lot_fee = $2 WHERE lot_id = $1 AND lot_fee IS NULL',
+              [d.id, lotFee],
+              tx,
+            ))
+          ) {
+            await this.bumpLotSeq(d.id, tx);
+          }
           return {
             brand: previous.brand,
             model: previous.model,
@@ -1863,18 +1902,15 @@ export class Store {
         const model = (d.model ?? '').trim() || null;
         const { description, quantity } = parseLotDescription(d.description);
         await this.run(
-          `INSERT INTO lot_details (lot_id, description, quantity, brand, model) VALUES ${valuePlaceholders(1, 5)}
+          `INSERT INTO lot_details (lot_id, description, quantity, brand, model, lot_fee) VALUES ${valuePlaceholders(1, 6)}
            ON CONFLICT (lot_id) DO NOTHING`,
-          [d.id, description, quantity, brand, model],
+          [d.id, description, quantity, brand, model, lotFee],
           tx,
         );
         if (await this.get('SELECT 1 FROM closed_lots WHERE id = $1', [d.id], tx)) {
           await this.bumpClosedRev(tx);
         }
-        const seq = (await this.int('seq', tx)) + 1;
-        if (await this.run('UPDATE lots SET seq = $1 WHERE id = $2', [seq, d.id], tx)) {
-          await this.setMeta('seq', seq, tx);
-        }
+        await this.bumpLotSeq(d.id, tx);
         return { brand, model, description, quantity, identityChanged: true };
       }),
     );

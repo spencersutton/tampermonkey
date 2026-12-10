@@ -24,7 +24,7 @@ export function ListingRow({ row, currentTitle, selected, showCondition = false,
         aria-current={selected ? 'true' : undefined}
         onClick={() => onOpen(lot)}
       >
-        <span class="price" title={costBreakdown(lot.current_price, row.transferFee)}>
+        <span class="price" title={costBreakdown(lot.current_price, row.transferFee, row.lotFee)}>
           {dollars(lot.current_price)} <span class="muted small">≈ {money(row.total)}</span>
         </span>
         <span class="muted small">

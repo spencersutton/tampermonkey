@@ -1,7 +1,7 @@
 import { dequal } from 'dequal';
 
 import { AttrKey, compareAttrValues, extractAttrs, type Attrs } from '../../shared/attrs';
-import { preTaxCost, totalCost } from '../../shared/cost';
+import { DEFAULT_LOT_FEE, preTaxCost, totalCost } from '../../shared/cost';
 // Catalog view: filters and sorting applied locally to the cached catalog.
 import { buildRegexes, filterMatches } from '../../shared/filters';
 import { isLotItemType } from '../../shared/itemtype';
@@ -27,6 +27,7 @@ export interface Row {
   lot: Lot;
   category: Lot['category']; // my custom category if one matches the item type, else the site's
   transferFee: number; // fee to get it to my pickup location (0 if already there)
+  lotFee: number; // the site's per-lot fee
   pickupOnly: boolean; // at another location and not transferable
   total: number;
   retailPct: number | null;
@@ -421,11 +422,13 @@ export function categoryOf(
 export function makeRow(lot: Lot, pickup: string, ex: Exclusions): Row {
   const elsewhere = lot.location.name !== pickup;
   const transferFee = elsewhere && lot.is_transferable ? lot.transfer_fee : 0;
+  const lotFee = lot.lot_fee ?? DEFAULT_LOT_FEE;
   let retailPct: number | null = null;
   if (lot.estimated_retail_price) {
     retailPct =
-      Math.round((preTaxCost(lot.current_price, transferFee) / lot.estimated_retail_price) * 100) /
-      100;
+      Math.round(
+        (preTaxCost(lot.current_price, transferFee, lotFee) / lot.estimated_retail_price) * 100,
+      ) / 100;
   }
   const past = pastPrice(lot);
   const pastPct =
@@ -438,8 +441,9 @@ export function makeRow(lot: Lot, pickup: string, ex: Exclusions): Row {
     lot,
     category: categoryOf(lot, ex.customCategories),
     transferFee,
+    lotFee,
     pickupOnly: elsewhere && !lot.is_transferable,
-    total: totalCost(lot.current_price, transferFee),
+    total: totalCost(lot.current_price, transferFee, lotFee),
     retailPct,
     pastPct,
     matched,
