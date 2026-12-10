@@ -381,9 +381,6 @@
 }
 
 .cat-type-suggestions {
-  max-height: 170px;
-  overflow-y: auto;
-  scrollbar-width: thin;
   border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
