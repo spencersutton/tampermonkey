@@ -7,6 +7,9 @@ import { createTestServer } from './vite.mjs';
 
 const servers = [];
 after(() => Promise.all(servers.map(server => server.close())));
+const patchServer = await createTestServer();
+servers.push(patchServer);
+const { applySettingPatch } = await patchServer.ssrLoadModule('/src/shared/settingPatch.ts');
 const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise(setImmediate);
 };
@@ -92,8 +95,9 @@ async function setup(t, values = {}) {
       return Response.json({ ...status, seq: 1, full: true, ids: null, lots: [] });
     if (path === '/api/settings') return Response.json({ values });
     if (path.startsWith('/api/settings/')) {
-      values[decodeURIComponent(path.slice('/api/settings/'.length))] = JSON.parse(init.body).value;
-      return Response.json({ rev: 1 });
+      const key = decodeURIComponent(path.slice('/api/settings/'.length));
+      values[key] = applySettingPatch(key, values[key], JSON.parse(init.body).patch);
+      return Response.json({ rev: 1, value: values[key] });
     }
     throw new Error(`Unexpected request: ${path}`);
   });
@@ -162,6 +166,28 @@ test('edits save directly to the server with timestamps encoded and no local cop
   assert.deepEqual(writes, []);
 });
 
+test('saves send only the change, so edits made meanwhile on another device survive', async t => {
+  const values = { filterWords: ['a'], hiddenLots: { 1: { ts: 1 } } };
+  const { settings, source, KEYS, requests } = await setup(t, values);
+  source.startCatalog();
+  await source.settingsReady;
+  // Another device adds a word and hides a lot before this tab hears about it.
+  values.filterWords = ['a', 'b'];
+  values.hiddenLots = { 1: { ts: 1 }, 2: { ts: 2 } };
+  settings.setSetting(KEYS.words, ['a', 'c']);
+  settings.setSetting(KEYS.hidden, {});
+  await settle();
+  assert.deepEqual(values.filterWords.toSorted(), ['a', 'b', 'c']);
+  assert.deepEqual(values.hiddenLots, { 2: { ts: 2 } });
+  assert.deepEqual(settings.getSetting(KEYS.words).toSorted(), ['a', 'b', 'c']);
+  assert.deepEqual(settings.getSetting(KEYS.hidden), { 2: { ts: 2 } });
+  const bodies = requests.filter(({ method }) => method === 'PUT').map(({ body }) => body);
+  assert.deepEqual(bodies, [
+    { patch: { put: [['c', 'c']], remove: [] } },
+    { patch: { put: [], remove: ['1'] } },
+  ]);
+});
+
 test('Update replaces only the chosen saved search and persists the latest draft and filters', async t => {
   const values = {
     tlxSavedSearches: [
@@ -203,9 +229,8 @@ test('Update replaces only the chosen saved search and persists the latest draft
   assert.equal(saved[0].view.search, 'brand:dewalt drill');
   assert.equal(controls().buttons[0].props.disabled, true);
   const request = requests.findLast(({ path }) => path === '/api/settings/tlxSavedSearches');
-  assert.deepEqual(request.body.value[0].view, expected);
-  assert.equal(request.body.value[0].lastViewedAt, before[0].lastViewedAt);
-  assert.deepEqual(values.tlxSavedSearches, request.body.value);
+  assert.deepEqual(request.body.patch, { put: [['drills', saved[0]]], remove: [] });
+  assert.deepEqual(values.tlxSavedSearches, saved);
 });
 
 test('Update detects sort-only and draft changes but ignores new-only and unavailable catalog modes', async t => {
@@ -346,7 +371,7 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
       return Response.json({ rev: serverRev, values: { filterWords: remoteWords } });
     }
     if (path === '/api/settings/filterWords' && init.method === 'PUT') {
-      const value = JSON.parse(init.body).value;
+      const value = applySettingPatch('filterWords', remoteWords, JSON.parse(init.body).patch);
       putOrder.push(['start', value]);
       if (putOrder.length === 1) {
         await new Promise(r => (releaseFirstPut = r));
@@ -354,7 +379,7 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
       serverRev += 1;
       remoteWords = value;
       putOrder.push(['end', value]);
-      return Response.json({ rev: serverRev });
+      return Response.json({ rev: serverRev, value });
     }
     throw new Error(`Unexpected request: ${path}`);
   });

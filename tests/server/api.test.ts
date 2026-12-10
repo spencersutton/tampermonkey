@@ -58,6 +58,22 @@ describe('/api/settings', () => {
     expect((await send('PUT', '/api/settings/x', { other: 1 })).status).toBe(400);
   });
 
+  test('patches merge into the saved value, and are validated after merging', async () => {
+    const { send } = await setup();
+    await send('PUT', '/api/settings/filterWords', { value: ['saw', 'drill'] });
+    const res = await send('PUT', '/api/settings/filterWords', {
+      patch: { put: [['bit', 'bit']], remove: ['saw'] },
+    });
+    expect(await res.json()).toEqual({ rev: 2, value: ['bit', 'drill'] });
+    expect(
+      (await send('PUT', '/api/settings/filterWords', { patch: { put: [['x', 1]], remove: [] } }))
+        .status,
+    ).toBe(400);
+    expect((await send('PUT', '/api/settings/filterWords', { patch: { put: 1 } })).status).toBe(
+      400,
+    );
+  });
+
   test('filterWords validates an array of strings and persists to filter_words', async () => {
     const { request, send, store } = await setup();
     expect(

@@ -40,6 +40,7 @@ import {
   type PastClose,
   type Standing,
 } from '../shared/lot';
+import { applySettingPatch, type SettingPatch } from '../shared/settingPatch';
 import { isRecord } from './json';
 import { CREATE_VIEWS_SQL } from './views';
 
@@ -233,6 +234,10 @@ type Param = string | number | boolean | null | number[] | string[];
 /** Bun.SQL returns BIGINT values as strings; convert back to JS number. */
 const toInt = (v: string | number): number => Number(v);
 const toOptInt = (v: string | number | null): number | null => (v === null ? null : Number(v));
+
+/** The strings in a setting value that should be a string array. */
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 
 function parseHiddenLots(value: unknown): [number, HiddenLot][] {
   if (!isRecord(value)) {
@@ -666,6 +671,7 @@ export class Store {
   private closedTypesCache: { rev: number; byId: Map<number, string> } | null = null;
   private lastStamp = 0;
   private catalogQueue: Promise<unknown> = Promise.resolve();
+  private settingsQueue: Promise<unknown> = Promise.resolve();
 
   private constructor(sql: SQL) {
     this.sql = sql;
@@ -678,6 +684,13 @@ export class Store {
   private serializeCatalog<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.catalogQueue.then(fn, fn);
     this.catalogQueue = run.catch(() => {});
+    return run;
+  }
+
+  /** Serialize setting writes, so a patch's read-modify-write never interleaves with another. */
+  private serializeSettings<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.settingsQueue.then(fn, fn);
+    this.settingsQueue = run.catch(() => {});
     return run;
   }
 
@@ -768,6 +781,25 @@ export class Store {
   private async int(key: string, q: Queryable = this.sql): Promise<number> {
     const v = await this.getMeta(key, q);
     return typeof v === 'number' ? Math.trunc(v) : 0;
+  }
+
+  /**
+   * Add one to a meta counter and return the new value. Atomic, so concurrent writers (including
+   * the view triggers) never hand out the same number, and they commit in counter order.
+   */
+  private async nextCounter(
+    key: 'seq' | 'settingsRev' | 'closedRev',
+    q: Queryable = this.sql,
+  ): Promise<number> {
+    const row = await this.get<{ value: string }>(
+      `INSERT INTO meta (key, value) VALUES ($1, '1')
+       ON CONFLICT (key) DO UPDATE
+       SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
+       RETURNING value`,
+      [key],
+      q,
+    );
+    return Number(row!.value);
   }
 
   async meta(q: Queryable = this.sql): Promise<CatalogMeta> {
@@ -1174,13 +1206,11 @@ export class Store {
       current.entries().filter(([i, v]) => !dequal(previous.get(i) ?? null, v)),
     );
     if (changed.size) {
-      const seq = (await this.int('seq', q)) + 1;
       await this.run(
         'UPDATE lots SET seq = $1 WHERE id = ANY($2::bigint[])',
-        [seq, [...changed.keys()]],
+        [await this.nextCounter('seq', q), [...changed.keys()]],
         q,
       );
-      await this.setMeta('seq', seq, q);
     }
     return changed;
   }
@@ -1276,19 +1306,22 @@ export class Store {
     if (!closedIds.length) {
       return;
     }
-    const seq = (await this.int('seq', q)) + 1;
-    const changes = await this.run(
-      'UPDATE lots SET seq = $1 WHERE id IN (SELECT lot_id FROM lot_past_closes WHERE closed_id = ANY($2::bigint[]))',
-      [seq, closedIds],
+    const touched = await this.all<{ lotId: string | number }>(
+      'SELECT DISTINCT lot_id AS "lotId" FROM lot_past_closes WHERE closed_id = ANY($1::bigint[])',
+      [closedIds],
       q,
     );
-    if (changes) {
-      await this.setMeta('seq', seq, q);
+    if (touched.length) {
+      await this.run(
+        'UPDATE lots SET seq = $1 WHERE id = ANY($2::bigint[])',
+        [await this.nextCounter('seq', q), touched.map(r => toInt(r.lotId))],
+        q,
+      );
     }
   }
 
   private async bumpClosedRev(q: Queryable): Promise<void> {
-    await this.setMeta('closedRev', (await this.int('closedRev', q)) + 1, q);
+    await this.nextCounter('closedRev', q);
   }
 
   /**
@@ -1299,7 +1332,6 @@ export class Store {
     const incoming = [...lots];
     return this.serializeCatalog(async () => {
       const old = await this.load();
-      let seq = await this.int('seq');
       const fresh = new Map(
         incoming.map(lot => {
           const prev = old.get(lot.id);
@@ -1321,20 +1353,16 @@ export class Store {
         .toArray(); // usually new, but may have been taken for closed
       return this.tx(async tx => {
         if (changed.length || gone.length) {
-          seq += 1;
-          await this.writeLots(changed, seq, tx);
+          await this.writeLots(changed, await this.nextCounter('seq', tx), tx);
           // Closing lots unhides them; delete explicitly (rather than via the
           // FK cascade) to know whether clients need the new hidden set.
           const unhidden = gone.length
             ? await this.run('DELETE FROM hidden_lots WHERE lot_id = ANY($1::bigint[])', [gone], tx)
             : 0;
           if (unhidden > 0) {
-            const rev = (await this.int('settingsRev', tx)) + 1;
-            await this.setMeta('hiddenLotsRev', rev, tx);
-            await this.setMeta('settingsRev', rev, tx);
+            await this.setMeta('hiddenLotsRev', await this.nextCounter('settingsRev', tx), tx);
           }
           await this.deleteLots(gone, tx);
-          await this.setMeta('seq', seq, tx);
         }
         if (gone.length || back.length) {
           if (back.length) {
@@ -1375,7 +1403,6 @@ export class Store {
    */
   async updateLots(fn: (lots: Lot[]) => void): Promise<number> {
     return this.serializeCatalog(async () => {
-      const seq = (await this.int('seq')) + 1;
       const old = await this.load();
       const lots = old
         .values()
@@ -1385,8 +1412,7 @@ export class Store {
       const changed = lots.filter(lot => !dequal(lot, old.get(lot.id)));
       if (changed.length) {
         await this.tx(async tx => {
-          await this.writeLots(changed, seq, tx);
-          await this.setMeta('seq', seq, tx);
+          await this.writeLots(changed, await this.nextCounter('seq', tx), tx);
         });
       }
       return changed.length;
@@ -1466,7 +1492,7 @@ export class Store {
         if (!changed) {
           return false;
         }
-        const seq = (await this.int('seq', tx)) + 1;
+        const seq = await this.nextCounter('seq', tx);
         await this.run(
           `UPDATE lots
               SET current_price = $1, ends_at = $2, status = $3, version = $4, bid_count = $5,
@@ -1489,7 +1515,6 @@ export class Store {
           ],
           tx,
         );
-        await this.setMeta('seq', seq, tx);
         return true;
       }),
     );
@@ -1817,9 +1842,12 @@ export class Store {
 
   /** Mark an open lot changed so clients re-fetch it. */
   private async bumpLotSeq(id: number, q: Queryable): Promise<void> {
-    const seq = (await this.int('seq', q)) + 1;
-    if (await this.run('UPDATE lots SET seq = $1 WHERE id = $2', [seq, id], q)) {
-      await this.setMeta('seq', seq, q);
+    if (await this.get('SELECT 1 FROM lots WHERE id = $1', [id], q)) {
+      await this.run(
+        'UPDATE lots SET seq = $1 WHERE id = $2',
+        [await this.nextCounter('seq', q), id],
+        q,
+      );
     }
   }
 
@@ -2103,10 +2131,6 @@ export class Store {
   }
 
   // -- settings ------------------------------------------------------------------------------------
-  private async filterWordsRev(q: Queryable = this.sql): Promise<number | null> {
-    const v = await this.getMeta('filterWordsRev', q);
-    return typeof v === 'number' ? Math.trunc(v) : null;
-  }
 
   /** All regex title filter patterns, sorted. */
   async filterWords(q: Queryable = this.sql): Promise<string[]> {
@@ -2132,11 +2156,6 @@ export class Store {
     }
   }
 
-  private async filterTypesRev(q: Queryable = this.sql): Promise<number | null> {
-    const v = await this.getMeta('filterTypesRev', q);
-    return typeof v === 'number' ? Math.trunc(v) : null;
-  }
-
   /** All globally filtered item types, sorted. */
   async filterTypes(q: Queryable = this.sql): Promise<string[]> {
     return (
@@ -2159,11 +2178,6 @@ export class Store {
         q,
       );
     }
-  }
-
-  private async hiddenLotsRev(q: Queryable = this.sql): Promise<number | null> {
-    const v = await this.getMeta('hiddenLotsRev', q);
-    return typeof v === 'number' ? Math.trunc(v) : null;
   }
 
   /** All hidden lots, keyed by lot id string. */
@@ -2196,11 +2210,6 @@ export class Store {
     );
   }
 
-  private async hiddenCategoriesRev(q: Queryable = this.sql): Promise<number | null> {
-    const v = await this.getMeta('hiddenCategoriesRev', q);
-    return typeof v === 'number' ? Math.trunc(v) : null;
-  }
-
   /** All hidden category values, sorted. */
   async hiddenCategories(q: Queryable = this.sql): Promise<string[]> {
     return (
@@ -2231,11 +2240,6 @@ export class Store {
         q,
       );
     }
-  }
-
-  private async customCategoriesRev(q: Queryable = this.sql): Promise<number | null> {
-    const v = await this.getMeta('customCategoriesRev', q);
-    return typeof v === 'number' ? Math.trunc(v) : null;
   }
 
   /** All custom categories with their item types and pinned attributes, sorted by id. */
@@ -2364,6 +2368,52 @@ export class Store {
     }
   }
 
+  /** Settings kept in tables of their own, each with the meta key of its revision. */
+  private tableSettings(): Readonly<
+    Record<
+      string,
+      {
+        rev: string;
+        read: (q: Queryable) => Promise<unknown>;
+        write: (value: unknown, q: Queryable) => Promise<void>;
+      }
+    >
+  > {
+    return {
+      [KEYS.words]: {
+        rev: 'filterWordsRev',
+        read: q => this.filterWords(q),
+        write: (v, q) => this.writeFilterWords(strings(v), q),
+      },
+      [KEYS.filterTypes]: {
+        rev: 'filterTypesRev',
+        read: q => this.filterTypes(q),
+        write: (v, q) => this.writeFilterTypes(strings(v), q),
+      },
+      [KEYS.hidden]: {
+        rev: 'hiddenLotsRev',
+        read: q => this.hiddenLots(q),
+        write: (v, q) => this.writeHiddenLots(parseHiddenLots(v), q),
+      },
+      [KEYS.hiddenCategories]: {
+        rev: 'hiddenCategoriesRev',
+        read: q => this.hiddenCategories(q),
+        write: (v, q) => this.writeHiddenCategories(strings(v), q),
+      },
+      [KEYS.customCategories]: {
+        rev: 'customCategoriesRev',
+        read: q => this.customCategories(q),
+        write: (v, q) => this.writeCustomCategories(parseCustomCategories(v), q),
+      },
+    };
+  }
+
+  /** A table-backed setting's revision, or null if it was never saved. */
+  private async tableRev(metaKey: string, q: Queryable = this.sql): Promise<number | null> {
+    const v = await this.getMeta(metaKey, q);
+    return typeof v === 'number' ? Math.trunc(v) : null;
+  }
+
   /** The settings revision and every setting changed after `since`. */
   async settings(since = 0): Promise<{ rev: number; values: Record<string, unknown> }> {
     const rev = await this.int('settingsRev');
@@ -2375,120 +2425,68 @@ export class Store {
     const values: Record<string, unknown> = Object.fromEntries(
       rows.map(r => [r.key, JSON.parse(r.value)]),
     );
-    const fwRev = await this.filterWordsRev();
-    if (fwRev !== null && fwRev > from) {
-      values[KEYS.words] = await this.filterWords();
-    }
-    const ftRev = await this.filterTypesRev();
-    if (ftRev !== null && ftRev > from) {
-      values[KEYS.filterTypes] = await this.filterTypes();
-    }
-    const hlRev = await this.hiddenLotsRev();
-    if (hlRev !== null && hlRev > from) {
-      values[KEYS.hidden] = await this.hiddenLots();
-    }
-    const hcRev = await this.hiddenCategoriesRev();
-    if (hcRev !== null && hcRev > from) {
-      values[KEYS.hiddenCategories] = await this.hiddenCategories();
-    }
-    const ccRev = await this.customCategoriesRev();
-    if (ccRev !== null && ccRev > from) {
-      values[KEYS.customCategories] = await this.customCategories();
+    for (const [key, table] of Object.entries(this.tableSettings())) {
+      const keyRev = await this.tableRev(table.rev);
+      if (keyRev !== null && keyRev > from) {
+        values[key] = await table.read(this.sql);
+      }
     }
     return { rev, values };
   }
 
-  async setting(key: string): Promise<unknown> {
-    if (key === KEYS.words) {
-      return (await this.filterWordsRev()) === null ? undefined : this.filterWords();
+  /** A setting's saved value (undefined if it was never saved). */
+  async setting(key: string, q: Queryable = this.sql): Promise<unknown> {
+    const table = this.tableSettings()[key];
+    if (table) {
+      return (await this.tableRev(table.rev, q)) === null ? undefined : table.read(q);
     }
-    if (key === KEYS.filterTypes) {
-      return (await this.filterTypesRev()) === null ? undefined : this.filterTypes();
-    }
-    if (key === KEYS.hidden) {
-      return (await this.hiddenLotsRev()) === null ? undefined : this.hiddenLots();
-    }
-    if (key === KEYS.hiddenCategories) {
-      return (await this.hiddenCategoriesRev()) === null ? undefined : this.hiddenCategories();
-    }
-    if (key === KEYS.customCategories) {
-      return (await this.customCategoriesRev()) === null ? undefined : this.customCategories();
-    }
-    const row = await this.get<{ value: string }>('SELECT value FROM settings WHERE key = $1', [
-      key,
-    ]);
+    const row = await this.get<{ value: string }>(
+      'SELECT value FROM settings WHERE key = $1',
+      [key],
+      q,
+    );
     return row ? JSON.parse(row.value) : undefined;
   }
 
-  /** Save a setting (last write wins) and return the new settings revision. */
+  /** Replace a setting's whole value and return the new settings revision. */
   async putSetting(key: string, value: unknown): Promise<number> {
-    if (key === KEYS.words) {
-      const words = Array.isArray(value)
-        ? value.filter((v): v is string => typeof v === 'string')
-        : [];
-      return this.tx(async tx => {
-        const rev = (await this.int('settingsRev', tx)) + 1;
-        await this.writeFilterWords(words, tx);
-        await this.setMeta('filterWordsRev', rev, tx);
-        await this.setMeta('settingsRev', rev, tx);
-        return rev;
-      });
-    }
-    if (key === KEYS.filterTypes) {
-      const types = Array.isArray(value)
-        ? value.filter((v): v is string => typeof v === 'string')
-        : [];
-      return this.tx(async tx => {
-        const rev = (await this.int('settingsRev', tx)) + 1;
-        await this.writeFilterTypes(types, tx);
-        await this.setMeta('filterTypesRev', rev, tx);
-        await this.setMeta('settingsRev', rev, tx);
-        return rev;
-      });
-    }
-    if (key === KEYS.hidden) {
-      const entries = parseHiddenLots(value);
-      return this.tx(async tx => {
-        const rev = (await this.int('settingsRev', tx)) + 1;
-        await this.writeHiddenLots(entries, tx);
-        await this.setMeta('hiddenLotsRev', rev, tx);
-        await this.setMeta('settingsRev', rev, tx);
-        return rev;
-      });
-    }
-    if (key === KEYS.hiddenCategories) {
-      const categories = Array.isArray(value)
-        ? value.filter((v): v is string => typeof v === 'string')
-        : [];
-      return this.tx(async tx => {
-        const rev = (await this.int('settingsRev', tx)) + 1;
-        await this.writeHiddenCategories(categories, tx);
-        await this.setMeta('hiddenCategoriesRev', rev, tx);
-        await this.setMeta('settingsRev', rev, tx);
-        return rev;
-      });
-    }
-    if (key === KEYS.customCategories) {
-      const categories = parseCustomCategories(value);
-      return this.tx(async tx => {
-        const rev = (await this.int('settingsRev', tx)) + 1;
-        await this.writeCustomCategories(categories, tx);
-        await this.setMeta('customCategoriesRev', rev, tx);
-        await this.setMeta('settingsRev', rev, tx);
-        return rev;
-      });
-    }
-    return this.tx(async tx => {
-      const rev = (await this.int('settingsRev', tx)) + 1;
+    return this.serializeSettings(() => this.tx(tx => this.writeSetting(key, value, tx)));
+  }
+
+  /**
+   * Apply a change to a setting's current value (see src/shared/settingPatch.ts), after `check`
+   * accepts the result. Returns the new settings revision and the value as saved.
+   */
+  async patchSetting(
+    key: string,
+    patch: SettingPatch,
+    check: (value: unknown) => void = () => {},
+  ): Promise<{ rev: number; value: unknown }> {
+    return this.serializeSettings(() =>
+      this.tx(async tx => {
+        const value = applySettingPatch(key, await this.setting(key, tx), patch);
+        check(value);
+        const rev = await this.writeSetting(key, value, tx);
+        return { rev, value: await this.setting(key, tx) };
+      }),
+    );
+  }
+
+  private async writeSetting(key: string, value: unknown, q: Queryable): Promise<number> {
+    const rev = await this.nextCounter('settingsRev', q);
+    const table = this.tableSettings()[key];
+    if (table) {
+      await table.write(value, q);
+      await this.setMeta(table.rev, rev, q);
+    } else {
       await this.run(
         `INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, rev = EXCLUDED.rev`,
         [key, JSON.stringify(value), rev],
-        tx,
+        q,
       );
-      await this.setMeta('settingsRev', rev, tx);
-      return rev;
-    });
+    }
+    return rev;
   }
 
   // -- app sessions --------------------------------------------------------------------------------

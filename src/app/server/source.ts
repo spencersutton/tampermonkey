@@ -2,8 +2,10 @@
 // the server pulls the full catalog, stores it, and records when each lot was
 // first seen; this module fetches what changed and syncs shared SERVER_KEYS settings.
 import { batch, signal } from '@preact/signals';
+import { dequal } from 'dequal';
 
 import { SERVER_KEYS } from '../../shared/keys';
+import { diffSetting } from '../../shared/settingPatch';
 import { ms } from '../../shared/time';
 import { mergeCatalogLots, mergeLotDetails, type PendingTypeEdit } from '../logic/catalog';
 import { errorMessage } from '../logic/util';
@@ -16,7 +18,7 @@ import {
   requestPull,
   saveItemType,
   saveManualAttr,
-  saveServerSetting,
+  patchServerSetting,
   type CatalogReply,
   type PullStatus,
 } from './api';
@@ -36,7 +38,7 @@ import {
   updateManualAttrs,
 } from './catalog';
 import { observableSet } from './reactive';
-import { applySetting, DEFAULTS, setSaveHook, type Key } from './settings';
+import { applySetting, DEFAULTS, getSetting, setSaveHook, type Key } from './settings';
 import { toast } from './toast';
 
 export { fetchPastCloses };
@@ -212,8 +214,14 @@ export const settingsReady = new Promise<void>(resolve => (markSettingsReady = r
 let settingsRev = 0;
 /** Per-key serialized save queues so rapid edits land in order and don't race with polling. */
 const pendingSaves = new Map<Key, { count: number; tail: Promise<void> }>();
+/** Each shared setting as the server last reported it; saves send their change from this. */
+const synced = new Map<Key, unknown>();
 
-/** Persist a shared setting (serialized per key) without keeping a browser copy or retry queue. */
+/**
+ * Persist a shared setting (serialized per key) without keeping a browser copy or retry queue. Only
+ * the change since the last synced value is sent, and the server merges it into what it holds, so
+ * edits made meanwhile on another device survive.
+ */
 function sendSetting(key: Key, value: unknown): Promise<void> {
   const entry = pendingSaves.getOrInsertComputed(key, () => ({
     count: 0,
@@ -222,9 +230,21 @@ function sendSetting(key: Key, value: unknown): Promise<void> {
   entry.count += 1;
   const run = async () => {
     try {
-      const res = await saveServerSetting(key, value);
+      const patch = diffSetting(key, synced.has(key) ? synced.get(key) : DEFAULTS[key], value);
+      if (!patch) {
+        return;
+      }
+      const res = await patchServerSetting(key, patch);
       if (typeof res.rev === 'number' && res.rev === settingsRev + 1) {
         settingsRev = res.rev;
+      }
+      if ('value' in res) {
+        synced.set(key, res.value);
+        // Show what the merge kept from other devices, unless this tab has changed it again since.
+        if (dequal(getSetting(key), value) && !dequal(res.value, value)) {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          applySetting(key, res.value as never);
+        }
       }
     } catch (err) {
       toast('bad', `Couldn’t save ${key}: ${errorMessage(err)}. This change has not been saved.`);
@@ -252,6 +272,7 @@ async function loadSettings(targetRev?: number) {
     );
     batch(() => {
       for (const [key, value] of values) {
+        synced.set(key, value);
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         applySetting(key, value as never);
       }
@@ -269,6 +290,7 @@ async function loadSettings(targetRev?: number) {
   const toApply = updates.filter(key => !pendingSaves.has(key));
   batch(() => {
     for (const key of toApply) {
+      synced.set(key, r.values[key]);
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       applySetting(key, r.values[key] as never);
     }

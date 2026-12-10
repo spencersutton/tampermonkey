@@ -3,6 +3,7 @@
 import type { Attrs } from '../../shared/attrs';
 import type { ClosedBrowseResult, ClosedLotDetailReply } from '../../shared/closed';
 import type { LotMetadata, RawLotDetail } from '../../shared/lot';
+import type { SettingPatch } from '../../shared/settingPatch';
 import type { ClosedSection } from '../logic/history';
 import type { ClosedLot, LotDetail, PastCloseDetail } from '../types';
 import { authedFetch, isAuthenticated, refreshSession } from './auth';
@@ -172,8 +173,11 @@ export const fetchServerSettings = (since = 0) =>
     since > 0 ? `/api/settings?since=${since}` : '/api/settings',
   );
 
-export const saveServerSetting = (key: string, value: unknown) =>
-  callServer<{ rev?: number }>('PUT', `/api/settings/${encodeURIComponent(key)}`, { value });
+/** Merge a change into a shared setting; replies with the value the server now holds. */
+export const patchServerSetting = (key: string, patch: SettingPatch) =>
+  callServer<{ rev?: number; value?: unknown }>('PUT', `/api/settings/${encodeURIComponent(key)}`, {
+    patch,
+  });
 
 /** Read persisted item metadata without asking the site or returning stale auction state. */
 export async function fetchLotMetadata(id: number): Promise<LotMetadata | null> {

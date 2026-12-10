@@ -17,6 +17,7 @@ import { SITE } from '../shared/constants';
 import { cleanType, MAX_TYPE_LENGTH } from '../shared/itemtype';
 import { KEYS } from '../shared/keys';
 import type { RawLotDetail } from '../shared/lot';
+import { isSettingPatch } from '../shared/settingPatch';
 // The HTTP side: serves the web app and everything it talks to. The app can't
 // talk to the site directly: the site's API sends no CORS headers and its
 // websocket only accepts its own Origin. So this server stands in for the site:
@@ -34,7 +35,7 @@ import type { RawLotDetail } from '../shared/lot';
 //     POST /api/pull              start a full pull if one is allowed
 //     GET  /api/lot-metadata?id=N   saved item details, without asking the site
 //     GET  /api/settings          every synced setting, with the revision
-//     PUT  /api/settings/<key>    {"value": ...}; last write wins
+//     PUT  /api/settings/<key>    {"patch": ...} merged into the current value (src/shared/settingPatch.ts), or {"value": ...} to replace it
 //     PUT  /api/item-type         {"lotId", "itemType"}; correct every listing of the same item; replies with their lotIds
 //     POST /api/item-type/regenerate {"lotId"}; ask the LLM to regenerate one lot's item type; replies with their lotIds
 //     GET  /api/history?id=N      closed lots matching item N, most recent first
@@ -357,25 +358,37 @@ export function createApp(deps: Deps) {
       throw new BadRequest(`Bad setting key '${key}'`);
     }
     const body = await readJson(c.req.raw);
+    const check = (value: unknown) => {
+      if (
+        (key === KEYS.words || key === KEYS.filterTypes || key === KEYS.hiddenCategories) &&
+        (!Array.isArray(value) || !value.every(v => typeof v === 'string'))
+      ) {
+        throw new BadRequest(`Expected an array of strings for ${key}`);
+      }
+      if (key === KEYS.hidden && !isValidHiddenLots(value)) {
+        throw new BadRequest('Expected an object of { [lotId]: { ts } } for hiddenLots');
+      }
+      if (key === KEYS.customCategories && !isValidCustomCategories(value)) {
+        throw new BadRequest(
+          'Expected an array of { id?, name, parent?, types, pinnedAttrs? } for tlxCustomCategories',
+        );
+      }
+    };
+    // A patch merges into the current value; a plain value replaces it.
+    const patch = body['patch'];
+    if (patch !== undefined) {
+      if (!isSettingPatch(patch)) {
+        throw new BadRequest(
+          'Expected {"patch": {"value": ...} or {"put": [[id, item]], "remove": [id]}}',
+        );
+      }
+      return json(await store.patchSetting(key, patch, check));
+    }
     if (!('value' in body)) {
-      throw new BadRequest('Expected {"value": ...}');
+      throw new BadRequest('Expected {"value": ...} or {"patch": ...}');
     }
-    const value = body['value'];
-    if (
-      (key === KEYS.words || key === KEYS.filterTypes || key === KEYS.hiddenCategories) &&
-      (!Array.isArray(value) || !value.every(v => typeof v === 'string'))
-    ) {
-      throw new BadRequest(`Expected an array of strings for ${key}`);
-    }
-    if (key === KEYS.hidden && !isValidHiddenLots(value)) {
-      throw new BadRequest('Expected an object of { [lotId]: { ts } } for hiddenLots');
-    }
-    if (key === KEYS.customCategories && !isValidCustomCategories(value)) {
-      throw new BadRequest(
-        'Expected an array of { id?, name, parent?, types, pinnedAttrs? } for tlxCustomCategories',
-      );
-    }
-    return json({ rev: await store.putSetting(key, value) });
+    check(body['value']);
+    return json({ rev: await store.putSetting(key, body['value']) });
   });
   app.get('/api/history', async c => {
     const id = integer(c.req.query('id'));

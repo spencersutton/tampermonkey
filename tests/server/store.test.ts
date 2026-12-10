@@ -343,6 +343,50 @@ describe('settings and sessions', () => {
     expect(await store.setting('missing')).toBeUndefined();
   });
 
+  test('concurrent saves to different settings each get their own revision', async () => {
+    const store = await db.openStore();
+    const revs = await Promise.all([
+      store.putSetting('a', 1),
+      store.putSetting(KEYS.words, ['saw']),
+      store.patchSetting(KEYS.hiddenCategories, { put: [['tools', 'tools']], remove: [] }),
+      store.putSetting('b', 2),
+    ]);
+    const numbers = revs.map(r => (typeof r === 'number' ? r : r.rev));
+    expect(numbers.toSorted()).toEqual([1, 2, 3, 4]);
+    // A device that synced up to any of them still hears about the later ones.
+    expect(Object.keys((await store.settings(2)).values).length).toBe(2);
+  });
+
+  test('patches merge into the current value and reply with it as saved', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 }), rawLot({ id: 3 })]);
+    await store.putSetting(KEYS.hidden, { 1: { ts: 1 }, 2: { ts: 2 } });
+    // Two devices that both saw lots 1 and 2 hidden: one unhides 1, the other hides 3.
+    const [a, b] = await Promise.all([
+      store.patchSetting(KEYS.hidden, { put: [], remove: ['1'] }),
+      store.patchSetting(KEYS.hidden, {
+        put: [
+          ['3', { ts: 3 }],
+          ['99', { ts: 9 }],
+        ],
+        remove: [],
+      }),
+    ]);
+    expect(a.value).toEqual({ 2: { ts: 2 } });
+    expect(b.value).toEqual({ 2: { ts: 2 }, 3: { ts: 3 } }); // 99 isn't an open lot
+    expect(await store.hiddenLots()).toEqual({ 2: { ts: 2 }, 3: { ts: 3 } });
+    expect(b.rev).toBe(a.rev + 1);
+    let checked: unknown;
+    await expect(
+      store.patchSetting(KEYS.words, { value: 'bad' }, v => {
+        checked = v;
+        throw new Error('rejected');
+      }),
+    ).rejects.toThrow('rejected');
+    expect(checked).toBe('bad');
+    expect(await store.setting(KEYS.words)).toBeUndefined();
+  });
+
   test('filterWords is stored in its own filter_words table with revision tracking', async () => {
     const store = await db.openStore();
     expect(await store.setting(KEYS.words)).toBeUndefined();

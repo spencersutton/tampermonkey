@@ -66,7 +66,12 @@ committing.
   synced to the server (`GET /api/catalog` reports `settingsRev`, triggering
   incremental `GET /api/settings?since=N` pulls, and writes are serialized per
   key in `src/app/server/source.ts`); other keys in `KEYS` stay browser-local
-  in `localStorage`.
+  in `localStorage`. Saves send a patch (`src/shared/settingPatch.ts`: diff
+  from the last server-confirmed value, merged by id/key on the server by
+  `Store.patchSetting`) so concurrent edits from two devices both survive; a
+  new collection-shaped server key needs an entry in its `KINDS`.
+- Meta counters (`seq`, `settingsRev`, `closedRev`) must be bumped with
+  `Store.nextCounter()` (atomic `UPDATE ... RETURNING`), never read-then-set.
 - Client detail caches (`lotBrands`, `lotModels`, `lotDescriptions`,
   `lotQuantities`) distinguish unfetched from confirmed-missing (`null`): check
   `.has(id)` rather than `??` when overriding lot fields, and keep existing
