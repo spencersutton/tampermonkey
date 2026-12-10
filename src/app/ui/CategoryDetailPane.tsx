@@ -8,8 +8,9 @@ import {
   normalizePinnedAttrs,
   normalizeType,
   type CategoryDraft,
-} from '../logic/categories';
-import { attrGroupsFromLots, isCustomCategory } from '../logic/view';
+} from '../logic/categoryEditor';
+import { isCustomCategory } from '../logic/categoryTree';
+import { attrGroupsFromLots } from '../logic/facets';
 import { Icon } from './icons';
 
 type Draft = CategoryDraft;

@@ -1,5 +1,5 @@
 import * as format from '../../shared/format';
-import { draftValue, type CategoryDraft, type EditorRow } from '../logic/categories';
+import { draftValue, type CategoryDraft, type EditorRow } from '../logic/categoryEditor';
 import { Icon } from './icons';
 
 /** The category editor's list of custom categories: a tree under the site categories, or matches. */

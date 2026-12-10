@@ -5,7 +5,6 @@ import { TRANSFER_FEE } from '../../../shared/constants';
 import * as format from '../../../shared/format';
 import { KEYS } from '../../../shared/keys';
 import { CATEGORY_MENU_COLLAPSE_ID } from '../../logic/categories';
-import { customCategoryValue, isCustomCategory } from '../../logic/categoryTree';
 import { PRICE_BUCKETS, type Facet, type Facets } from '../../logic/facets';
 import { parseNum } from '../../logic/util';
 import { DEFAULT_VIEW, ENDING, MINE, type ViewState } from '../../logic/viewState';

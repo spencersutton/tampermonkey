@@ -12,7 +12,8 @@ import {
   syncCategoryCollapse,
   type CategoryGroup,
 } from '../../logic/categories';
-import { customCategoryValue, isCustomCategory, type Facets } from '../../logic/view';
+import { customCategoryValue, isCustomCategory } from '../../logic/categoryTree';
+import type { Facets } from '../../logic/facets';
 import { getSetting, useSetting } from '../../server/settings';
 import { Icon } from '../icons';
 import { hideCategory, modalActions, unhideAllCategories, unhideCategory } from '../state';
