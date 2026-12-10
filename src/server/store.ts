@@ -95,6 +95,15 @@ const SCHEMA_STATEMENTS = [
   "DELETE FROM settings WHERE key = 'itemNotes'",
   'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS href',
   'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS title',
+  // Hidden entries only exist for open lots and go away when a lot closes.
+  `DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'hidden_lots_lots_fk'
+                   AND conrelid = 'hidden_lots'::regclass) THEN
+      DELETE FROM hidden_lots WHERE lot_id NOT IN (SELECT id FROM lots);
+      ALTER TABLE hidden_lots ADD CONSTRAINT hidden_lots_lots_fk FOREIGN KEY (lot_id)
+        REFERENCES lots(id) ON UPDATE CASCADE ON DELETE CASCADE;
+    END IF;
+  END $$`,
   'CREATE TABLE IF NOT EXISTS app_sessions (id TEXT PRIMARY KEY, created DOUBLE PRECISION NOT NULL)',
   `CREATE TABLE IF NOT EXISTS item_types (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -238,7 +247,6 @@ function mergeExistingLot(existing: Lot, incoming: Lot): Lot {
 
 const SCHEMA_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const BATCH_SIZE = 500;
-const HIDDEN_LOT_RETENTION_MS = Duration.from({ days: 14 }).total('milliseconds');
 
 type Queryable = Pick<SQL, 'unsafe'>;
 type Param = string | number | boolean | null | number[] | string[];
@@ -1322,6 +1330,16 @@ export class Store {
         if (changed.length || gone.length) {
           seq += 1;
           await this.writeLots(changed, seq, tx);
+          // Closing lots unhides them; delete explicitly (rather than via the
+          // FK cascade) to know whether clients need the new hidden set.
+          const unhidden = gone.length
+            ? await this.run('DELETE FROM hidden_lots WHERE lot_id = ANY($1::bigint[])', [gone], tx)
+            : 0;
+          if (unhidden > 0) {
+            const rev = (await this.int('settingsRev', tx)) + 1;
+            await this.setMeta('hiddenLotsRev', rev, tx);
+            await this.setMeta('settingsRev', rev, tx);
+          }
           await this.deleteLots(gone, tx);
           await this.setMeta('seq', seq, tx);
         }
@@ -1340,19 +1358,6 @@ export class Store {
             );
           }
           await this.bumpClosedRev(tx);
-          if (gone.length) {
-            const cutoff = Date.now() - HIDDEN_LOT_RETENTION_MS;
-            const pruned = await this.run(
-              'DELETE FROM hidden_lots WHERE ts < $1 AND lot_id NOT IN (SELECT id FROM lots)',
-              [cutoff],
-              tx,
-            );
-            if (pruned > 0) {
-              const rev = (await this.int('settingsRev', tx)) + 1;
-              await this.setMeta('hiddenLotsRev', rev, tx);
-              await this.setMeta('settingsRev', rev, tx);
-            }
-          }
         }
         await this.setMeta('catalog', { ...(await this.meta(tx)), ...meta }, tx);
         return this.int('seq', tx);
@@ -2355,19 +2360,18 @@ export class Store {
     }
     const ids = entries.map(([id]) => id);
     await this.run('DELETE FROM hidden_lots WHERE NOT (lot_id = ANY($1::bigint[]))', [ids], q);
-    for (let i = 0; i < entries.length; i += BATCH_SIZE) {
-      const batch = entries.slice(i, i + BATCH_SIZE);
-      const params: Param[] = [];
-      for (const [id, h] of batch) {
-        params.push(id, h.ts);
-      }
-      await this.run(
-        `INSERT INTO hidden_lots (lot_id, ts) VALUES ${valuePlaceholders(batch.length, 2)}
-         ON CONFLICT (lot_id) DO UPDATE SET ts = EXCLUDED.ts`,
-        params,
-        q,
-      );
-    }
+    // Clients send their whole hidden set, which may still name lots that have
+    // since closed; skip those (the lock keeps a concurrent close from racing
+    // the FK check).
+    await this.run(
+      `INSERT INTO hidden_lots (lot_id, ts)
+       SELECT u.id, u.ts FROM unnest($1::bigint[], $2::bigint[]) AS u(id, ts)
+       JOIN lots l ON l.id = u.id
+       FOR KEY SHARE OF l
+       ON CONFLICT (lot_id) DO UPDATE SET ts = EXCLUDED.ts`,
+      [ids, entries.map(([, h]) => h.ts)],
+      q,
+    );
   }
 
   private async migrateHiddenLots(): Promise<void> {

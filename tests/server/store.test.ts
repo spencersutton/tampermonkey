@@ -540,6 +540,7 @@ describe('settings and sessions', () => {
       { category: 'cat-c', note: null },
     ]);
 
+    await store.replaceAll([10, 20, 30].map(id => rawLot({ id })));
     await store.putSetting(KEYS.hidden, { '10': { ts: 100 }, '20': { ts: 200 } });
     await store.sql.unsafe('ALTER TABLE hidden_lots ADD COLUMN note TEXT');
     await store.sql.unsafe("UPDATE hidden_lots SET note = 'kept' WHERE lot_id = 10");
@@ -675,6 +676,7 @@ describe('settings and sessions', () => {
     expect(await store.setting(KEYS.hidden)).toBeUndefined();
     expect(await store.settings()).toEqual({ rev: 0, values: {} });
     expect(await store.hiddenLots()).toEqual({});
+    await store.replaceAll([rawLot({ id: 101 }), rawLot({ id: 202 })]);
 
     const sample = {
       '101': { ts: 1_795_471_903_166 },
@@ -714,9 +716,8 @@ describe('settings and sessions', () => {
     const legacy = {
       '42': { title: 'Old lamp', href: '/lots/2026-10-01/42', ts: 1_790_000_000_000 },
     };
-    const expected = {
-      '42': { ts: 1_790_000_000_000 },
-    };
+    // Only open lots can be hidden, and a freshly migrated store has none.
+    const expected = {};
     try {
       await raw.unsafe(`CREATE SCHEMA "${schema}"`);
       await raw.unsafe(`SET search_path TO "${schema}"`);
@@ -1009,7 +1010,7 @@ describe('settings and sessions', () => {
     expect((await store.writeMeta({ pullStartedAt: 5 })).pullStartedAt).toBe(5);
   });
 
-  test('prunes expired app sessions and stale closed hidden lots', async () => {
+  test('prunes expired app sessions and unhides closing lots', async () => {
     const store = await db.openStore();
     await store.addSession('old-sess');
     await store.sql.unsafe("UPDATE app_sessions SET created = 0 WHERE id = 'old-sess'");
@@ -1021,21 +1022,21 @@ describe('settings and sessions', () => {
     }[];
     expect(remaining.map(r => r.id)).toEqual(['fresh-sess']);
 
-    const nowMs = Date.now();
-    const oldMs = nowMs - 20 * 24 * 60 * 60 * 1000;
+    await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 }), rawLot({ id: 3 })]);
+    await store.putSetting(KEYS.hidden, { '1': { ts: 1 }, '2': { ts: 2 } });
+    let revBefore = await store.settingsRev();
     await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 })]);
-    await store.putSetting(KEYS.hidden, {
-      '1': { ts: oldMs }, // still open -> kept
-      '2': { ts: nowMs }, // closes now, recent -> kept
-      '3': { ts: oldMs }, // already closed and old -> pruned
-    });
-    const revBefore = await store.settingsRev();
+    expect(await store.settingsRev()).toBe(revBefore); // closing an unhidden lot
     await store.replaceAll([rawLot({ id: 1 })]);
-    expect(await store.hiddenLots()).toEqual({
-      '1': { ts: oldMs },
-      '2': { ts: nowMs },
-    });
+    expect(await store.hiddenLots()).toEqual({ '1': { ts: 1 } });
     expect(await store.settingsRev()).toBe(revBefore + 1);
+
+    // A client still holding the closed lot can keep syncing its hidden set,
+    // e.g. hiding another lot while lots are closing.
+    revBefore = await store.settingsRev();
+    await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 4 })]);
+    await store.putSetting(KEYS.hidden, { '1': { ts: 1 }, '2': { ts: 2 }, '4': { ts: 4 } });
+    expect(await store.hiddenLots()).toEqual({ '1': { ts: 1 }, '4': { ts: 4 } });
   });
 
   test('attaches manual_attrs by lot_id, brand+model, and title and bumps seq via trigger', async () => {
@@ -1378,16 +1379,19 @@ describe('normalized closed_lots and editable views', () => {
     ];
     expect(alvHidden).toEqual({ is_hidden: true });
 
-    // Toggling is_hidden directly through all_lots_view works for both open and closed lots.
+    // Toggling is_hidden directly through all_lots_view works for open lots;
+    // closed lots can't be hidden.
     await store.sql.unsafe('UPDATE all_lots_view SET is_hidden = FALSE WHERE id = 1');
-    await store.sql.unsafe('UPDATE all_lots_view SET is_hidden = TRUE WHERE id = 2');
-    expect(await store.settingsRev()).toBe(settingsBefore + 3);
+    await expect(
+      store.sql.unsafe('UPDATE all_lots_view SET is_hidden = TRUE WHERE id = 2'),
+    ).rejects.toThrow();
+    expect(await store.settingsRev()).toBe(settingsBefore + 2);
     const hiddenRows = [
       ...(await store.sql.unsafe('SELECT id::integer, is_hidden FROM all_lots_view ORDER BY id')),
     ];
     expect(hiddenRows).toEqual([
       { id: 1, is_hidden: false },
-      { id: 2, is_hidden: true },
+      { id: 2, is_hidden: false },
     ]);
 
     // Reject invalid lookup values and immutable columns.

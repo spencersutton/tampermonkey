@@ -90,6 +90,7 @@ describe('/api/settings', () => {
 
   test('hiddenLots validates its shape and persists to hidden_lots', async () => {
     const { request, send, store } = await setup();
+    await store.replaceAll([lot(55)]);
     const sample = {
       '55': { ts: 1_795_471_903_166 },
     };

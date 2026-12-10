@@ -134,6 +134,10 @@ committing.
   that is dropped in `afterAll`. `tests/server/app.test.ts` deletes the shared
   `staticRoot` temp directory in `afterAll`, so static page route tests belong
   in `app.test.ts`, not other server test files.
+- `hidden_lots` has an FK to open `lots` (`ON DELETE CASCADE`), so closing a
+  lot unhides it. Clients sync their whole hidden set, which may still name
+  closed lots, so `writeHiddenLots` only inserts ids still in `lots`; tests
+  that hide lots must create them first.
 - `Bun.SQL` Postgres gotchas: `BIGINT` columns are returned as JS strings (cast
   with `Number(...)`), unquoted `SELECT` aliases are lowercased (double-quote
   camelCase aliases), and every query inside `sql.begin(async tx => ...)` must
