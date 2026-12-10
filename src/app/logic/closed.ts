@@ -2,7 +2,7 @@ import { TRANSFER_FEE } from '../../shared/constants';
 import { DEFAULT_LOT_FEE, totalCost } from '../../shared/cost';
 import { endsAtMs } from '../../shared/lot';
 import type { ClosedLot } from '../types';
-import { makeRow, type Exclusions, type Row } from './view';
+import { makeRow, type Exclusions, type Row } from './rows';
 
 export const closedLotKey = (c: ClosedLot) => `${c.auction_period}:${c.lot_id}`;
 

@@ -1,7 +1,7 @@
 import { batch } from '@preact/signals';
 
 import { brandSearchQuery, googleSearchUrl, modelSearchQuery } from '../logic/brands';
-import { DEFAULT_VIEW } from '../logic/view';
+import { DEFAULT_VIEW } from '../logic/viewState';
 import { lotBrands, lotModels } from '../server/catalog';
 import { openHandler } from './dom';
 import { Icon } from './icons';

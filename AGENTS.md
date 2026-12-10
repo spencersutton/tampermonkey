@@ -52,10 +52,21 @@ committing.
   passed a possibly-undefined value need an explicit `| undefined`.
 - `KEYS.hiddenCategories` may hold category values at any depth; a lot is
   hidden when its category or any ancestor is (`inHiddenCategory()` in
-  `view.ts`; tree split by `splitHiddenCategories()` in `categories.ts`).
+  `categoryTree.ts`; tree split by `splitHiddenCategories()` in
+  `categories.ts`).
 
 ## Architecture & conventions
 
+- The catalog view logic in `src/app/logic/` is split by concern, with no
+  barrel: `viewState.ts` (ViewState, SORTS/ENDING/MINE, normalizeView),
+  `rows.ts` (Row, makeRow), `lotDetails.ts` (detail-cache-aware brand /
+  description / attrs / search doc), `predicates.ts` (makeMatcher, makeSearch),
+  `facets.ts`, `grouping.ts` (duplicate folding, grid cards), `view.ts`
+  (computeView only) and `savedSearches.ts`. Custom-category hierarchy helpers
+  (`customCategoryValue`, `categoryPath`, `categoryOf`, `categoriesByValue`,
+  ...) live in `categoryTree.ts`, which imports no other view module; the
+  sidebar tree is `categories.ts`, plus `categoryEditor.ts`, `typeCategory.ts`
+  and `categoryUpdates.ts`. Import from the specific module (web tests too).
 - Layer boundaries are enforced by `tests/layer-boundaries.test.mjs`:
   - `src/app/logic/` is pure `.ts` only — no Preact, `@preact/signals`,
     `centrifuge`, `/server/`, `/ui/`, or browser/network globals.

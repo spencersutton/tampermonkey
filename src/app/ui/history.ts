@@ -13,7 +13,7 @@ import {
   nextHistoryAction,
   type NavState,
 } from '../logic/history';
-import { activeFilterCount, normalizeView } from '../logic/view';
+import { activeFilterCount, normalizeView } from '../logic/viewState';
 import { setSetting } from '../server/settings';
 import {
   closed,

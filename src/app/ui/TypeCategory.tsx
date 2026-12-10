@@ -2,6 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import * as format from '../../shared/format';
 import { KEYS, type CustomCategory } from '../../shared/keys';
+import { siteCategoriesFromLots } from '../logic/categories';
+import {
+  CATEGORY_PATH_SEP,
+  categoryIndex,
+  categoryPath,
+  compileCategories,
+  customCategoryValue,
+} from '../logic/categoryTree';
 // Quick command-palette dialog behind the + button next to the item type on a lot card:
 // pick an existing category or create a new one (optionally with similar item types) in one step.
 import {
@@ -11,16 +19,8 @@ import {
   filterCategoryChoices,
   findSimilarTypes,
   planTypeCategory,
-  siteCategoriesFromLots,
   sortCategoryChoices,
-} from '../logic/categories';
-import {
-  CATEGORY_PATH_SEP,
-  categoryIndex,
-  categoryPath,
-  compileCategories,
-  customCategoryValue,
-} from '../logic/view';
+} from '../logic/typeCategory';
 import { saveCustomCategories } from '../server/categories';
 import { getSetting, setSetting } from '../server/settings';
 import { toast } from '../server/toast';

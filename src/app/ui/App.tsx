@@ -7,20 +7,17 @@ import { KEYS } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { ms } from '../../shared/time';
 import { closingSoonLots, isLeading, quickBidAmount, shortTitle } from '../logic/bid';
+import { firstSeenAfter } from '../logic/predicates';
+import { sameFilters, savedFilters, suggestName, type SavedSearch } from '../logic/savedSearches';
 import { ago, countdown } from '../logic/util';
+import type { ExcludedMatches } from '../logic/view';
 import {
   activeFilterCount,
-  firstSeenAfter,
   NEW_WINDOW,
   normalizeView,
-  sameFilters,
-  savedFilters,
   SORTS,
-  suggestName,
-  type ExcludedMatches,
-  type SavedSearch,
   type ViewState,
-} from '../logic/view';
+} from '../logic/viewState';
 import { isAuthenticated } from '../server/auth';
 import { error, fetchedAt, getLot, loaded, lots, progress, rev } from '../server/catalog';
 import { liveState, type LiveState } from '../server/live';

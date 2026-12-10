@@ -12,7 +12,7 @@ const {
   categoryDraftError,
   clean,
   removeDraft,
-} = await vite.ssrLoadModule('/src/app/logic/categories.ts');
+} = await vite.ssrLoadModule('/src/app/logic/categoryEditor.ts');
 
 test('category drafts save id, trimmed names, optional parent, and item types', () => {
   assert.deepEqual(

@@ -11,7 +11,7 @@ export const KEYS = {
   collapsed: 'collapsedLists', // { words: boolean, filterTypes: boolean, hidden: boolean }
   syncMinutes: 'tlxSyncMinutes', // number – minimum minutes between full catalog pulls
   view: 'tlxView', // persisted catalog view state (sort, filters)
-  savedSearches: 'tlxSavedSearches', // SavedSearch[] (see app/logic/view.ts)
+  savedSearches: 'tlxSavedSearches', // SavedSearch[] (see app/logic/savedSearches.ts)
   accountPickup: 'tlxAccountPickup', // { id, name, at } – pickup location from the account, cached a day
   customCategories: 'tlxCustomCategories', // CustomCategory[] – item types that move lots into a category of their own
   hiddenCategories: 'tlxHiddenCategories', // string[] – category values (any level) hidden, with their subcategories, from "All categories"

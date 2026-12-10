@@ -6,8 +6,9 @@ import { createTestServer } from './vite.mjs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
-const { computeView, DEFAULT_VIEW, normalizeView, savedFilters } =
-  await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW, normalizeView } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
+const { savedFilters } = await vite.ssrLoadModule('/src/app/logic/savedSearches.ts');
 const { lots, lotBrands, lotModels, updateItemType } = await vite.ssrLoadModule(
   '/src/app/server/catalog.ts',
 );

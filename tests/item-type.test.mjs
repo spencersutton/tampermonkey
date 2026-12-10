@@ -14,7 +14,7 @@ afterEach(() => {
 const { lots, updateItemType } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { applyCatalog, regenerateLotItemType, regeneratingItemType, setItemType } =
   await vite.ssrLoadModule('/src/app/server/source.ts');
-const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/facets.ts');
 
 const lot = (id, title, itemType, fields = {}) => ({
   id,

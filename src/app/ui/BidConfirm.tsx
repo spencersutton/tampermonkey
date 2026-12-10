@@ -6,7 +6,7 @@ import { costBreakdown, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { endsAtMs } from '../../shared/lot';
 import { bidBlocker, minMaxBid, quickBidAmount } from '../logic/bid';
-import type { Row } from '../logic/view';
+import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
 import { bidPending, submitBid, type BidRequest } from '../server/bid';
 import { clock } from '../server/reactive';

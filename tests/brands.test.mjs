@@ -294,7 +294,8 @@ test('brand and model names link to the catalog and a separate Google icon retai
 });
 
 test('brand/model navigation clears filters and the popup, with quoted field-specific searches', async t => {
-  const { DEFAULT_VIEW, makeMatcher } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+  const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
+  const { makeMatcher } = await vite.ssrLoadModule('/src/app/logic/predicates.ts');
   const { navFromUrl } = await vite.ssrLoadModule('/src/app/ui/history.ts');
   const { setView, storedView, searchDraft, openId, closed, filteredOnly, page, sidebarOpen } =
     await vite.ssrLoadModule('/src/app/ui/state.ts');

@@ -26,8 +26,10 @@ const {
   unhideAllCategories,
   unhideCategory,
 } = await vite.ssrLoadModule('/src/app/ui/state.ts');
-const { DEFAULT_VIEW, computeFacets, computeView, activeFilterCount, savedSearchStats } =
-  await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW, activeFilterCount } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
+const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/facets.ts');
+const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { savedSearchStats } = await vite.ssrLoadModule('/src/app/logic/savedSearches.ts');
 const { suggest } = await vite.ssrLoadModule('/src/app/logic/suggest.ts');
 const { navFromUrl } = await vite.ssrLoadModule('/src/app/ui/history.ts');
 const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');

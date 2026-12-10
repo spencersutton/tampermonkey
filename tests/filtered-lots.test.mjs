@@ -12,7 +12,7 @@ after(() => vite.close());
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { applySetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
 const { lots, updateLot } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
-const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const {
   filteredOnly,
   filteredPattern,

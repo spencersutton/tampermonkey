@@ -1,6 +1,6 @@
 import { KEYS, type CustomCategory } from '../../shared/keys';
-import { computeCategoryUpdates } from '../logic/categories';
-import { computeFacets } from '../logic/view';
+import { computeCategoryUpdates } from '../logic/categoryUpdates';
+import { computeFacets } from '../logic/facets';
 import { lots } from './catalog';
 import { getSetting, setSetting } from './settings';
 

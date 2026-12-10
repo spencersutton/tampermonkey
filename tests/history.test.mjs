@@ -7,7 +7,7 @@ const vite = await createTestServer();
 after(() => vite.close());
 
 const { nextClosedHistoryAction } = await vite.ssrLoadModule('/src/app/logic/closedBrowse.ts');
-const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 
 function createBrowserEnv(initialUrl = '/') {
   const stack = [{ state: null, url: initialUrl }];

@@ -3,7 +3,7 @@ import { MAX_TYPE_LENGTH } from '../../shared/itemtype';
 import type { HiddenLot } from '../../shared/keys';
 import { endsAtMs, type PastClose } from '../../shared/lot';
 import { collator } from '../../shared/sortKey';
-import type { ViewState } from './view';
+import type { ViewState } from './viewState';
 
 export interface PendingTypeEdit {
   lotIds: number[];

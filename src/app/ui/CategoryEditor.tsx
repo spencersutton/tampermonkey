@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import * as format from '../../shared/format';
 import { KEYS, type CustomCategory } from '../../shared/keys';
 import { collator } from '../../shared/sortKey';
+import { siteCategoriesFromLots } from '../logic/categories';
 import {
   addTypesToDraft,
   assignLotsToDrafts,
@@ -14,21 +15,20 @@ import {
   countItemTypes,
   descendantValues,
   draftValue,
-  newCategoryId,
   normalizePinnedAttrs,
   normalizeType,
   removeDraft,
-  siteCategoriesFromLots,
   type CategoryDraft,
-} from '../logic/categories';
+} from '../logic/categoryEditor';
+import { newCategoryId } from '../logic/categoryTree';
 import {
-  attrGroupsFromLots,
   categoryId,
   categoryPath,
   compareCategoryNames,
   customCategoryValue,
   isCustomCategory,
-} from '../logic/view';
+} from '../logic/categoryTree';
+import { attrGroupsFromLots } from '../logic/facets';
 import { lotDescriptions } from '../server/catalog';
 import { saveCustomCategories } from '../server/categories';
 import { getSetting, setSetting } from '../server/settings';

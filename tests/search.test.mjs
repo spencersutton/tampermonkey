@@ -11,8 +11,10 @@ globalThis.localStorage = {
 };
 const vite = await createTestServer();
 after(() => vite.close());
-const { DEFAULT_VIEW, makeMatcher, makeRow, savedFilters, normalizeView } =
-  await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW, normalizeView } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
+const { makeMatcher } = await vite.ssrLoadModule('/src/app/logic/predicates.ts');
+const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
+const { savedFilters } = await vite.ssrLoadModule('/src/app/logic/savedSearches.ts');
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { applySetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
 const { lots, lotBrands, lotModels, lotDescriptions, loadDetail } = await vite.ssrLoadModule(

@@ -1,5 +1,5 @@
 import * as format from '../../../shared/format';
-import type { SavedSearch, SavedSearchStats } from '../../logic/view';
+import type { SavedSearch, SavedSearchStats } from '../../logic/savedSearches';
 import { Icon } from '../icons';
 import { useInlineEdit, type SaveFn } from './useInlineEdit';
 

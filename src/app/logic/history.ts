@@ -1,4 +1,4 @@
-import { DEFAULT_VIEW, normalizeView, type ViewState } from './view';
+import { DEFAULT_VIEW, normalizeView, type ViewState } from './viewState';
 
 /** Closed lots you won or lost, as the site's control panel lists them. */
 export type ClosedSection = 'won' | 'lost';

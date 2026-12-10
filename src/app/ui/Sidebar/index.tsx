@@ -1,4 +1,5 @@
-import type { Facets, ViewState } from '../../logic/view';
+import type { Facets } from '../../logic/facets';
+import type { ViewState } from '../../logic/viewState';
 import { modalActions } from '../state';
 import { FiltersSection } from './FiltersSection';
 import { HideFilterSection } from './HideFilterSection';

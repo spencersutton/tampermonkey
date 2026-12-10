@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AttrKey } from '../../shared/attrs';
 import * as format from '../../shared/format';
+import type { AttrFacetGroup } from '../logic/facets';
 import { chipsFor, type Chip } from '../logic/refinements';
-import { DEFAULT_VIEW, type AttrFacetGroup } from '../logic/view';
+import { DEFAULT_VIEW } from '../logic/viewState';
 import { Icon } from './icons';
 import {
   filteredOnly,

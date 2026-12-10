@@ -14,18 +14,10 @@ import {
   syncCategoryCollapse,
   type CategoryGroup,
 } from '../../logic/categories';
+import { customCategoryValue, isCustomCategory } from '../../logic/categoryTree';
+import { PRICE_BUCKETS, type Facet, type Facets } from '../../logic/facets';
 import { parseNum } from '../../logic/util';
-import {
-  customCategoryValue,
-  DEFAULT_VIEW,
-  ENDING,
-  isCustomCategory,
-  MINE,
-  PRICE_BUCKETS,
-  type Facet,
-  type Facets,
-  type ViewState,
-} from '../../logic/view';
+import { DEFAULT_VIEW, ENDING, MINE, type ViewState } from '../../logic/viewState';
 import { siteConditions } from '../../server/conditions';
 import { getSetting, useSetting } from '../../server/settings';
 import { hasModifierKey } from '../dom';

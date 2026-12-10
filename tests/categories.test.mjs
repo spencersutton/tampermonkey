@@ -16,8 +16,9 @@ const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
   '/src/app/server/settings.ts',
 );
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
-const { DEFAULT_VIEW, computeFacets, suggestName } =
-  await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
+const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/facets.ts');
+const { suggestName } = await vite.ssrLoadModule('/src/app/logic/savedSearches.ts');
 const { groupCategories, splitHiddenCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
   '/src/app/logic/categories.ts',
 );
@@ -500,7 +501,7 @@ test('categorySelection expands parent categories to include nested subcategorie
 });
 
 test('clean normalizes pinnedAttrs and omits empty lists', async () => {
-  const { clean } = await vite.ssrLoadModule('/src/app/logic/categories.ts');
+  const { clean } = await vite.ssrLoadModule('/src/app/logic/categoryEditor.ts');
   assert.deepEqual(
     clean({ id: 'a', name: ' Drills ', parent: null, types: ['drill'], pinnedAttrs: [] }),
     { id: 'a', name: 'Drills', types: ['drill'] },

@@ -13,8 +13,11 @@ const vite = await createTestServer();
 after(() => vite.close());
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { getSetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
-const { computeView, DEFAULT_VIEW, NEW_WINDOW, normalizeView, firstSeenAfter } =
-  await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW, NEW_WINDOW, normalizeView } = await vite.ssrLoadModule(
+  '/src/app/logic/viewState.ts',
+);
+const { firstSeenAfter } = await vite.ssrLoadModule('/src/app/logic/predicates.ts');
 const { ago, timeLabel, countdown } = await vite.ssrLoadModule('/src/app/logic/util.ts');
 const { ms } = await vite.ssrLoadModule('/src/shared/time.ts');
 const { rawLot } = await import('./raw-lot.mjs');

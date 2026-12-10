@@ -6,14 +6,9 @@ import type { CustomCategory, HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { matchQuality, stem } from '../../shared/search';
-import {
-  categoryOf,
-  compileCategories,
-  makeSearch,
-  inHiddenCategory,
-  type Facet,
-  type Facets,
-} from './view';
+import { categoryOf, compileCategories, inHiddenCategory } from './categoryTree';
+import type { Facet, Facets } from './facets';
+import { makeSearch } from './predicates';
 
 export type SearchOption =
   | { kind: 'search'; text: string }

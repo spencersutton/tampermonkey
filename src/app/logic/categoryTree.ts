@@ -1,0 +1,211 @@
+// Custom category hierarchy: filter values, display paths, ancestry, pinned
+// attributes and which category each lot falls into.
+
+import type { CustomCategory } from '../../shared/keys';
+import { byCode, collator } from '../../shared/sortKey';
+import { memoLast } from './util';
+
+/** Prefix that keeps custom category values apart from the site's. */
+const CUSTOM_PREFIX = 'custom:';
+
+/** Separator used when formatting a category's ancestor path as a single label. */
+export const CATEGORY_PATH_SEP = ' › ';
+
+/** Generate a short unique id for a new custom category. */
+export function newCategoryId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+/** Stable identifier for a custom category (falls back to `name` for legacy entries). */
+export const categoryId = (c: Pick<CustomCategory, 'id' | 'name'>) => c.id ?? c.name;
+
+/** Filter value of a custom category (accepts either a category object or an id/name string). */
+export const customCategoryValue = (cat: string | Pick<CustomCategory, 'id' | 'name'>) =>
+  CUSTOM_PREFIX + (typeof cat === 'string' ? cat : categoryId(cat));
+
+/** Whether a category value is one of my custom categories. */
+export const isCustomCategory = (value: string) => value.startsWith(CUSTOM_PREFIX);
+
+/** Custom categories keyed by their filter value. */
+export const categoriesByValue = (cats: readonly CustomCategory[]) =>
+  new Map(cats.map(c => [customCategoryValue(c), c]));
+
+/** Full display path for a custom category, e.g. "Tools › Drills › Cordless". */
+export function categoryPath(
+  cat: CustomCategory,
+  cats: readonly CustomCategory[],
+  siteLabels?: ReadonlyMap<string, string>,
+): string {
+  const byValue = categoriesByValue(cats);
+  const parts = [cat.name.trim()];
+  const seen = new Set([customCategoryValue(cat)]);
+  let parent = cat.parent;
+  while (parent && !seen.has(parent)) {
+    seen.add(parent);
+    const p = byValue.get(parent);
+    if (p) {
+      parts.push(p.name.trim());
+      parent = p.parent;
+    } else {
+      const siteLabel = siteLabels?.get(parent);
+      if (siteLabel) {
+        parts.push(siteLabel);
+      }
+      break;
+    }
+  }
+  return parts.toReversed().join(CATEGORY_PATH_SEP);
+}
+
+/** Whether `target` is `node` or an ancestor of `node` via `parentOf`, preventing cycles. */
+export function isAncestorOrSelf(
+  node: string,
+  target: string,
+  parentOf: (v: string) => string | undefined,
+): boolean {
+  let cur: string | undefined = node;
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur)) {
+    if (cur === target) {
+      return true;
+    }
+    seen.add(cur);
+    cur = parentOf(cur);
+  }
+  return false;
+}
+
+/** Direct valid parent value of a custom category, or null if top-level / site / orphan / cyclic. */
+export function categoryParent(
+  value: string,
+  customCategories: readonly CustomCategory[],
+): string | null {
+  if (!isCustomCategory(value)) {
+    return null;
+  }
+  const byValue = categoriesByValue(customCategories);
+  const parent = byValue.get(value)?.parent;
+  if (!parent) {
+    return null;
+  }
+  if (!isCustomCategory(parent)) {
+    return parent;
+  }
+  if (!byValue.has(parent) || isAncestorOrSelf(parent, value, v => byValue.get(v)?.parent)) {
+    return null;
+  }
+  return parent;
+}
+
+/** Whether category `value` or any of its ancestor categories is in `hidden`. */
+export function inHiddenCategory(
+  value: string,
+  byValue: ReadonlyMap<string, CustomCategory>,
+  hidden: ReadonlySet<string>,
+): boolean {
+  let cur: string | undefined = value;
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur)) {
+    if (hidden.has(cur)) {
+      return true;
+    }
+    seen.add(cur);
+    cur = isCustomCategory(cur) ? byValue.get(cur)?.parent : undefined;
+  }
+  return false;
+}
+
+export interface CompiledCategories {
+  byType: Map<string, number>; // item type -> original index of the alphabetically first matching category
+  byValue: Map<string, CustomCategory>;
+}
+
+/** Compare category names in the same order used for display and matching. */
+export function compareCategoryNames(a: string, b: string): number {
+  const left = a.trim();
+  const right = b.trim();
+  return collator.compare(left, right) || byCode(left, right);
+}
+
+/** Custom categories ready for categoryIndex(). */
+export function compileCategories(cats: CustomCategory[]): CompiledCategories {
+  const byType = new Map<string, number>();
+  const byValue = categoriesByValue(cats);
+  const ordered = cats
+    .map((category, index) => ({ category, index, path: categoryPath(category, cats) }))
+    .toSorted((a, b) => compareCategoryNames(a.path, b.path));
+  for (const { category: c, index: i } of ordered) {
+    for (const t of c.types) {
+      byType.getOrInsert(t, i);
+    }
+  }
+  return { byType, byValue };
+}
+
+/**
+ * Index of the lot's custom category, or -1 for none. The alphabetically first category listing the
+ * lot's item type wins.
+ */
+export function categoryIndex(lot: Lot, { byType }: CompiledCategories): number {
+  const t = lot.itemType;
+  return t != null ? (byType.get(t) ?? -1) : -1;
+}
+
+/** CompileCategories() for the latest category list, reused until it changes. */
+export const compiledCategories = memoLast(compileCategories);
+
+/** The lot's category: its custom category (see categoryIndex) if any, else the site's. */
+export function categoryOf(
+  lot: Lot,
+  cats: CustomCategory[],
+  siteLabels?: ReadonlyMap<string, string>,
+): Lot['category'] {
+  const compiled = compiledCategories(cats);
+  const c = cats[categoryIndex(lot, compiled)];
+  if (!c) {
+    return lot.category;
+  }
+  const labels = siteLabels ?? new Map([[lot.category.value, lot.category.label]]);
+  return { value: customCategoryValue(c), label: categoryPath(c, cats, labels) };
+}
+
+/**
+ * Canonical lowercase attribute group keys pinned for the currently selected categories.
+ *
+ * When a parent category is selected (so `selected` includes it and its descendants), only the
+ * top-level selected categories and their ancestors contribute pinned attributes — descendant-only
+ * pins don't leak upward, while parent pins are inherited downward when a subcategory is selected.
+ */
+export function pinnedAttrsForCategories(
+  selected: readonly string[],
+  customCategories: readonly CustomCategory[],
+): string[] {
+  if (!selected.length || !customCategories.length) {
+    return [];
+  }
+  const byValue = categoriesByValue(customCategories);
+  const selectedSet = new Set(selected);
+  const pinned = new Set<string>();
+  for (const val of selected) {
+    const parent = isCustomCategory(val) ? byValue.get(val)?.parent : undefined;
+    if (parent && selectedSet.has(parent)) {
+      continue;
+    }
+    let cur: string | undefined = val;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const cat: CustomCategory | undefined = isCustomCategory(cur) ? byValue.get(cur) : undefined;
+      if (cat?.pinnedAttrs) {
+        for (const attr of cat.pinnedAttrs) {
+          const clean = attr.trim().toLowerCase();
+          if (clean) {
+            pinned.add(clean);
+          }
+        }
+      }
+      cur = cat?.parent;
+    }
+  }
+  return [...pinned];
+}

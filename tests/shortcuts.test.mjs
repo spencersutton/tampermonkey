@@ -22,7 +22,7 @@ const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
 );
 const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
 const { lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
-const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const { closed, filteredOnly, modal, openId, rowOf } =
   await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');

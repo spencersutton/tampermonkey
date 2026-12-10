@@ -9,7 +9,7 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
 const { categoryError, categoryName, filterCategoryChoices, sortCategoryChoices } =
-  await vite.ssrLoadModule('/src/app/logic/categories.ts');
+  await vite.ssrLoadModule('/src/app/logic/typeCategory.ts');
 const { TypeCategory } = await vite.ssrLoadModule('/src/app/ui/TypeCategory.tsx');
 const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
   '/src/app/server/settings.ts',

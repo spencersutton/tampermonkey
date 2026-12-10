@@ -1,4 +1,4 @@
-// Contiguous group unfolding and expand/collapse (src/app/logic/view.ts).
+// Contiguous group unfolding and expand/collapse (src/app/logic/grouping.ts).
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
@@ -7,8 +7,11 @@ import { createTestServer } from './vite.mjs';
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { computeView, DEFAULT_VIEW, flattenGridCards, GROUP_PREVIEW_LIMIT, sliceGridCards } =
-  await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
+const { flattenGridCards, GROUP_PREVIEW_LIMIT, sliceGridCards } = await vite.ssrLoadModule(
+  '/src/app/logic/grouping.ts',
+);
 
 const NOW = Date.UTC(2026, 6, 1, 12, 0, 0);
 const EX = {

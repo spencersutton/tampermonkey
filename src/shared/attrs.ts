@@ -19,9 +19,9 @@
  * 5. Attribute names and values are deduplicated case-insensitively while preserving first-seen
  *    display casing.
  *
- * Consumed by facet filtering (`src/app/logic/view.ts`) and active-filter chips
- * (`src/app/logic/refinements.ts`), which identify selections using canonical lowercase keys
- * produced by {@link AttrKey}.
+ * Consumed by facet filtering (`src/app/logic/predicates.ts`, `src/app/logic/facets.ts`) and
+ * active-filter chips (`src/app/logic/refinements.ts`), which identify selections using canonical
+ * lowercase keys produced by {@link AttrKey}.
  */
 
 /**

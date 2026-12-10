@@ -4,7 +4,7 @@ import { signal, type Signal } from '@preact/signals';
 
 import { DEFAULT_SYNC_MINUTES, DEFAULT_TITLE_LINES } from '../../shared/constants';
 import { KEYS, SERVER_KEYS, type CustomCategory, type HiddenLot } from '../../shared/keys';
-import type { SavedSearch } from '../logic/view';
+import type { SavedSearch } from '../logic/savedSearches';
 
 /** Value returned for each setting when nothing has been saved yet. */
 export const DEFAULTS = {

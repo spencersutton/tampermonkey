@@ -1,6 +1,6 @@
 import { KEYS } from '../../../shared/keys';
 import { collapsedCategoriesUpdate } from '../../logic/categories';
-import { DEFAULT_VIEW } from '../../logic/view';
+import { DEFAULT_VIEW } from '../../logic/viewState';
 import { getSetting, setSetting } from '../../server/settings';
 import {
   closed,

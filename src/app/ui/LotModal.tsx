@@ -14,8 +14,8 @@ import {
   pastConditionSummary,
   pastPrice,
 } from '../logic/catalog';
+import type { Row } from '../logic/rows';
 import { errorMessage, parseNum } from '../logic/util';
-import type { Row } from '../logic/view';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
 import {

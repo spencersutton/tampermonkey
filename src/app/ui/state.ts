@@ -13,24 +13,17 @@ import {
   toggleHiddenLot,
   unhideItemTypeView,
 } from '../logic/catalog';
-import { categoryParent, categorySelection } from '../logic/categories';
+import { categorySelection } from '../logic/categories';
+import { categoryParent } from '../logic/categoryTree';
+import { pinnedAttrsForCategories } from '../logic/categoryTree';
+import { computeFacets, contextualFacets } from '../logic/facets';
+import { flattenGridCards, sliceGridCards, type GroupExpandState } from '../logic/grouping';
 import type { ClosedSection } from '../logic/history';
+import { makeRow } from '../logic/rows';
+import { savedSearchStats } from '../logic/savedSearches';
 import { suggest } from '../logic/suggest';
-import {
-  activeFilterCount,
-  computeFacets,
-  computeView,
-  contextualFacets,
-  DEFAULT_VIEW,
-  flattenGridCards,
-  initialView,
-  makeRow,
-  pinnedAttrsForCategories,
-  savedSearchStats,
-  sliceGridCards,
-  type GroupExpandState,
-  type ViewState,
-} from '../logic/view';
+import { computeView } from '../logic/view';
+import { activeFilterCount, DEFAULT_VIEW, initialView, type ViewState } from '../logic/viewState';
 import { startAlerts } from '../server/alerts';
 import { fetchPickupLocation } from '../server/api';
 import { isAuthenticated } from '../server/auth';

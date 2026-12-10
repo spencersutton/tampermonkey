@@ -9,7 +9,8 @@ after(() => vite.close());
 const { fetchClosed } = await vite.ssrLoadModule('/src/app/server/api.ts');
 const { loadDetail, lots: catalogLots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { openHandler } = await vite.ssrLoadModule('/src/app/ui/dom.ts');
-const { makeRow, SORTS } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
+const { SORTS } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const { preTaxCost, totalCost, costBreakdown, maxBidForTotal } =
   await vite.ssrLoadModule('/src/shared/cost.ts');
 const { ListingRow } = await vite.ssrLoadModule('/src/app/ui/ListingRow.tsx');
@@ -429,8 +430,11 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   const { pastConditionSummary, pastPrice } = await vite.ssrLoadModule('/src/app/logic/catalog.ts');
   const { closingSoonLots } = await vite.ssrLoadModule('/src/app/logic/bid.ts');
   const { groupPendingPickups } = await vite.ssrLoadModule('/src/app/logic/closed.ts');
-  const { activeFilterCount, computeFacets, computeView, DEFAULT_VIEW } =
-    await vite.ssrLoadModule('/src/app/logic/view.ts');
+  const { activeFilterCount, DEFAULT_VIEW } = await vite.ssrLoadModule(
+    '/src/app/logic/viewState.ts',
+  );
+  const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/facets.ts');
+  const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
   const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
   const { navFromUrl, navToUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');
   const { countFilterMatches } = await vite.ssrLoadModule('/src/shared/filters.ts');

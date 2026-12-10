@@ -12,16 +12,13 @@ const vite = await createTestServer();
 after(() => vite.close());
 const search = await vite.ssrLoadModule('/src/shared/search.ts');
 const { AttrKey } = await vite.ssrLoadModule('/src/shared/attrs.ts');
-const {
-  DEFAULT_VIEW,
-  attrGroupsFromLots,
-  computeView,
-  computeFacets,
-  contextualFacets,
-  normalizeView,
-  pinnedAttrsForCategories,
-  savedFilters,
-} = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW, normalizeView } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
+const { attrGroupsFromLots, computeFacets, contextualFacets } = await vite.ssrLoadModule(
+  '/src/app/logic/facets.ts',
+);
+const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { pinnedAttrsForCategories } = await vite.ssrLoadModule('/src/app/logic/categoryTree.ts');
+const { savedFilters } = await vite.ssrLoadModule('/src/app/logic/savedSearches.ts');
 const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
 const { suggest } = await vite.ssrLoadModule('/src/app/logic/suggest.ts');
 const { navFromUrl, navToUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');

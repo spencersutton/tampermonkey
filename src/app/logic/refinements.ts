@@ -1,7 +1,9 @@
 import { AttrKey } from '../../shared/attrs';
 import * as format from '../../shared/format';
 import { groupCategories, groupFacets, type CategoryGroup } from './categories';
-import { CATEGORY_PATH_SEP, ENDING, MINE, type Facets, type ViewState } from './view';
+import { CATEGORY_PATH_SEP } from './categoryTree';
+import type { Facets } from './facets';
+import { ENDING, MINE, type ViewState } from './viewState';
 
 export interface Chip {
   key: string;

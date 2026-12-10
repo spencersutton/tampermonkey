@@ -8,7 +8,7 @@ import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
 import { categorySelection } from '../logic/categories';
 import { searchOptionsFor, type SearchOption } from '../logic/suggest';
-import { searchRegexOf } from '../logic/view';
+import { searchRegexOf } from '../logic/viewState';
 import { getSetting, setSetting } from '../server/settings';
 import {
   filterFacets,

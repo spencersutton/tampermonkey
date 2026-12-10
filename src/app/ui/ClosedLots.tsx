@@ -18,8 +18,8 @@ import {
   isPendingPickup,
   relistedRowsFor,
 } from '../logic/closed';
+import type { Row } from '../logic/rows';
 import { errorMessage } from '../logic/util';
-import type { Row } from '../logic/view';
 import type { ClosedSection } from '../server/api';
 import { isAuthenticated } from '../server/auth';
 import { getLot, loadDetail, lots as catalogLots, rev } from '../server/catalog';
