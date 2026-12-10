@@ -11,7 +11,7 @@ import { isAuthenticated } from '../server/auth';
 import { bidPending, submitBid, type BidRequest } from '../server/bid';
 import { clock } from '../server/reactive';
 import { Dialog } from './Dialog';
-import { TimeLeft } from './LotCard';
+import { TimeLeft } from './LotInfo';
 
 interface Props {
   req: BidRequest;

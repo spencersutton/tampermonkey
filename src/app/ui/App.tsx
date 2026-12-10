@@ -19,21 +19,17 @@ import {
   type ViewState,
 } from '../logic/viewState';
 import { isAuthenticated } from '../server/auth';
-import { error, fetchedAt, getLot, loaded, lots, progress, rev } from '../server/catalog';
+import { error, fetchedAt, loaded, lots, progress, rev } from '../server/catalog';
 import { liveState, type LiveState } from '../server/live';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { getSetting, setSetting } from '../server/settings';
 import { nextPullAt, pullCatalog } from '../server/source';
+import { AppDialogs } from './AppDialogs';
 import { LoginLink } from './Auth';
-import { BidConfirm } from './BidConfirm';
-import { CategoryEditor } from './CategoryEditor';
 import { ClosedLots } from './ClosedLots';
-import { Dialog } from './Dialog';
-import { closeLot } from './history';
 import { Icon } from './icons';
-import { ItemTypeEditor } from './ItemType';
-import { LotCard, StandingBadge, TimeLeft } from './LotCard';
-import { LotModal } from './LotModal';
+import { LotCard } from './LotCard';
+import { StandingBadge, TimeLeft } from './LotInfo';
 import { Refinements } from './Refinements';
 import { SearchBox } from './SearchBox';
 import { Sidebar } from './Sidebar';
@@ -48,12 +44,9 @@ import {
   sidebarFacets,
   gridView,
   highlight,
-  modal,
-  openId,
   openLot,
   page,
   pickupName,
-  rowOf,
   searchStats,
   setAllGroupsCollapsed,
   setView,
@@ -63,10 +56,8 @@ import {
   searchDraft,
   resetSearch,
   shownCards,
-  PAGE_SIZE,
 } from './state';
 import { Toasts } from './Toasts';
-import { TypeCategory } from './TypeCategory';
 import { observeEnd } from './viewport';
 
 /** The whole /tlx page: sidebar, toolbar, infinitely scrolling lot grid, and the lot / bid popups. */
@@ -373,232 +364,6 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
       <div ref={observeEnd} />
       {visibleCards.length < allCards.length && <p class="grid-more muted">Loading more lots…</p>}
     </div>
-  );
-}
-
-function AppDialogs() {
-  const curOpenId = openId.value;
-  const curModal = modal.value;
-  const result = gridView.value;
-  const allCards = gridCards.value;
-  const pickup = pickupName.value;
-  const now30 = clock(EVERY_30_SECONDS);
-  const openLotObj = curOpenId != null ? getLot(curOpenId) : undefined;
-  const bidLot = curModal?.kind === 'bid' ? getLot(curModal.req.lotId) : undefined;
-  const openIndex = openLotObj
-    ? allCards.findIndex(
-        c =>
-          c.row.lot.id === openLotObj.id ||
-          (c.group != null &&
-            c.group.index === 0 &&
-            c.group.hiddenRows.some(o => o.lot.id === openLotObj.id)),
-      )
-    : -1;
-  const openAdjacent = (index: number) => {
-    const target = allCards[index];
-    if (!target) {
-      return;
-    }
-    batch(() => {
-      const neededPage = Math.ceil((index + 1) / PAGE_SIZE);
-      if (neededPage > page.peek()) {
-        page.value = neededPage;
-      }
-      openLot(target.row.lot);
-    });
-  };
-  const onPrev = openIndex > 0 ? () => openAdjacent(openIndex - 1) : undefined;
-  const onNext =
-    openIndex >= 0 && openIndex < allCards.length - 1
-      ? () => openAdjacent(openIndex + 1)
-      : undefined;
-  const onAfterHideType =
-    openIndex >= 0
-      ? (type: string) => {
-          const needle = type.trim().toLowerCase();
-          const keep = (i: number) =>
-            allCards[i]!.row.lot.itemType?.trim().toLowerCase() !== needle;
-          let nextIdx = -1;
-          for (let i = openIndex + 1; i < allCards.length; i++) {
-            if (keep(i)) {
-              nextIdx = i;
-              break;
-            }
-          }
-          if (nextIdx < 0) {
-            for (let i = openIndex - 1; i >= 0; i--) {
-              if (keep(i)) {
-                nextIdx = i;
-                break;
-              }
-            }
-          }
-          if (nextIdx >= 0) {
-            openAdjacent(nextIdx);
-          } else {
-            closeLot();
-          }
-        }
-      : undefined;
-  const position =
-    openIndex >= 0 && allCards.length > 1
-      ? { index: openIndex, total: allCards.length }
-      : undefined;
-
-  const openLots = () =>
-    lots.value
-      .values()
-      .filter(l => endsAtMs(l) > now30)
-      .toArray();
-
-  return (
-    <>
-      {openLotObj && (
-        <LotModal
-          row={rowOf(openLotObj)}
-          onClose={closeLot}
-          group={result.groups.get(openLotObj.id)}
-          onPrev={onPrev}
-          onNext={onNext}
-          onAfterHideType={onAfterHideType}
-          position={position}
-        />
-      )}
-      {curModal?.kind === 'bid' && bidLot && (
-        <BidConfirm
-          key={`${curModal.req.lotId}:${curModal.req.type}:${curModal.req.amount}`}
-          req={curModal.req}
-          row={rowOf(bidLot)}
-          pickup={pickup}
-          onClose={() => modalActions.close(curModal)}
-        />
-      )}
-      {curModal?.kind === 'categories' && (
-        <CategoryEditor
-          lots={openLots()}
-          initialCategory={curModal.category}
-          onClose={() => modalActions.close(curModal)}
-        />
-      )}
-      {curModal?.kind === 'typeCategory' && (
-        <TypeCategory
-          lot={curModal.lot}
-          lots={openLots()}
-          onClose={() => modalActions.close(curModal)}
-        />
-      )}
-      {curModal?.kind === 'itemType' && (
-        <ItemTypeEditor
-          key={curModal.lot.id}
-          lot={getLot(curModal.lot.id) ?? curModal.lot}
-          onClose={() => modalActions.close(curModal)}
-        />
-      )}
-      {curModal?.kind === 'shortcuts' && (
-        <Dialog onClose={() => modalActions.close(curModal)} aria-labelledby="shortcuts-title">
-          <div class="confirm" tabIndex={-1}>
-            <h2 id="shortcuts-title">Keyboard shortcuts</h2>
-            <div class="confirm-body">
-              <h3>Catalog</h3>
-              <dl class="shortcut-guide">
-                <dt>
-                  <kbd>/</kbd>
-                </dt>
-                <dd>Jump to the search box (outside text fields)</dd>
-                <dt>
-                  <kbd>j</kbd> / <kbd>k</kbd>
-                </dt>
-                <dd>Focus next / previous lot card (Enter opens)</dd>
-                <dt>
-                  <kbd>Alt+Shift+F</kbd>
-                </dt>
-                <dd>Toggle “Apply filters”</dd>
-                <dt>
-                  <kbd>Alt+Shift+R</kbd>
-                </dt>
-                <dd>Toggle “Remove filtered lots”</dd>
-                <dt>
-                  <kbd>Alt+Shift+H</kbd>
-                </dt>
-                <dd>Toggle “Show hidden lots”</dd>
-                <dt>
-                  <kbd>Alt+Shift+V</kbd>
-                </dt>
-                <dd>Toggle “View filtered lots”</dd>
-                <dt>
-                  <kbd>Alt+Shift+X</kbd>
-                </dt>
-                <dd>Clear all filters</dd>
-                <dt>
-                  <kbd>Alt+Shift+E</kbd>
-                </dt>
-                <dd>Expand all categories</dd>
-                <dt>
-                  <kbd>Alt+Shift+C</kbd>
-                </dt>
-                <dd>Collapse all categories</dd>
-                <dt>
-                  <kbd>?</kbd> (Shift+/)
-                </dt>
-                <dd>Show this guide (outside text fields)</dd>
-              </dl>
-              <h3>Lot popup</h3>
-              <dl class="shortcut-guide">
-                <dt>
-                  <kbd>←</kbd> / <kbd>→</kbd>
-                </dt>
-                <dd>Previous / next lot</dd>
-                <dt>
-                  <kbd>Shift+←</kbd> / <kbd>Shift+→</kbd>
-                </dt>
-                <dd>Previous / next image</dd>
-                <dt>
-                  <kbd>j</kbd> / <kbd>k</kbd>
-                </dt>
-                <dd>Next / previous lot</dd>
-                <dt>
-                  <kbd>w</kbd>
-                </dt>
-                <dd>Watch / unwatch lot</dd>
-                <dt>
-                  <kbd>h</kbd>
-                </dt>
-                <dd>Hide lot and advance / unhide lot</dd>
-                <dt>
-                  <kbd>x</kbd> / <kbd>Shift+X</kbd>
-                </dt>
-                <dd>Filter item type and advance (Shift: this view only)</dd>
-                <dt>
-                  <kbd>b</kbd>
-                </dt>
-                <dd>Focus max bid input</dd>
-                <dt>
-                  <kbd>t</kbd>
-                </dt>
-                <dd>Edit item type</dd>
-                <dt>
-                  <kbd>o</kbd>
-                </dt>
-                <dd>Open lot on Triangle Liquidators</dd>
-                <dt>
-                  <kbd>Esc</kbd>
-                </dt>
-                <dd>Close the current popup</dd>
-              </dl>
-              <p class="muted small">
-                On Mac, use Option instead of Alt. Catalog shortcuts are inactive while a popup is
-                open.
-              </p>
-            </div>
-            <div class="confirm-actions">
-              <button type="button" class="btn" onClick={() => modalActions.close(curModal)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </Dialog>
-      )}
-    </>
   );
 }
 

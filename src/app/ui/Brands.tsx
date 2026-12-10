@@ -1,4 +1,5 @@
 import { batch } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 
 import { brandSearchQuery, googleSearchUrl, modelSearchQuery } from '../logic/brands';
 import { DEFAULT_VIEW } from '../logic/viewState';
@@ -53,6 +54,34 @@ export function BrandModel({ brand, model }: { brand: string | null; model: stri
       {text}
     </a>
   );
+  return (
+    <BrandModelList
+      brand={brand}
+      model={model}
+      brandLink={b => catalogLink(b, brandSearchQuery(b))}
+      modelLink={m => catalogLink(m, modelSearchQuery(brand, m))}
+    />
+  );
+}
+
+/**
+ * Brand and model as a definition list, each rendered by the given link, with a link to search
+ * Google for them (after the model, or the brand when there is no model).
+ */
+export function BrandModelList({
+  brand,
+  model,
+  brandLink,
+  modelLink,
+}: {
+  brand: string | null;
+  model: string | null;
+  brandLink: (brand: string) => ComponentChildren;
+  modelLink: (model: string) => ComponentChildren;
+}) {
+  if (!brand && !model) {
+    return null;
+  }
   const { query, href } = googleSearchUrl(brand, model);
   const googleLink = (
     <a
@@ -71,7 +100,7 @@ export function BrandModel({ brand, model }: { brand: string | null; model: stri
         <div>
           <dt>Brand</dt>
           <dd>
-            {catalogLink(brand, brandSearchQuery(brand))} {!model && googleLink}
+            {brandLink(brand)} {!model && googleLink}
           </dd>
         </div>
       )}
@@ -79,7 +108,7 @@ export function BrandModel({ brand, model }: { brand: string | null; model: stri
         <div>
           <dt>Model</dt>
           <dd>
-            {catalogLink(model, modelSearchQuery(brand, model))} {googleLink}
+            {modelLink(model)} {googleLink}
           </dd>
         </div>
       )}
