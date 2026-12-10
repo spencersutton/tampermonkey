@@ -71,74 +71,6 @@ function CheckList<T>(props: {
   );
 }
 
-/** The pickup choice for lots available at my pickup location (no location name looks like it). */
-const REACHABLE = ':reachable';
-/** Prefix of the choice for one location's lots that can't be transferred to my pickup location. */
-const PICKUP_ONLY = ':pickup-only:';
-
-/**
- * Where I can collect a lot, as one choice with its count: anywhere, available at my pickup
- * location (there already, or transferable to it for the fee), or at one location only.
- */
-function PickupChoice({
-  view,
-  facets,
-  pickup,
-}: {
-  view: ViewState;
-  facets: Facets;
-  pickup: string;
-}) {
-  let current = view.locations[0] ?? '';
-  if (view.reachable) {
-    current = REACHABLE;
-  } else if (view.pickupOnly) {
-    current = PICKUP_ONLY + current;
-  }
-  const choices = [
-    { value: '', label: 'Anywhere', count: facets.pickup.anywhere },
-    { value: REACHABLE, label: `Can pick up at ${pickup}`, count: facets.pickup.reachable },
-    ...facets.locations.flatMap(f =>
-      f.value === pickup
-        ? [{ value: f.value, label: `At ${f.label} only (no transfer)`, count: f.count }]
-        : [
-            { value: f.value, label: `At ${f.label} only`, count: f.count },
-            // Lots there that can't be transferred to my pickup location.
-            {
-              value: PICKUP_ONLY + f.value,
-              label: `At ${f.label} only (no transfer)`,
-              count: facets.pickup.pickupOnly.get(f.value) ?? 0,
-            },
-          ],
-    ),
-  ];
-  const choose = (value: string) => {
-    if (value === REACHABLE) {
-      setView({ reachable: true, locations: [], pickupOnly: false });
-    } else if (value.startsWith(PICKUP_ONLY)) {
-      setView({ reachable: false, locations: [value.slice(PICKUP_ONLY.length)], pickupOnly: true });
-    } else {
-      setView({ reachable: false, locations: value ? [value] : [], pickupOnly: false });
-    }
-  };
-  return (
-    <div role="radiogroup" aria-label="Pickup location">
-      {choices.map(c => (
-        <label key={c.value} class={`check ${c.count || c.value === current ? '' : 'zero'}`}>
-          <input
-            type="radio"
-            name="pickup-choice"
-            checked={c.value === current}
-            onChange={() => choose(c.value)}
-          />
-          <span>{c.label}</span>
-          <span class="count">{format.num(c.count)}</span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
 /**
  * A long facet (item types, brands): selected values first, then the most common, with a box to
  * find the rest.
@@ -282,12 +214,11 @@ function PriceField(props: {
 interface Props {
   view: ViewState;
   facets: Facets;
-  pickup: string;
   authed: boolean;
 }
 
 /** Search, category, condition, location, price, ending and "my lots" filters. */
-export function FiltersSection({ view, facets, pickup, authed }: Props) {
+export function FiltersSection({ view, facets, authed }: Props) {
   const conditions = siteConditions();
   const customCount = getSetting(KEYS.customCategories).length;
   return (
@@ -397,7 +328,20 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
       </Collapsible>
 
       <Collapsible id="f-location" title="Location">
-        <PickupChoice view={view} facets={facets} pickup={pickup} />
+        <CheckList
+          facets={facets.locations}
+          selected={view.locations}
+          onChange={locations => setView({ locations })}
+        />
+        <label class="switch-row">
+          <span>Transferable only</span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={view.transferable}
+            onChange={e => setView({ transferable: e.currentTarget.checked })}
+          />
+        </label>
       </Collapsible>
 
       <Collapsible id={CATEGORY_MENU_COLLAPSE_ID} title="Category">

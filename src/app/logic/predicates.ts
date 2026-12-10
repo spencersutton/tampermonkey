@@ -103,12 +103,9 @@ export function makePredicates(
     const condition = oneOf(v.conditions);
     dims.push(['condition', r => condition(r.lot.condition.value)]);
   }
-  if (v.reachable) {
-    dims.push(['location', r => !r.pickupOnly]);
-  } else if (v.locations.length) {
+  if (v.locations.length) {
     const location = oneOf(v.locations);
-    const pickupOnly = v.pickupOnly;
-    dims.push(['location', r => location(r.lot.location.name) && (!pickupOnly || r.pickupOnly)]);
+    dims.push(['location', r => location(r.lot.location.name)]);
   }
   if (v.types.length) {
     const types = v.types.toSet();
@@ -163,6 +160,7 @@ export function makePredicates(
       return (
         (!excludedTypes.size || lot.itemType == null || !excludedTypes.has(lot.itemType)) &&
         (newSince == null || firstSeenAfter(lot, newSince)) &&
+        (!v.transferable || lot.is_transferable) &&
         (v.totalMax == null || total <= v.totalMax) &&
         (v.retailMin == null || lot.estimated_retail_price >= v.retailMin) &&
         (v.retailPctMax == null || (retailPct != null && retailPct <= v.retailPctMax / 100)) &&

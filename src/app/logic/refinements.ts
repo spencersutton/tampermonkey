@@ -12,7 +12,7 @@ export interface Chip {
 }
 
 /** One chip per active filter, each removing just that selection. */
-export function chipsFor(v: ViewState, facets: Facets, pickup: string): Chip[] {
+export function chipsFor(v: ViewState, facets: Facets): Chip[] {
   const labelOf = <T>(list: { value: T; label: string }[], value: T) =>
     list.find(f => f.value === value)?.label ?? String(value);
   const without = <T>(list: T[], value: T) => list.filter(x => x !== value);
@@ -100,12 +100,16 @@ export function chipsFor(v: ViewState, facets: Facets, pickup: string): Chip[] {
   for (const l of v.locations) {
     chips.push({
       key: `loc:${l}`,
-      label: l === pickup || v.pickupOnly ? `At ${l} only (no transfer)` : `At ${l} only`,
-      remove: { locations: without(v.locations, l), pickupOnly: false },
+      label: l,
+      remove: { locations: without(v.locations, l) },
     });
   }
-  if (v.reachable) {
-    chips.push({ key: 'reach', label: `Can pick up at ${pickup}`, remove: { reachable: false } });
+  if (v.transferable) {
+    chips.push({
+      key: 'transferable',
+      label: 'Transferable only',
+      remove: { transferable: false },
+    });
   }
   if (v.priceMin != null || v.priceMax != null) {
     let label = `Bid ${money(v.priceMin ?? 0)} – ${money(v.priceMax ?? 0)}`;

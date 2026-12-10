@@ -385,7 +385,7 @@ test('visible attributes include a "None" option for lots missing that attribute
       ['None', 2],
     ],
   );
-  assert.ok(chipsFor(noneView, noneFacets, 'Raleigh').some(c => c.label === 'Hose length: None'));
+  assert.ok(chipsFor(noneView, noneFacets).some(c => c.label === 'Hose length: None'));
 
   // Selecting a regular value still preserves disjunctive "None" count in the same group.
   const fiftyView = { ...hoseView, attrs: ['hose length:50 ft'] };
@@ -585,7 +585,7 @@ test('pinnedAttrsForCategories resolves per-category pins with downward inherita
   ]);
 });
 
-test('location is one pickup choice, each counted regardless of the current one', () => {
+test('location checkboxes combine, and "Transferable only" drops lots that cannot move', () => {
   const at = (title, name, transferable) =>
     lot(title, {
       location: { id: name === 'Raleigh' ? 1 : 2, name },
@@ -605,38 +605,27 @@ test('location is one pickup choice, each counted regardless of the current one'
     const facets = contextualFacets(all, res.facetCounts, v);
     return {
       titles: titles(res).toSorted(),
-      counts: {
-        ...facets.pickup,
-        ...Object.fromEntries(facets.locations.map(f => [f.value, f.count])),
-      },
+      counts: Object.fromEntries(facets.locations.map(f => [f.value, f.count])),
     };
   };
-  const counts = {
-    anywhere: 4,
-    reachable: 3,
-    pickupOnly: new Map([['Anderson', 1]]),
-    Raleigh: 2,
-    Anderson: 2,
-  };
-  assert.deepEqual(choose({}), { titles: ['Drill', 'Planer', 'Sander', 'Saw'], counts });
-  // Available at my pickup location: there already, or transferable (not pickup-only elsewhere).
-  assert.deepEqual(choose({ reachable: true }), { titles: ['Drill', 'Sander', 'Saw'], counts });
-  assert.deepEqual(choose({ locations: ['Anderson'] }), { titles: ['Planer', 'Sander'], counts });
-  // At Anderson only, and can't be transferred to my pickup location.
-  assert.deepEqual(choose({ locations: ['Anderson'], pickupOnly: true }), {
-    titles: ['Planer'],
-    counts,
+  assert.deepEqual(choose({}), {
+    titles: ['Drill', 'Planer', 'Sander', 'Saw'],
+    counts: { Raleigh: 2, Anderson: 2 },
   });
-  assert.equal(navFromUrl('?location=Anderson&pickupOnly=1').view.pickupOnly, true);
-  assert.equal(normalizeView({ pickupOnly: true }).pickupOnly, false); // needs a location
+  assert.deepEqual(choose({ locations: ['Anderson'] }).titles, ['Planer', 'Sander']);
+  assert.deepEqual(choose({ locations: ['Raleigh', 'Anderson'] }).titles.length, 4);
+  assert.deepEqual(choose({ transferable: true }), {
+    titles: ['Drill', 'Sander'],
+    counts: { Raleigh: 1, Anderson: 1 },
+  });
+  assert.deepEqual(choose({ locations: ['Anderson'], transferable: true }).titles, ['Sander']);
 
-  // Older views that combined choices map onto one.
-  assert.deepEqual(normalizeView({ locations: ['Anderson'], reachable: true }).locations, []);
-  assert.equal(normalizeView({ locations: ['Anderson'], reachable: true }).reachable, true);
-  assert.deepEqual(normalizeView({ locations: ['Raleigh', 'Anderson'] }).locations, []);
-  assert.deepEqual(navFromUrl('?location=Anderson&reachable=1').view.locations, []);
+  // Older views' "available at my pickup location" becomes "Transferable only".
+  assert.equal(normalizeView({ reachable: true }).transferable, true);
+  assert.equal(navFromUrl('?reachable=1').view.transferable, true);
+  assert.equal(navFromUrl('?transferable=1').view.transferable, true);
   assert.deepEqual(
-    chipsFor(normalizeView({ reachable: true }), all, 'Raleigh').map(c => c.label),
-    ['Can pick up at Raleigh'],
+    chipsFor(normalizeView({ locations: ['Anderson'], transferable: true }), all).map(c => c.label),
+    ['Anderson', 'Transferable only'],
   );
 });
