@@ -20,6 +20,7 @@ import {
   PAGE_SIZE,
   pickupName,
   rowOf,
+  storedView,
 } from './state';
 import { TypeCategory } from './TypeCategory';
 
@@ -124,6 +125,7 @@ export function AppDialogs() {
       {curModal?.kind === 'categories' && (
         <CategoryEditor
           lots={openLots()}
+          visibleCategories={storedView.value.categories}
           initialCategory={curModal.category}
           onClose={() => modalActions.close(curModal)}
         />
