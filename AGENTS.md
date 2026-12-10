@@ -162,8 +162,9 @@ committing.
   `src/server/store/schema.ts` is the whole schema, run (with the views) in one
   transaction by `Store.open()`. To change the schema, edit those statements
   and apply the same change to the live `tlx` database by hand with psql (after
-  `npm run db:backup`) before restarting the server. The live DB also has the owner's own objects (e.g.
-  `filter_words.category`, plperl helper functions); never drop them.
+  `npm run db:backup`) before restarting the server. The live DB also has the
+  owner's own objects (e.g. `filter_words.category`, plperl helper functions);
+  never drop them.
 - DB-owned static lot fields (`title`, `description`, `brand`, `model`,
   `quantity`, `category`, `condition`, `location`, `estimated_retail_price`,
   `lot_number`, etc.) are never overwritten by later upstream site responses:
