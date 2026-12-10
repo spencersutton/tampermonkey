@@ -32,6 +32,7 @@ export interface FacetCounts {
   category: Map<string, number>;
   condition: Map<number, number>;
   location: Map<string, number>;
+  reachable: number; // lots available at my pickup location (there, or transferable), ignoring the location choice
   type: Map<string, number>;
   brand: Map<string, number>;
   price: number[]; // per PRICE_BUCKETS entry
@@ -46,6 +47,7 @@ export const emptyCounts = (): FacetCounts => ({
   category: new Map(),
   condition: new Map(),
   location: new Map(),
+  reachable: 0,
   type: new Map(),
   brand: new Map(),
   price: PRICE_BUCKETS.map(() => 0),
@@ -89,6 +91,9 @@ export function tallyRow(counts: FacetCounts, row: Row, only: Dim | null, detail
   }
   if (only == null || only === 'location') {
     bump(counts.location, lot.location.name);
+    if (!row.pickupOnly) {
+      counts.reachable++;
+    }
   }
   if ((only == null || only === 'type') && lot.itemType) {
     bump(counts.type, lot.itemType);
@@ -139,6 +144,7 @@ export interface Facets {
   siteCategories: Facet<string>[];
   conditions: Facet<number>[];
   locations: Facet<string>[];
+  pickup: { anywhere: number; reachable: number }; // counts for the other location choices
   types: Facet<string>[]; // item types, most lots first
   brands: Facet<string>[]; // by brandKey, labelled with the most common spelling; most lots first
   attrs: AttrFacetGroup[]; // contextual item attributes relevant to the current results
@@ -238,6 +244,7 @@ export function computeFacets(
     locations: tally(open.map(l => ({ value: l.location.name, label: l.location.name })))
       .sortBy(l => l.count)
       .toReversed(),
+    pickup: { anywhere: open.length, reachable: open.length }, // recounted per view (contextualFacets)
     types: tally(
       open.map(l => (l.itemType ? { value: l.itemType, label: l.itemType } : null)),
     ).toSorted(byCountThenLabel),
@@ -397,6 +404,7 @@ export function contextualFacets(
     locations: recount(all.locations, counts.location)
       .sortBy(l => l.count)
       .toReversed(),
+    pickup: { anywhere: counts.location.values().sum(), reachable: counts.reachable },
     types: present(all.types, counts.type, view.types),
     brands: present(all.brands, counts.brand, view.brands),
     attrs,

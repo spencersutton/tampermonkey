@@ -1,6 +1,7 @@
 // oxlint-disable typescript/no-unsafe-type-assertion
 import { useLayoutEffect, useState } from 'preact/hooks';
 
+import { TRANSFER_FEE } from '../../../shared/constants';
 import * as format from '../../../shared/format';
 import { KEYS } from '../../../shared/keys';
 import {
@@ -87,6 +88,69 @@ function CheckList<T>(props: {
         );
       })}
     </>
+  );
+}
+
+/** The pickup choice for lots available at my pickup location (no location name looks like it). */
+const REACHABLE = ':reachable';
+
+/**
+ * Where I can collect a lot, as one choice with its count: anywhere, available at my pickup
+ * location (there already, or transferable to it for the fee), or at one location only.
+ */
+function PickupChoice({
+  view,
+  facets,
+  pickup,
+}: {
+  view: ViewState;
+  facets: Facets;
+  pickup: string;
+}) {
+  const current = view.reachable ? REACHABLE : (view.locations[0] ?? '');
+  const choices = [
+    { value: '', label: 'Anywhere', note: null, count: facets.pickup.anywhere },
+    {
+      value: REACHABLE,
+      label: `Can pick up at ${pickup}`,
+      note: `There already, or transferred from another location for ${format.dollars(TRANSFER_FEE)} (included in totals)`,
+      count: facets.pickup.reachable,
+    },
+    ...facets.locations.map(f => ({
+      value: f.value,
+      label: f.value === pickup ? `At ${f.label} only (no transfer)` : `At ${f.label} only`,
+      note: null,
+      count: f.count,
+    })),
+  ];
+  const choose = (value: string) =>
+    setView(
+      value === REACHABLE
+        ? { reachable: true, locations: [] }
+        : { reachable: false, locations: value ? [value] : [] },
+    );
+  return (
+    <div role="radiogroup" aria-label="Pickup location">
+      {choices.map(c => (
+        <label
+          key={c.value}
+          class={`check ${c.count || c.value === current ? '' : 'zero'}`}
+          title={c.note ?? undefined}
+        >
+          <input
+            type="radio"
+            name="pickup-choice"
+            checked={c.value === current}
+            onChange={() => choose(c.value)}
+          />
+          <span>
+            {c.label}
+            {c.note && <span class="muted small pickup-note">{c.note}</span>}
+          </span>
+          <span class="count">{format.num(c.count)}</span>
+        </label>
+      ))}
+    </div>
   );
 }
 
@@ -626,19 +690,7 @@ export function FiltersSection({ view, facets, pickup, authed }: Props) {
       </Collapsible>
 
       <Collapsible id="f-location" title="Location">
-        <CheckList
-          facets={facets.locations}
-          selected={view.locations}
-          onChange={locations => setView({ locations })}
-        />
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={view.reachable}
-            onChange={() => setView({ reachable: !view.reachable })}
-          />
-          <span>Available at {pickup} (incl. transfers)</span>
-        </label>
+        <PickupChoice view={view} facets={facets} pickup={pickup} />
       </Collapsible>
 
       <Collapsible id={CATEGORY_MENU_COLLAPSE_ID} title="Category">

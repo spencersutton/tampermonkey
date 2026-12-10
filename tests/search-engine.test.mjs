@@ -584,3 +584,46 @@ test('pinnedAttrsForCategories resolves per-category pins with downward inherita
     'watts',
   ]);
 });
+
+test('location is one pickup choice, each counted regardless of the current one', () => {
+  const at = (title, name, transferable) =>
+    lot(title, {
+      location: { id: name === 'Raleigh' ? 1 : 2, name },
+      is_transferable: transferable,
+      transfer_fee: 5,
+    });
+  const items = [
+    at('Drill', 'Raleigh', true),
+    at('Saw', 'Raleigh', false),
+    at('Sander', 'Anderson', true),
+    at('Planer', 'Anderson', false),
+  ];
+  const all = computeFacets(items, now);
+  const choose = view => {
+    const v = normalizeView({ ...DEFAULT_VIEW, ...view });
+    const res = run(items, v);
+    const facets = contextualFacets(all, res.facetCounts, v);
+    return {
+      titles: titles(res).toSorted(),
+      counts: {
+        ...facets.pickup,
+        ...Object.fromEntries(facets.locations.map(f => [f.value, f.count])),
+      },
+    };
+  };
+  const counts = { anywhere: 4, reachable: 3, Raleigh: 2, Anderson: 2 };
+  assert.deepEqual(choose({}), { titles: ['Drill', 'Planer', 'Sander', 'Saw'], counts });
+  // Available at my pickup location: there already, or transferable (not pickup-only elsewhere).
+  assert.deepEqual(choose({ reachable: true }), { titles: ['Drill', 'Sander', 'Saw'], counts });
+  assert.deepEqual(choose({ locations: ['Anderson'] }), { titles: ['Planer', 'Sander'], counts });
+
+  // Older views that combined choices map onto one.
+  assert.deepEqual(normalizeView({ locations: ['Anderson'], reachable: true }).locations, []);
+  assert.equal(normalizeView({ locations: ['Anderson'], reachable: true }).reachable, true);
+  assert.deepEqual(normalizeView({ locations: ['Raleigh', 'Anderson'] }).locations, []);
+  assert.deepEqual(navFromUrl('?location=Anderson&reachable=1').view.locations, []);
+  assert.deepEqual(
+    chipsFor(normalizeView({ reachable: true }), all, 'Raleigh').map(c => c.label),
+    ['Can pick up at Raleigh'],
+  );
+});

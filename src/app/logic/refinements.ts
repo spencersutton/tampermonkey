@@ -98,10 +98,14 @@ export function chipsFor(v: ViewState, facets: Facets, pickup: string): Chip[] {
     });
   }
   for (const l of v.locations) {
-    chips.push({ key: `loc:${l}`, label: l, remove: { locations: without(v.locations, l) } });
+    chips.push({
+      key: `loc:${l}`,
+      label: `At ${l} only`,
+      remove: { locations: without(v.locations, l) },
+    });
   }
   if (v.reachable) {
-    chips.push({ key: 'reach', label: `Available at ${pickup}`, remove: { reachable: false } });
+    chips.push({ key: 'reach', label: `Can pick up at ${pickup}`, remove: { reachable: false } });
   }
   if (v.priceMin != null || v.priceMax != null) {
     let label = `Bid ${money(v.priceMin ?? 0)} – ${money(v.priceMax ?? 0)}`;

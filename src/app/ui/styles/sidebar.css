@@ -688,3 +688,8 @@
     display: block;
   }
 }
+
+.pickup-note {
+  display: block;
+  line-height: 1.3;
+}

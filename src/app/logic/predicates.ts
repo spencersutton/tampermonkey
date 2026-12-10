@@ -103,7 +103,9 @@ export function makePredicates(
     const condition = oneOf(v.conditions);
     dims.push(['condition', r => condition(r.lot.condition.value)]);
   }
-  if (v.locations.length) {
+  if (v.reachable) {
+    dims.push(['location', r => !r.pickupOnly]);
+  } else if (v.locations.length) {
     const location = oneOf(v.locations);
     dims.push(['location', r => location(r.lot.location.name)]);
   }
@@ -155,12 +157,11 @@ export function makePredicates(
   return {
     search: makeSearch(v, details),
     dims,
-    base: ({ lot, total, pickupOnly, retailPct, pastPct }) => {
+    base: ({ lot, total, retailPct, pastPct }) => {
       const qty = details?.quantities?.has(lot.id) ? details.quantities.get(lot.id) : lot.quantity;
       return (
         (!excludedTypes.size || lot.itemType == null || !excludedTypes.has(lot.itemType)) &&
         (newSince == null || firstSeenAfter(lot, newSince)) &&
-        !(v.reachable && pickupOnly) &&
         (v.totalMax == null || total <= v.totalMax) &&
         (v.retailMin == null || lot.estimated_retail_price >= v.retailMin) &&
         (v.retailPctMax == null || (retailPct != null && retailPct <= v.retailPctMax / 100)) &&

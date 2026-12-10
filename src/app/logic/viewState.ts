@@ -111,8 +111,10 @@ export interface ViewState {
   brands: string[]; // brand keys (see brandKey)
   attrs: string[]; // attribute keys (e.g. "hose length:50 ft", lowercase)
   conditions: number[];
-  locations: string[];
-  reachable: boolean; // only lots available at my pickup location (there already, or transferable)
+  // Where I can collect a lot, as one choice: anywhere (neither set), available at my pickup
+  // location (there already, or transferable to it), or at one location only.
+  locations: string[]; // at most one location name
+  reachable: boolean; // available at my pickup location (locations is then empty)
   priceMin: number | null;
   priceMax: number | null;
   totalMax: number | null;
@@ -185,7 +187,20 @@ export function normalizeView(v: unknown): ViewState {
     sort: Object.hasOwn(SORTS, view.sort) ? view.sort : DEFAULT_VIEW.sort,
     ending: Object.hasOwn(ENDING, view.ending) ? view.ending : DEFAULT_VIEW.ending,
     mine: Object.hasOwn(MINE, view.mine) ? view.mine : DEFAULT_VIEW.mine,
+    ...pickupChoice(view.reachable, strings(view.locations)),
   };
+}
+
+/**
+ * The single location choice for possibly older views (URLs and saved searches from when several
+ * locations and "available at my pickup location" could be combined): reachable wins, one location
+ * stays, and several locations mean anywhere.
+ */
+function pickupChoice(reachable: unknown, locations: string[]) {
+  if (reachable === true) {
+    return { reachable: true, locations: [] };
+  }
+  return { reachable: false, locations: locations.length === 1 ? locations : [] };
 }
 
 /** Use saved defaults only when the browser has no view of its own. */
