@@ -16,7 +16,6 @@ import { Icon } from './icons';
 type Draft = CategoryDraft;
 
 const PREVIEW_LIMIT = 50;
-const SUGGESTION_LIMIT = 40;
 
 export interface ParentOption {
   value: string;
@@ -149,10 +148,9 @@ export function CategoryDetailPane({
 
   const q = typeQuery.trim().toLowerCase();
   const filteredSuggestions = useMemo(() => {
-    const list = typeSuggestions.filter(
+    return typeSuggestions.filter(
       ([type]) => !assignedSet.has(normalizeType(type)) && (!q || type.toLowerCase().includes(q)),
     );
-    return q ? list : list.slice(0, SUGGESTION_LIMIT);
   }, [typeSuggestions, assignedSet, q]);
 
   const addRawTypes = (raw: string) => {
