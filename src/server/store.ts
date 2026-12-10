@@ -58,7 +58,6 @@ const SCHEMA_STATEMENTS = [
     first_seen_at BIGINT, past_close_count INTEGER NOT NULL DEFAULT 0, group_id BIGINT
   )`,
   'CREATE INDEX IF NOT EXISTS lots_seq ON lots (seq)',
-  'DROP INDEX IF EXISTS lots_title',
   `CREATE TABLE IF NOT EXISTS lot_images (
     lot_id BIGINT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, thumb TEXT, card TEXT, large TEXT,
     PRIMARY KEY (lot_id, position)
@@ -87,23 +86,11 @@ const SCHEMA_STATEMENTS = [
     attr TEXT NOT NULL,
     PRIMARY KEY (category_id, attr)
   )`,
-  `CREATE TABLE IF NOT EXISTS hidden_lots (
-    lot_id BIGINT PRIMARY KEY, ts BIGINT NOT NULL
-  )`,
-  'DROP TABLE IF EXISTS item_notes',
-  "DELETE FROM meta WHERE key = 'itemNotesRev'",
-  "DELETE FROM settings WHERE key = 'itemNotes'",
-  'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS href',
-  'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS title',
   // Hidden entries only exist for open lots and go away when a lot closes.
-  `DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'hidden_lots_lots_fk'
-                   AND conrelid = 'hidden_lots'::regclass) THEN
-      DELETE FROM hidden_lots WHERE lot_id NOT IN (SELECT id FROM lots);
-      ALTER TABLE hidden_lots ADD CONSTRAINT hidden_lots_lots_fk FOREIGN KEY (lot_id)
-        REFERENCES lots(id) ON UPDATE CASCADE ON DELETE CASCADE;
-    END IF;
-  END $$`,
+  `CREATE TABLE IF NOT EXISTS hidden_lots (
+    lot_id BIGINT PRIMARY KEY, ts BIGINT NOT NULL,
+    CONSTRAINT hidden_lots_lots_fk FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE CASCADE ON DELETE CASCADE
+  )`,
   'CREATE TABLE IF NOT EXISTS app_sessions (id TEXT PRIMARY KEY, created DOUBLE PRECISION NOT NULL)',
   `CREATE TABLE IF NOT EXISTS item_types (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -115,6 +102,8 @@ const SCHEMA_STATEMENTS = [
       (brand IS NULL AND model IS NULL AND title IS NOT NULL)
     )
   )`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS item_types_bm_uidx ON item_types (brand, model) WHERE brand IS NOT NULL AND model IS NOT NULL',
+  'CREATE UNIQUE INDEX IF NOT EXISTS item_types_title_uidx ON item_types (title) WHERE title IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS item_types_category ON item_types (category)',
   `CREATE TABLE IF NOT EXISTS closed_lots (
     id BIGINT PRIMARY KEY, title TEXT NOT NULL, auction_period TEXT, ends_at BIGINT, price DOUBLE PRECISION, bid_count INTEGER,
@@ -122,20 +111,11 @@ const SCHEMA_STATEMENTS = [
     condition INTEGER REFERENCES conditions(value), location INTEGER REFERENCES locations(id),
     category TEXT REFERENCES categories(value), retail DOUBLE PRECISION, thumb TEXT
   )`,
-  'ALTER TABLE closed_lots ADD COLUMN IF NOT EXISTS thumb TEXT',
   'CREATE INDEX IF NOT EXISTS closed_lots_pending ON closed_lots (final, ends_at)',
   'CREATE INDEX IF NOT EXISTS closed_lots_ends_at ON closed_lots (ends_at DESC NULLS LAST, id DESC)',
   `CREATE TABLE IF NOT EXISTS lot_details (
     lot_id BIGINT PRIMARY KEY, description TEXT, quantity INTEGER, brand TEXT, model TEXT, lot_fee DOUBLE PRECISION
   )`,
-  'ALTER TABLE lot_details ADD COLUMN IF NOT EXISTS quantity INTEGER',
-  'ALTER TABLE lot_details DROP COLUMN IF EXISTS images',
-  'ALTER TABLE lot_details DROP COLUMN IF EXISTS bid_history',
-  'ALTER TABLE lot_details DROP COLUMN IF EXISTS auction_period',
-  'ALTER TABLE lot_details DROP COLUMN IF EXISTS title',
-  'ALTER TABLE lot_details DROP COLUMN IF EXISTS status',
-  'ALTER TABLE lot_details DROP COLUMN IF EXISTS current_price',
-  'ALTER TABLE lot_details DROP COLUMN IF EXISTS fetched_at',
   `CREATE TABLE IF NOT EXISTS manual_attrs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     lot_id BIGINT,
@@ -701,7 +681,10 @@ export class Store {
     return run;
   }
 
-  /** Connect to PostgreSQL, ensure the schema exists, and run one-time migrations. */
+  /**
+   * Connect to PostgreSQL and create any missing tables, indexes and views, all in one transaction.
+   * There are no migrations: change the live database's schema by hand (see AGENTS.md).
+   */
   static async open(url = DEFAULT_DB_URL, options: StoreOptions = {}): Promise<Store> {
     const schema = options.schema;
     if (schema !== undefined && !SCHEMA_IDENT.test(schema)) {
@@ -714,17 +697,11 @@ export class Store {
         await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
         await sql.unsafe(`SET search_path TO "${schema}"`);
       }
-      for (const stmt of SCHEMA_STATEMENTS) {
-        await sql.unsafe(stmt);
-      }
-      await store.migrateItemTypes();
-      await store.migrateClosedLots();
-      await store.migrateFilterWords();
-      await store.migrateFilterTypes();
-      await store.migrateHiddenLots();
-      await store.migrateHiddenCategories();
-      await store.migrateCustomCategories();
-      await store.ensureViews();
+      await store.tx(async tx => {
+        for (const stmt of [...SCHEMA_STATEMENTS, ...CREATE_VIEWS_SQL]) {
+          await store.run(stmt, [], tx);
+        }
+      });
       return store;
     } catch (e) {
       await sql.close();
@@ -1954,156 +1931,6 @@ export class Store {
     ).map(r => r.type);
   }
 
-  private async migrateItemTypes(): Promise<void> {
-    const cols = (
-      await this.all<{ column_name: string }>(
-        `SELECT column_name FROM information_schema.columns
-         WHERE table_schema = current_schema() AND table_name = 'item_types'`,
-      )
-    )
-      .map(r => r.column_name)
-      .toSet();
-    if (!cols.has('id')) {
-      await this.tx(async tx => {
-        await this.run(
-          `CREATE TABLE item_types_new (
-            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-            brand TEXT, model TEXT, title TEXT,
-            type TEXT NOT NULL, category TEXT, at DOUBLE PRECISION NOT NULL, manual BOOLEAN NOT NULL DEFAULT FALSE,
-            CONSTRAINT item_types_key_check CHECK (
-              (brand IS NOT NULL AND model IS NOT NULL AND brand <> '' AND model <> '' AND title IS NULL)
-              OR
-              (brand IS NULL AND model IS NULL AND title IS NOT NULL)
-            )
-          )`,
-          [],
-          tx,
-        );
-        if (cols.has('item_key')) {
-          await this.run(
-            `INSERT INTO item_types_new (brand, model, title, type, category, at, manual)
-             SELECT
-               CASE WHEN item_key LIKE 'bm:%' THEN split_part(substr(item_key, 4), E'\n', 1) ELSE NULL END,
-               CASE WHEN item_key LIKE 'bm:%' THEN split_part(substr(item_key, 4), E'\n', 2) ELSE NULL END,
-               CASE WHEN item_key LIKE 'title:%' THEN substr(item_key, 7) ELSE NULL END,
-               type, category, at, manual
-             FROM item_types`,
-            [],
-            tx,
-          );
-        } else {
-          await this.run(
-            `INSERT INTO item_types_new (brand, model, title, type, category, at, manual)
-             SELECT DISTINCT ON (brand, model, title) brand, model, title, type, category, at, manual
-             FROM (
-               SELECT
-                 CASE WHEN brand <> '' AND model <> '' THEN brand ELSE NULL END AS brand,
-                 CASE WHEN brand <> '' AND model <> '' THEN model ELSE NULL END AS model,
-                 CASE WHEN brand <> '' AND model <> '' THEN NULL ELSE title END AS title,
-                 type, category, at, manual, title AS raw_title
-               FROM item_types
-             ) s
-             ORDER BY brand, model, title, manual DESC, (CASE WHEN manual THEN at ELSE 0 END) DESC, at DESC, raw_title DESC, type DESC`,
-            [],
-            tx,
-          );
-        }
-        await this.run('DROP TABLE item_types', [], tx);
-        await this.run('ALTER TABLE item_types_new RENAME TO item_types', [], tx);
-        await this.run('ALTER INDEX item_types_new_pkey RENAME TO item_types_pkey', [], tx);
-        await this.run('ALTER SEQUENCE item_types_new_id_seq RENAME TO item_types_id_seq', [], tx);
-      });
-    }
-    await this.run(
-      'CREATE UNIQUE INDEX IF NOT EXISTS item_types_bm_uidx ON item_types (brand, model) WHERE brand IS NOT NULL AND model IS NOT NULL',
-    );
-    await this.run(
-      'CREATE UNIQUE INDEX IF NOT EXISTS item_types_title_uidx ON item_types (title) WHERE title IS NOT NULL',
-    );
-    await this.run('CREATE INDEX IF NOT EXISTS item_types_category ON item_types (category)');
-  }
-
-  private async migrateClosedLots(): Promise<void> {
-    const col = await this.get<{ data_type: string }>(
-      `SELECT data_type FROM information_schema.columns
-       WHERE table_schema = current_schema() AND table_name = 'closed_lots' AND column_name = 'condition'`,
-    );
-    if (col?.data_type !== 'text') {
-      return;
-    }
-    await this.tx(async tx => {
-      await this.run(
-        `INSERT INTO categories (value, label)
-         SELECT DISTINCT category, category FROM closed_lots
-         WHERE category IS NOT NULL
-         ON CONFLICT (value) DO NOTHING`,
-        [],
-        tx,
-      );
-      await this.run(
-        `WITH missing AS (
-           SELECT DISTINCT c.condition AS label
-           FROM closed_lots c
-           WHERE c.condition IS NOT NULL
-             AND NOT EXISTS (SELECT 1 FROM conditions k WHERE k.label = c.condition)
-         ), base AS (
-           SELECT COALESCE(MAX(value), 0) AS max_val FROM conditions
-         )
-         INSERT INTO conditions (value, label)
-         SELECT base.max_val + row_number() OVER (ORDER BY missing.label), missing.label
-         FROM missing, base`,
-        [],
-        tx,
-      );
-      await this.run(
-        `WITH missing AS (
-           SELECT DISTINCT c.location AS name
-           FROM closed_lots c
-           WHERE c.location IS NOT NULL
-             AND NOT EXISTS (SELECT 1 FROM locations p WHERE p.name = c.location)
-         ), base AS (
-           SELECT COALESCE(MAX(id), 0) AS max_id FROM locations
-         )
-         INSERT INTO locations (id, name)
-         SELECT base.max_id + row_number() OVER (ORDER BY missing.name), missing.name
-         FROM missing, base`,
-        [],
-        tx,
-      );
-      await this.run(
-        `ALTER TABLE closed_lots
-           ADD COLUMN condition_id INTEGER REFERENCES conditions(value),
-           ADD COLUMN location_id INTEGER REFERENCES locations(id)`,
-        [],
-        tx,
-      );
-      await this.run(
-        `UPDATE closed_lots c SET
-           condition_id = (SELECT k.value FROM conditions k WHERE k.label = c.condition LIMIT 1),
-           location_id = (SELECT p.id FROM locations p WHERE p.name = c.location LIMIT 1)`,
-        [],
-        tx,
-      );
-      await this.run('ALTER TABLE closed_lots DROP COLUMN condition, DROP COLUMN location', [], tx);
-      await this.run('ALTER TABLE closed_lots RENAME COLUMN condition_id TO condition', [], tx);
-      await this.run('ALTER TABLE closed_lots RENAME COLUMN location_id TO location', [], tx);
-      await this.run(
-        `ALTER TABLE closed_lots
-           ADD CONSTRAINT closed_lots_category_fkey FOREIGN KEY (category) REFERENCES categories(value)`,
-        [],
-        tx,
-      );
-    });
-  }
-
-  private async ensureViews(): Promise<void> {
-    await this.tx(async tx => {
-      for (const stmt of CREATE_VIEWS_SQL) {
-        await this.run(stmt, [], tx);
-      }
-    });
-  }
-
   /**
    * Manually add an attribute for this lot's item (brand+model when known, else exact title).
    * Returns updated open lots and the current catalog sequence.
@@ -2305,25 +2132,6 @@ export class Store {
     }
   }
 
-  private async migrateFilterWords(): Promise<void> {
-    const row = await this.get<{ value: string; rev: number }>(
-      'SELECT value, rev FROM settings WHERE key = $1',
-      [KEYS.words],
-    );
-    if (!row) {
-      return;
-    }
-    const parsed: unknown = JSON.parse(row.value);
-    const words = Array.isArray(parsed)
-      ? parsed.filter((v): v is string => typeof v === 'string')
-      : [];
-    await this.tx(async tx => {
-      await this.writeFilterWords(words, tx);
-      await this.setMeta('filterWordsRev', row.rev, tx);
-      await this.run('DELETE FROM settings WHERE key = $1', [KEYS.words], tx);
-    });
-  }
-
   private async filterTypesRev(q: Queryable = this.sql): Promise<number | null> {
     const v = await this.getMeta('filterTypesRev', q);
     return typeof v === 'number' ? Math.trunc(v) : null;
@@ -2351,25 +2159,6 @@ export class Store {
         q,
       );
     }
-  }
-
-  private async migrateFilterTypes(): Promise<void> {
-    const row = await this.get<{ value: string; rev: number }>(
-      'SELECT value, rev FROM settings WHERE key = $1',
-      [KEYS.filterTypes],
-    );
-    if (!row) {
-      return;
-    }
-    const parsed: unknown = JSON.parse(row.value);
-    const types = Array.isArray(parsed)
-      ? parsed.filter((v): v is string => typeof v === 'string')
-      : [];
-    await this.tx(async tx => {
-      await this.writeFilterTypes(types, tx);
-      await this.setMeta('filterTypesRev', row.rev, tx);
-      await this.run('DELETE FROM settings WHERE key = $1', [KEYS.filterTypes], tx);
-    });
   }
 
   private async hiddenLotsRev(q: Queryable = this.sql): Promise<number | null> {
@@ -2407,22 +2196,6 @@ export class Store {
     );
   }
 
-  private async migrateHiddenLots(): Promise<void> {
-    const row = await this.get<{ value: string; rev: number }>(
-      'SELECT value, rev FROM settings WHERE key = $1',
-      [KEYS.hidden],
-    );
-    if (!row) {
-      return;
-    }
-    const entries = parseHiddenLots(JSON.parse(row.value));
-    await this.tx(async tx => {
-      await this.writeHiddenLots(entries, tx);
-      await this.setMeta('hiddenLotsRev', row.rev, tx);
-      await this.run('DELETE FROM settings WHERE key = $1', [KEYS.hidden], tx);
-    });
-  }
-
   private async hiddenCategoriesRev(q: Queryable = this.sql): Promise<number | null> {
     const v = await this.getMeta('hiddenCategoriesRev', q);
     return typeof v === 'number' ? Math.trunc(v) : null;
@@ -2458,25 +2231,6 @@ export class Store {
         q,
       );
     }
-  }
-
-  private async migrateHiddenCategories(): Promise<void> {
-    const row = await this.get<{ value: string; rev: number }>(
-      'SELECT value, rev FROM settings WHERE key = $1',
-      [KEYS.hiddenCategories],
-    );
-    if (!row) {
-      return;
-    }
-    const parsed: unknown = JSON.parse(row.value);
-    const categories = Array.isArray(parsed)
-      ? parsed.filter((v): v is string => typeof v === 'string')
-      : [];
-    await this.tx(async tx => {
-      await this.writeHiddenCategories(categories, tx);
-      await this.setMeta('hiddenCategoriesRev', row.rev, tx);
-      await this.run('DELETE FROM settings WHERE key = $1', [KEYS.hiddenCategories], tx);
-    });
   }
 
   private async customCategoriesRev(q: Queryable = this.sql): Promise<number | null> {
@@ -2608,22 +2362,6 @@ export class Store {
         q,
       );
     }
-  }
-
-  private async migrateCustomCategories(): Promise<void> {
-    const row = await this.get<{ value: string; rev: number }>(
-      'SELECT value, rev FROM settings WHERE key = $1',
-      [KEYS.customCategories],
-    );
-    if (!row) {
-      return;
-    }
-    const categories = parseCustomCategories(JSON.parse(row.value));
-    await this.tx(async tx => {
-      await this.writeCustomCategories(categories, tx);
-      await this.setMeta('customCategoriesRev', row.rev, tx);
-      await this.run('DELETE FROM settings WHERE key = $1', [KEYS.customCategories], tx);
-    });
   }
 
   /** The settings revision and every setting changed after `since`. */

@@ -1,7 +1,5 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
-
 // The store (src/server/store.ts).
-import { SQL } from 'bun';
+import { beforeEach, describe, expect, test } from 'bun:test';
 
 import type { Store } from '../../src/server/store';
 import { KEYS } from '../../src/shared/keys';
@@ -169,57 +167,6 @@ describe('lot metadata', () => {
     expect(await reopened.lotMetadata(1)).toEqual(expected);
   });
 
-  test('opening a legacy schema drops dead lot_details columns and lots_title while keeping data', async () => {
-    const schema = db.nextSchema();
-    const setup = new SQL({ url: db.url, max: 1 });
-    try {
-      await setup.unsafe(`CREATE SCHEMA "${schema}"`);
-      await setup.unsafe(`SET search_path TO "${schema}"`);
-      await setup.unsafe(`CREATE TABLE lots (
-        id BIGINT PRIMARY KEY, seq BIGINT NOT NULL, auction_period TEXT, title TEXT NOT NULL, lot_number TEXT NOT NULL,
-        category TEXT, condition INTEGER, location INTEGER, is_transferable BOOLEAN NOT NULL, transfer_fee DOUBLE PRECISION,
-        current_price DOUBLE PRECISION, estimated_retail_price DOUBLE PRECISION, ends_at TEXT, status TEXT, version INTEGER,
-        bid_count INTEGER, next_min_increment DOUBLE PRECISION, is_leading BOOLEAN, your_max_bid DOUBLE PRECISION,
-        is_watchlisted BOOLEAN NOT NULL, has_bid BOOLEAN NOT NULL, first_seen_at BIGINT, past_close_count INTEGER NOT NULL DEFAULT 0,
-        group_id BIGINT
-      )`);
-      await setup.unsafe('CREATE INDEX lots_title ON lots (title)');
-      await setup.unsafe(`CREATE TABLE lot_details (
-        lot_id BIGINT PRIMARY KEY, auction_period TEXT, title TEXT NOT NULL, status TEXT,
-        current_price DOUBLE PRECISION, description TEXT, quantity INTEGER, brand TEXT,
-        model TEXT, lot_fee DOUBLE PRECISION, fetched_at BIGINT NOT NULL
-      )`);
-      await setup.unsafe(
-        `INSERT INTO lot_details (lot_id, auction_period, title, status, current_price, description, quantity, brand, model, lot_fee, fetched_at)
-         VALUES (7, '2026-10', 'Drill', 'live', 15, 'Cordless', 2, 'Acme', 'D7', 1, 1000)`,
-      );
-    } finally {
-      await setup.close();
-    }
-
-    const store = await db.openStore(schema);
-    expect(await store.lotMetadata(7)).toEqual({
-      description: 'Cordless',
-      quantity: 2,
-      brand: 'Acme',
-      model: 'D7',
-    });
-    const cols = [
-      ...(await store.sql.unsafe(
-        'SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position',
-        [schema, 'lot_details'],
-      )),
-    ].map(r => (r as { column_name: string }).column_name);
-    expect(cols).toEqual(['lot_id', 'description', 'quantity', 'brand', 'model', 'lot_fee']);
-    const idx = [
-      ...(await store.sql.unsafe(
-        'SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND indexname = $2',
-        [schema, 'lots_title'],
-      )),
-    ];
-    expect(idx).toEqual([]);
-  });
-
   test('leading Quantity and trailing Lot Number/Brand are stripped from description', async () => {
     const store = await db.openStore();
     await store.saveLotDetail({
@@ -364,96 +311,6 @@ describe('item types', () => {
     expect(await store.commonTypes(null, 5)).toEqual([]);
   });
 
-  test('migrates legacy (brand, model, title) and item_key item_types to mutually-exclusive columns', async () => {
-    const legacySchema = db.nextSchema();
-    const raw = new SQL({ url: db.url, max: 1 });
-    try {
-      await raw.unsafe(`CREATE SCHEMA "${legacySchema}"`);
-      await raw.unsafe(`SET search_path TO "${legacySchema}"`);
-      await raw.unsafe(`CREATE TABLE item_types (
-        brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', title TEXT NOT NULL,
-        type TEXT NOT NULL, category TEXT, at DOUBLE PRECISION NOT NULL, manual BOOLEAN NOT NULL DEFAULT FALSE,
-        PRIMARY KEY (brand, model, title)
-      )`);
-      await raw.unsafe(
-        `INSERT INTO item_types (brand, model, title, type, category, at, manual) VALUES
-          ('dewalt', 'dcn681b', 'Old title', 'cordless stapler', 'tools', 100, TRUE),
-          ('dewalt', 'dcn681b', 'New title', 'crown stapler', 'tools', 200, TRUE),
-          ('ozark', 'gg10bo', 'Auto newer', 'camping heater', 'outdoor', 300, FALSE),
-          ('ozark', 'gg10bo', 'Manual older', 'propane heater', 'appliances', 150, TRUE),
-          ('', '', 'Generic Drill', 'drill driver', 'tools', 50, FALSE)`,
-      );
-    } finally {
-      await raw.close();
-    }
-
-    const migrated = await db.openStore(legacySchema);
-    const expected = [
-      {
-        brand: 'dewalt',
-        model: 'dcn681b',
-        title: null,
-        type: 'crown stapler',
-        category: 'tools',
-        manual: true,
-      },
-      {
-        brand: 'ozark',
-        model: 'gg10bo',
-        title: null,
-        type: 'propane heater',
-        category: 'appliances',
-        manual: true,
-      },
-      {
-        brand: null,
-        model: null,
-        title: 'Generic Drill',
-        type: 'drill driver',
-        category: 'tools',
-        manual: false,
-      },
-    ];
-    const readRows = async (s: Store) => [
-      ...(await s.sql.unsafe(
-        'SELECT brand, model, title, type, category, manual FROM item_types ORDER BY brand NULLS LAST, model NULLS LAST, title NULLS LAST',
-      )),
-    ];
-    expect(await readRows(migrated)).toEqual(expected);
-    // Mutual-exclusion CHECK constraint rejects rows with both identity and title.
-    await expect(
-      migrated.sql.unsafe(
-        "INSERT INTO item_types (brand, model, title, type, at) VALUES ('acme', 'd1', 'Drill', 'drill', 1)",
-      ),
-    ).rejects.toThrow();
-
-    // Reopening is idempotent.
-    const reopened = await db.openStore(legacySchema);
-    expect(await reopened.commonTypes('tools', 5)).toEqual(['crown stapler', 'drill driver']);
-
-    // Also migrates cleanly from the intermediate item_key schema.
-    const keySchema = db.nextSchema();
-    const rawKey = new SQL({ url: db.url, max: 1 });
-    try {
-      await rawKey.unsafe(`CREATE SCHEMA "${keySchema}"`);
-      await rawKey.unsafe(`SET search_path TO "${keySchema}"`);
-      await rawKey.unsafe(`CREATE TABLE item_types (
-        item_key TEXT PRIMARY KEY, type TEXT NOT NULL, category TEXT,
-        at DOUBLE PRECISION NOT NULL, manual BOOLEAN NOT NULL DEFAULT FALSE
-      )`);
-      await rawKey.unsafe(
-        `INSERT INTO item_types (item_key, type, category, at, manual) VALUES
-          ('bm:dewalt' || E'\\n' || 'dcn681b', 'crown stapler', 'tools', 200, TRUE),
-          ('bm:ozark' || E'\\n' || 'gg10bo', 'propane heater', 'appliances', 150, TRUE),
-          ('title:Generic Drill', 'drill driver', 'tools', 50, FALSE)`,
-      );
-    } finally {
-      await rawKey.close();
-    }
-    const migratedFromKey = await db.openStore(keySchema);
-    expect(await readRows(migratedFromKey)).toEqual(expected);
-  });
-
   test('concurrent replaceAll and updateLots serialize without colliding on seq or losing price updates', async () => {
     const store = await db.openStore();
     await store.replaceAll([rawLot({ id: 1, current_price: 10 })]);
@@ -587,43 +444,6 @@ describe('settings and sessions', () => {
     ]);
   });
 
-  test('existing settings.filterWords rows migrate into filter_words on open', async () => {
-    const schema = db.nextSchema();
-    const raw = new SQL({ url: db.url, max: 1 });
-    try {
-      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
-      await raw.unsafe(`SET search_path TO "${schema}"`);
-      await raw.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-      await raw.unsafe(
-        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
-      );
-      await raw.unsafe("INSERT INTO meta (key, value) VALUES ('settingsRev', '10')");
-      await raw.unsafe('INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)', [
-        KEYS.words,
-        JSON.stringify(['phone case', 'iPhone\\S+', 'phone case', ' ']),
-        7,
-      ]);
-    } finally {
-      await raw.close();
-    }
-
-    const store = await db.openStore(schema);
-    expect(await store.filterWords()).toEqual(['iPhone\\S+', 'phone case']);
-    expect(await store.setting(KEYS.words)).toEqual(['iPhone\\S+', 'phone case']);
-    expect(await store.settings(6)).toEqual({
-      rev: 10,
-      values: { filterWords: ['iPhone\\S+', 'phone case'] },
-    });
-    expect(await store.settings(7)).toEqual({ rev: 10, values: {} });
-    expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.words]),
-    ).toHaveLength(0);
-
-    // Reopening is idempotent and keeps migrated rows.
-    const reopened = await db.openStore(schema);
-    expect(await reopened.filterWords()).toEqual(['iPhone\\S+', 'phone case']);
-  });
-
   test('filterTypes is stored in its own filter_types table with revision tracking', async () => {
     const store = await db.openStore();
     expect(await store.setting(KEYS.filterTypes)).toBeUndefined();
@@ -648,43 +468,6 @@ describe('settings and sessions', () => {
     expect(await store.putSetting(KEYS.filterTypes, [])).toBe(2);
     expect(await store.setting(KEYS.filterTypes)).toEqual([]);
     expect(await store.settings(1)).toEqual({ rev: 2, values: { filterTypes: [] } });
-  });
-
-  test('existing settings.filterTypes rows migrate into filter_types on open', async () => {
-    const schema = db.nextSchema();
-    const raw = new SQL({ url: db.url, max: 1 });
-    try {
-      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
-      await raw.unsafe(`SET search_path TO "${schema}"`);
-      await raw.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-      await raw.unsafe(
-        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
-      );
-      await raw.unsafe("INSERT INTO meta (key, value) VALUES ('settingsRev', '10')");
-      await raw.unsafe('INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)', [
-        KEYS.filterTypes,
-        JSON.stringify(['phone case', 'Drill', 'drill']),
-        8,
-      ]);
-    } finally {
-      await raw.close();
-    }
-
-    const store = await db.openStore(schema);
-    expect(await store.filterTypes()).toEqual(['drill', 'phone case']);
-    expect(await store.setting(KEYS.filterTypes)).toEqual(['drill', 'phone case']);
-    expect(await store.settings(7)).toEqual({
-      rev: 10,
-      values: { filterTypes: ['drill', 'phone case'] },
-    });
-    expect(await store.settings(8)).toEqual({ rev: 10, values: {} });
-    expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.filterTypes]),
-    ).toHaveLength(0);
-
-    // Reopening is idempotent and keeps migrated rows.
-    const reopened = await db.openStore(schema);
-    expect(await reopened.filterTypes()).toEqual(['drill', 'phone case']);
   });
 
   test('hiddenLots is stored in its own hidden_lots table with revision tracking', async () => {
@@ -724,45 +507,6 @@ describe('settings and sessions', () => {
     expect(await store.putSetting(KEYS.hidden, {})).toBe(2);
     expect(await store.setting(KEYS.hidden)).toEqual({});
     expect(await store.settings(1)).toEqual({ rev: 2, values: { hiddenLots: {} } });
-  });
-
-  test('existing settings.hiddenLots rows migrate into hidden_lots on open', async () => {
-    const schema = db.nextSchema();
-    const raw = new SQL({ url: db.url, max: 1 });
-    const legacy = {
-      '42': { title: 'Old lamp', href: '/lots/2026-10-01/42', ts: 1_790_000_000_000 },
-    };
-    // Only open lots can be hidden, and a freshly migrated store has none.
-    const expected = {};
-    try {
-      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
-      await raw.unsafe(`SET search_path TO "${schema}"`);
-      await raw.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-      await raw.unsafe(
-        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
-      );
-      await raw.unsafe("INSERT INTO meta (key, value) VALUES ('settingsRev', '12')");
-      await raw.unsafe('INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)', [
-        KEYS.hidden,
-        JSON.stringify(legacy),
-        9,
-      ]);
-    } finally {
-      await raw.close();
-    }
-
-    const store = await db.openStore(schema);
-    expect(await store.hiddenLots()).toEqual(expected);
-    expect(await store.setting(KEYS.hidden)).toEqual(expected);
-    expect(await store.settings(8)).toEqual({ rev: 12, values: { hiddenLots: expected } });
-    expect(await store.settings(9)).toEqual({ rev: 12, values: {} });
-    expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.hidden]),
-    ).toHaveLength(0);
-
-    // Reopening is idempotent and keeps migrated rows.
-    const reopened = await db.openStore(schema);
-    expect(await reopened.hiddenLots()).toEqual(expected);
   });
 
   test('hiddenCategories is stored in its own hidden_categories table with revision tracking', async () => {
@@ -805,42 +549,6 @@ describe('settings and sessions', () => {
     expect(await store.putSetting(KEYS.hiddenCategories, [])).toBe(2);
     expect(await store.setting(KEYS.hiddenCategories)).toEqual([]);
     expect(await store.settings(1)).toEqual({ rev: 2, values: { tlxHiddenCategories: [] } });
-  });
-
-  test('existing settings.tlxHiddenCategories rows migrate into hidden_categories on open', async () => {
-    const schema = db.nextSchema();
-    const raw = new SQL({ url: db.url, max: 1 });
-    try {
-      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
-      await raw.unsafe(`SET search_path TO "${schema}"`);
-      await raw.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-      await raw.unsafe(
-        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
-      );
-      await raw.unsafe("INSERT INTO meta (key, value) VALUES ('settingsRev', '15')");
-      await raw.unsafe('INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)', [
-        KEYS.hiddenCategories,
-        JSON.stringify(['Pets', 'baby-kids', 'custom:abc']),
-        11,
-      ]);
-    } finally {
-      await raw.close();
-    }
-
-    const store = await db.openStore(schema);
-    expect(await store.hiddenCategories()).toEqual(['baby-kids', 'custom:abc', 'Pets']);
-    expect(await store.setting(KEYS.hiddenCategories)).toEqual(['baby-kids', 'custom:abc', 'Pets']);
-    expect(await store.settings(10)).toEqual({
-      rev: 15,
-      values: { tlxHiddenCategories: ['baby-kids', 'custom:abc', 'Pets'] },
-    });
-    expect(await store.settings(11)).toEqual({ rev: 15, values: {} });
-    expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.hiddenCategories]),
-    ).toHaveLength(0);
-
-    const reopened = await db.openStore(schema);
-    expect(await reopened.hiddenCategories()).toEqual(['baby-kids', 'custom:abc', 'Pets']);
   });
 
   test('customCategories is stored in its own normalized tables with revision tracking', async () => {
@@ -942,70 +650,6 @@ describe('settings and sessions', () => {
     expect(await store.putSetting(KEYS.customCategories, [])).toBe(2);
     expect(await store.setting(KEYS.customCategories)).toEqual([]);
     expect(await store.settings(1)).toEqual({ rev: 2, values: { tlxCustomCategories: [] } });
-  });
-
-  test('existing settings.tlxCustomCategories rows migrate into normalized tables on open', async () => {
-    const schema = db.nextSchema();
-    const raw = new SQL({ url: db.url, max: 1 });
-    const legacy = [
-      {
-        id: 'apparel-shoes',
-        name: 'Footwear',
-        parent: 'Apparel',
-        types: ['boot', 'sneaker'],
-        pinnedAttrs: ['Size'],
-      },
-      {
-        id: 'empty-cat',
-        name: 'Empty',
-        types: [],
-      },
-    ];
-    const expected = [
-      {
-        id: 'apparel-shoes',
-        name: 'Footwear',
-        parent: 'Apparel',
-        types: ['boot', 'sneaker'],
-        pinnedAttrs: ['size'],
-      },
-      {
-        id: 'empty-cat',
-        name: 'Empty',
-        types: [],
-      },
-    ];
-    try {
-      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
-      await raw.unsafe(`SET search_path TO "${schema}"`);
-      await raw.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-      await raw.unsafe(
-        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
-      );
-      await raw.unsafe("INSERT INTO meta (key, value) VALUES ('settingsRev', '20')");
-      await raw.unsafe('INSERT INTO settings (key, value, rev) VALUES ($1, $2, $3)', [
-        KEYS.customCategories,
-        JSON.stringify(legacy),
-        14,
-      ]);
-    } finally {
-      await raw.close();
-    }
-
-    const store = await db.openStore(schema);
-    expect(await store.customCategories()).toEqual(expected);
-    expect(await store.setting(KEYS.customCategories)).toEqual(expected);
-    expect(await store.settings(13)).toEqual({
-      rev: 20,
-      values: { tlxCustomCategories: expected },
-    });
-    expect(await store.settings(14)).toEqual({ rev: 20, values: {} });
-    expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.customCategories]),
-    ).toHaveLength(0);
-
-    const reopened = await db.openStore(schema);
-    expect(await reopened.customCategories()).toEqual(expected);
   });
 
   test('catalog meta merges patches and survives odd saved values', async () => {
@@ -1221,55 +865,6 @@ describe('settings and sessions', () => {
 });
 
 describe('normalized closed_lots and editable views', () => {
-  test('migrates legacy text condition/location/category in closed_lots to lookup FKs', async () => {
-    const schema = db.nextSchema();
-    const raw = new SQL({ url: db.url, max: 1 });
-    try {
-      await raw.unsafe(`CREATE SCHEMA "${schema}"`);
-      await raw.unsafe(`SET search_path TO "${schema}"`);
-      await raw.unsafe('CREATE TABLE categories (value TEXT PRIMARY KEY, label TEXT)');
-      await raw.unsafe('CREATE TABLE conditions (value INTEGER PRIMARY KEY, label TEXT)');
-      await raw.unsafe('CREATE TABLE locations (id INTEGER PRIMARY KEY, name TEXT)');
-      await raw.unsafe("INSERT INTO categories VALUES ('tools', 'Tools')");
-      await raw.unsafe("INSERT INTO conditions VALUES (1, 'New'), (2, 'Like New')");
-      await raw.unsafe("INSERT INTO locations VALUES (1, 'Raleigh')");
-      await raw.unsafe(`CREATE TABLE closed_lots (
-        id BIGINT PRIMARY KEY, title TEXT NOT NULL, auction_period TEXT, ends_at BIGINT,
-        price DOUBLE PRECISION, bid_count INTEGER, sold BOOLEAN NOT NULL, final INTEGER NOT NULL,
-        condition TEXT, location TEXT, category TEXT, retail DOUBLE PRECISION, thumb TEXT
-      )`);
-      await raw.unsafe(
-        `INSERT INTO closed_lots (id, title, auction_period, ends_at, price, bid_count, sold, final, condition, location, category, retail)
-         VALUES
-          (10, 'Drill', 'p1', 1700000000000, 25, 4, TRUE, 1, 'New', 'Raleigh', 'tools', 100),
-          (11, 'Mystery', 'p1', 1700000001000, 12, 2, TRUE, 1, 'Open Box', 'Durham', 'misc', 50)`,
-      );
-    } finally {
-      await raw.close();
-    }
-
-    const store = await db.openStore(schema);
-    const closed = (await store.closedLots()).sortBy(c => c.id);
-    expect(closed).toMatchObject([
-      { id: 10, condition: 'New', location: 'Raleigh', category: 'tools' },
-      { id: 11, condition: 'Open Box', location: 'Durham', category: 'misc' },
-    ]);
-    const browse = await store.browseClosedLots({
-      conditions: ['New'],
-      includeFacets: true,
-    });
-    expect(browse.items.map(i => i.id)).toEqual([10]);
-    expect(browse.facets?.conditions.map(f => f.label).toSorted()).toEqual(['New', 'Open Box']);
-    expect(browse.facets?.locations.map(f => f.label)).toEqual(['Raleigh']);
-    const byLoc = await store.browseClosedLots({ locations: ['Durham'], includeFacets: true });
-    expect(byLoc.items.map(i => i.id)).toEqual([11]);
-    expect(byLoc.facets?.locations.map(f => f.label).toSorted()).toEqual(['Durham', 'Raleigh']);
-
-    // Reopening is idempotent.
-    const reopened = await db.openStore(schema);
-    expect((await reopened.closedLots()).length).toBe(2);
-  });
-
   test('all_lots_view and lots_view combine tables and support UPDATE and DELETE via INSTEAD OF triggers', async () => {
     const store = await db.openStore();
     const openLot = rawLot({

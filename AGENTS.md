@@ -116,8 +116,15 @@ committing.
 - Editable combined views (`all_lots_view` across open `lots` + `closed_lots` +
   `lot_details` + `item_types`, and `lots_view` for open lots) plus their
   `INSTEAD OF UPDATE OR DELETE` triggers live in `src/server/views.ts` and are
-  dropped before migrations and recreated at the end of `Store.open()`, keeping
-  them in sync with schema changes and testable in isolated schemas.
+  created or replaced (never dropped) by `Store.open()`, so views built on them
+  in DBeaver survive restarts. Changing an existing view column needs a manual
+  `DROP VIEW` first.
+- There is no migration code: `SCHEMA_STATEMENTS` in `src/server/store.ts` is
+  the whole schema, run (with the views) in one transaction by `Store.open()`.
+  To change the schema, edit those statements and apply the same change to the
+  live `tlx` database by hand with psql (after `npm run db:backup`) before
+  restarting the server. The live DB also has the owner's own objects (e.g.
+  `filter_words.category`, plperl helper functions); never drop them.
 - DB-owned static lot fields (`title`, `description`, `brand`, `model`,
   `quantity`, `category`, `condition`, `location`, `estimated_retail_price`,
   `lot_number`, etc.) are never overwritten by later upstream site responses:
