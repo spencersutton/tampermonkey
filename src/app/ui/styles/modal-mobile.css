@@ -1,0 +1,25 @@
+/* Lot popup on narrow screens (after the other dialog styles, which it overrides). */
+@media (max-width: 900px) {
+  .modal-bar {
+    padding: 8px 10px 6px 12px;
+  }
+
+  .modal-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 6px 16px 16px;
+  }
+
+  .backdrop {
+    padding: 0;
+  }
+
+  .modal {
+    max-height: 100vh;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .backdrop:has(> .confirm) {
+    padding: 16px;
+  }
+}

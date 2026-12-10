@@ -391,15 +391,6 @@
   white-space: nowrap;
 }
 
-.closed-other-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 220px;
-  overflow-y: auto;
-  font-size: 13px;
-}
-
 .closed-other-item {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

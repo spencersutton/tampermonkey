@@ -1,0 +1,75 @@
+/* Bidding */
+.bid-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.bid-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bid-input {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 140px;
+  max-width: 220px;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  cursor: text;
+}
+
+.bid-input:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.bid-input.has-error {
+  border-color: var(--bad);
+  outline-color: var(--bad);
+}
+
+.bid-input span {
+  color: var(--muted);
+}
+
+.bid-input input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.bid-calc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.bid-calc-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bid-calc-field input {
+  width: 72px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}

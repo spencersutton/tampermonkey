@@ -1,0 +1,68 @@
+/* Similar auctions (lot popup) */
+.similar {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0 0 6px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.similar li {
+  flex: none;
+  width: 132px;
+}
+
+.similar a {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+  font-size: 12.5px;
+}
+
+.similar a:hover {
+  background: var(--hover);
+}
+
+.similar-img {
+  aspect-ratio: 1;
+  background: #fff;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.similar-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.similar-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.3;
+}
+
+.similar-meta {
+  margin-top: auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.similar .price {
+  font-size: 14px;
+}
