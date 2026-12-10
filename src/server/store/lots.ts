@@ -1,0 +1,507 @@
+// The open-lot catalog: reading lots back whole, writing full pulls and
+// partial updates, and moving lots that left the catalog to closed_lots.
+import { dequal } from 'dequal';
+
+import type { LotImage, Standing } from '../../shared/lot';
+import {
+  batches,
+  type CatalogMeta,
+  type Param,
+  type Queryable,
+  toInt,
+  toOptInt,
+  valuePlaceholders,
+} from './db';
+import { ItemStore } from './items';
+import { closedRow, LOT_COLUMNS, LOT_UPDATE_SET, lotRow, upsertClosedSql } from './schema';
+
+/**
+ * Keep static DB-owned fields from `existing`, taking only live, account, and computed fields from
+ * `incoming`.
+ */
+function mergeExistingLot(existing: Lot, incoming: Lot): Lot {
+  const merged: Lot = {
+    ...existing,
+    current_price: incoming.current_price,
+    ends_at: incoming.ends_at,
+    status: incoming.status,
+    version: incoming.version,
+    bid_count: incoming.bid_count,
+    next_min_increment: incoming.next_min_increment,
+    your_standing: incoming.your_standing,
+    is_watchlisted: incoming.is_watchlisted,
+    has_bid: incoming.has_bid,
+  };
+  if (incoming.firstSeenAt !== undefined) {
+    merged.firstSeenAt = incoming.firstSeenAt;
+  } else {
+    delete merged.firstSeenAt;
+  }
+  if (incoming.pastCloses !== undefined) {
+    merged.pastCloses = incoming.pastCloses;
+  } else {
+    delete merged.pastCloses;
+  }
+  if (incoming.groupId !== undefined) {
+    merged.groupId = incoming.groupId;
+  } else {
+    delete merged.groupId;
+  }
+  return merged;
+}
+
+export interface LotPatch {
+  version?: number;
+  current_price?: number;
+  bid_count?: number;
+  next_min_increment?: number;
+  ends_at?: string;
+  status?: string;
+  your_standing?: Standing | null;
+  is_watchlisted?: boolean;
+  has_bid?: boolean;
+  /** Ignore the whole patch when `version` is older than what is stored (for detail GETs). */
+  requireFreshVersion?: boolean;
+}
+
+export interface CatalogChanges {
+  seq: number;
+  lots: Lot[]; // each changed lot
+  ids: number[]; // every lot id currently stored
+}
+
+export class LotStore extends ItemStore {
+  // -- reading lots -------------------------------------------------------------
+  /** The lots matching `where` (on lots as l), assembled from their rows. */
+  protected async load(
+    where = '',
+    params: Param[] = [],
+    q: Queryable = this.sql,
+  ): Promise<Map<number, Lot>> {
+    interface Row {
+      id: string | number;
+      period: string | null;
+      title: string;
+      number: string;
+      cat: string | null;
+      catLabel: string | null;
+      cond: number | null;
+      condLabel: string | null;
+      loc: number | null;
+      locName: string | null;
+      transferable: boolean;
+      fee: number | null;
+      price: number | null;
+      retail: number | null;
+      ends: string | null;
+      status: string | null;
+      version: number | null;
+      bids: number | null;
+      increment: number | null;
+      leading: boolean | null;
+      maxBid: number | null;
+      watched: boolean;
+      hasBid: boolean;
+      firstSeen: string | number | null;
+      n: number;
+      groupId: string | number | null;
+    }
+    const lots = new Map<number, Lot>();
+    const rows = await this.all<Row>(
+      `SELECT l.id, l.auction_period AS period, l.title, l.lot_number AS number, l.category AS cat, c.label AS "catLabel",
+        l.condition AS cond, k.label AS "condLabel", l.location AS loc, p.name AS "locName", l.is_transferable AS transferable,
+        l.transfer_fee AS fee, l.current_price AS price, l.estimated_retail_price AS retail, l.ends_at AS ends, l.status,
+        l.version, l.bid_count AS bids, l.next_min_increment AS increment, l.is_leading AS leading, l.your_max_bid AS "maxBid",
+        l.is_watchlisted AS watched, l.has_bid AS "hasBid", l.first_seen_at AS "firstSeen", l.past_close_count AS n,
+        l.group_id AS "groupId"
+      FROM lots l LEFT JOIN categories c ON c.value = l.category LEFT JOIN conditions k ON k.value = l.condition
+        LEFT JOIN locations p ON p.id = l.location ${where}`,
+      params,
+      q,
+    );
+    for (const r of rows) {
+      const id = toInt(r.id);
+      // The columns are nullable, but every row was written (lotRow) from a complete site lot.
+      const lot: Lot = {
+        id,
+        auction_period: r.period!,
+        title: r.title,
+        lot_number: r.number,
+        category: { value: r.cat!, label: r.catLabel! },
+        condition: { value: r.cond!, display_name: r.condLabel! },
+        location: { id: r.loc!, name: r.locName! },
+        is_transferable: r.transferable,
+        transfer_fee: r.fee!,
+        current_price: r.price!,
+        estimated_retail_price: r.retail!,
+        ends_at: r.ends!,
+        status: r.status!,
+        version: r.version!,
+        bid_count: r.bids!,
+        next_min_increment: r.increment!,
+        your_standing:
+          r.leading === null ? null : { is_leading: r.leading, your_max_bid: r.maxBid },
+        is_watchlisted: r.watched,
+        has_bid: r.hasBid,
+        images: [],
+      };
+      if (r.firstSeen !== null) {
+        lot.firstSeenAt = toInt(r.firstSeen);
+      }
+      if (r.n) {
+        lot.pastCloses = { n: r.n, recent: [] };
+      }
+      if (r.groupId !== null) {
+        lot.groupId = toInt(r.groupId);
+      }
+      lots.set(id, lot);
+    }
+    if (!lots.size) {
+      return lots;
+    }
+    const lotIds = [...lots.keys()];
+    for (const { id, ...im } of await this.all<LotImage & { id: string | number }>(
+      `SELECT lot_id AS id, position, thumb AS image_thumb, card AS image_card, large AS image_large
+        FROM lot_images WHERE lot_id = ANY($1::bigint[]) ORDER BY lot_id, position`,
+      [lotIds],
+      q,
+    )) {
+      lots.get(toInt(id))?.images.push(im);
+    }
+    for (const c of await this.all<{
+      lotId: string | number;
+      id: string | number;
+      price: number | null;
+      endsAt: string | number | null;
+      condition: string | null;
+      sold: boolean;
+      final: number;
+    }>(
+      `SELECT r.lot_id AS "lotId", c.id, c.price, c.ends_at AS "endsAt", k.label AS condition, c.sold, c.final
+        FROM lot_past_closes r
+        JOIN closed_lots c ON c.id = r.closed_id
+        LEFT JOIN conditions k ON k.value = c.condition
+        WHERE r.lot_id = ANY($1::bigint[]) ORDER BY r.lot_id, r.rank`,
+      [lotIds],
+      q,
+    )) {
+      // price and endsAt are set on every closed lot (closedRow), though their columns are nullable.
+      lots.get(toInt(c.lotId))?.pastCloses?.recent.push({
+        id: toInt(c.id),
+        price: c.price!,
+        endsAt: toOptInt(c.endsAt)!,
+        condition: c.condition,
+        sold: c.sold,
+        final: c.final === 1,
+      });
+    }
+    await this.annotateItems(lots.values(), q);
+    return lots;
+  }
+
+  /** Every stored lot (used by a pull to merge with what it fetched). */
+  async allLots(): Promise<Map<number, Lot>> {
+    return this.load();
+  }
+
+  async lot(id: number): Promise<Lot | null> {
+    return (await this.load('WHERE l.id = $1', [id])).get(id) ?? null;
+  }
+
+  // -- writing lots ----------------------------------------------------------------
+  /** Upsert category, condition and location lookup rows referenced by these lots. */
+  protected async writeLookups(lots: Lot[], q: Queryable): Promise<void> {
+    type Pick = (l: Lot) => [string | number, string];
+    const lookups: [string, string, string, Pick][] = [
+      ['categories', 'value', 'label', l => [l.category.value, l.category.label]],
+      ['conditions', 'value', 'label', l => [l.condition.value, l.condition.display_name]],
+      ['locations', 'id', 'name', l => [l.location.id, l.location.name]],
+    ];
+    for (const [table, key, label, pick] of lookups) {
+      const pairs = new Map<string | number, string>();
+      for (const lot of lots) {
+        const [k, v] = pick(lot);
+        pairs.set(k, v);
+      }
+      const entries = [...pairs.entries()];
+      if (entries.length) {
+        const params: Param[] = entries.flat();
+        await this.run(
+          `INSERT INTO ${table} (${key}, ${label}) VALUES ${valuePlaceholders(entries.length, 2)} ON CONFLICT (${key}) DO UPDATE SET ${label} = EXCLUDED.${label}`,
+          params,
+          q,
+        );
+      }
+    }
+  }
+
+  /** Store these lots under this sequence, replacing their old rows (in the caller's transaction). */
+  private async writeLots(lots: Lot[], seq: number, q: Queryable): Promise<void> {
+    if (!lots.length) {
+      return;
+    }
+    await this.writeLookups(lots, q);
+
+    const lotIds = lots.map(l => l.id);
+    await this.run('DELETE FROM lot_images WHERE lot_id = ANY($1::bigint[])', [lotIds], q);
+    await this.run('DELETE FROM lot_past_closes WHERE lot_id = ANY($1::bigint[])', [lotIds], q);
+
+    for (const chunk of batches(lots)) {
+      const params: Param[] = chunk.flatMap(lot => lotRow(lot, seq));
+      await this.run(
+        `INSERT INTO lots (${LOT_COLUMNS}) VALUES ${valuePlaceholders(chunk.length, 24)} ON CONFLICT (id) DO UPDATE SET ${LOT_UPDATE_SET}`,
+        params,
+        q,
+      );
+    }
+
+    const imageRows: Param[][] = [];
+    const closeRows: Param[][] = [];
+    for (const lot of lots) {
+      for (const im of lot.images) {
+        imageRows.push([lot.id, im.position, im.image_thumb, im.image_card, im.image_large]);
+      }
+      (lot.pastCloses?.recent ?? []).forEach((c, n) => closeRows.push([lot.id, n, c.id]));
+    }
+    for (const chunk of batches(imageRows)) {
+      await this.run(
+        `INSERT INTO lot_images (lot_id, position, thumb, card, large) VALUES ${valuePlaceholders(chunk.length, 5)}`,
+        chunk.flat(),
+        q,
+      );
+    }
+    for (const chunk of batches(closeRows)) {
+      await this.run(
+        `INSERT INTO lot_past_closes (lot_id, rank, closed_id) VALUES ${valuePlaceholders(chunk.length, 3)}`,
+        chunk.flat(),
+        q,
+      );
+    }
+  }
+
+  private async deleteLots(ids: number[], q: Queryable): Promise<void> {
+    if (!ids.length) {
+      return;
+    }
+    await this.run('DELETE FROM lot_images WHERE lot_id = ANY($1::bigint[])', [ids], q);
+    await this.run('DELETE FROM lot_past_closes WHERE lot_id = ANY($1::bigint[])', [ids], q);
+    await this.run('DELETE FROM lots WHERE id = ANY($1::bigint[])', [ids], q);
+  }
+
+  /**
+   * Give the lots listing any of these closed lots among their past closes a new sequence (what
+   * they show changed).
+   */
+  protected async touchCloses(closedIds: number[], q: Queryable): Promise<void> {
+    if (!closedIds.length) {
+      return;
+    }
+    const touched = await this.all<{ lotId: string | number }>(
+      'SELECT DISTINCT lot_id AS "lotId" FROM lot_past_closes WHERE closed_id = ANY($1::bigint[])',
+      [closedIds],
+      q,
+    );
+    if (touched.length) {
+      await this.run(
+        'UPDATE lots SET seq = $1 WHERE id = ANY($2::bigint[])',
+        [await this.nextCounter('seq', q), touched.map(r => toInt(r.lotId))],
+        q,
+      );
+    }
+  }
+
+  protected async bumpClosedRev(q: Queryable): Promise<void> {
+    await this.nextCounter('closedRev', q);
+  }
+
+  /**
+   * Store a full pull: changed lots get the next sequence, missing ones move to closed_lots.
+   * Returns the sequence.
+   */
+  async replaceAll(lots: Iterable<Lot>, meta: Partial<CatalogMeta> = {}): Promise<number> {
+    const incoming = [...lots];
+    return this.serializeCatalog(async () => {
+      const old = await this.load();
+      const fresh = new Map(
+        incoming.map(lot => {
+          const prev = old.get(lot.id);
+          return [lot.id, prev ? mergeExistingLot(prev, lot) : lot] as const;
+        }),
+      );
+      await this.annotateItems(fresh.values());
+      const changed = fresh
+        .values()
+        .filter(lot => !dequal(old.get(lot.id), lot))
+        .toArray();
+      const gone = old
+        .keys()
+        .filter(i => !fresh.has(i))
+        .toArray();
+      const back = fresh
+        .keys()
+        .filter(i => !old.has(i))
+        .toArray(); // usually new, but may have been taken for closed
+      return this.tx(async tx => {
+        if (changed.length || gone.length) {
+          await this.writeLots(changed, await this.nextCounter('seq', tx), tx);
+          // Closing lots unhides them; delete explicitly (rather than via the
+          // FK cascade) to know whether clients need the new hidden set.
+          const unhidden = gone.length
+            ? await this.run('DELETE FROM hidden_lots WHERE lot_id = ANY($1::bigint[])', [gone], tx)
+            : 0;
+          if (unhidden > 0) {
+            await this.setMeta('hiddenLotsRev', await this.nextCounter('settingsRev', tx), tx);
+          }
+          await this.deleteLots(gone, tx);
+        }
+        if (gone.length || back.length) {
+          if (back.length) {
+            await this.run('DELETE FROM closed_lots WHERE id = ANY($1::bigint[])', [back], tx);
+            await this.touchCloses(back, tx);
+          }
+          for (const chunk of batches(gone)) {
+            const params = chunk.flatMap(id => closedRow(old.get(id)!, 0));
+            await this.run(upsertClosedSql(chunk.length), params, tx);
+          }
+          await this.bumpClosedRev(tx);
+        }
+        await this.setMeta('catalog', { ...(await this.meta(tx)), ...meta }, tx);
+        return this.int('seq', tx);
+      });
+    });
+  }
+
+  /** Lots changed after sequence `since` (all of them for 0) and the current id list. */
+  async changes(since: number): Promise<CatalogChanges> {
+    const seq = await this.int('seq');
+    const from = since > seq ? 0 : since; // the client saw a newer (since reset) database: send everything
+    return {
+      seq,
+      lots: (await this.load('WHERE l.seq > $1', [from])).values().toArray(),
+      ids: (await this.all<{ id: string | number }>('SELECT id FROM lots')).map(r => toInt(r.id)),
+    };
+  }
+
+  /**
+   * Let fn change every stored lot in place (it sees them all at once), giving the changed ones a
+   * new sequence. Returns how many changed.
+   */
+  async updateLots(fn: (lots: Lot[]) => void): Promise<number> {
+    return this.serializeCatalog(async () => {
+      const old = await this.load();
+      const lots = old
+        .values()
+        .map(lot => structuredClone(lot))
+        .toArray();
+      fn(lots);
+      const changed = lots.filter(lot => !dequal(lot, old.get(lot.id)));
+      if (changed.length) {
+        await this.tx(async tx => {
+          await this.writeLots(changed, await this.nextCounter('seq', tx), tx);
+        });
+      }
+      return changed.length;
+    });
+  }
+
+  /**
+   * Apply a partial live/account update to one open lot (from a proxied bid, watchlist toggle, or
+   * lot detail fetch), bumping `seq` only if something changed.
+   */
+  async patchLot(id: number, patch: LotPatch): Promise<boolean> {
+    return this.serializeCatalog(() =>
+      this.tx(async tx => {
+        const cur = await this.get<{
+          current_price: number;
+          ends_at: string;
+          status: string;
+          version: number;
+          bid_count: number;
+          next_min_increment: number;
+          is_leading: boolean | null;
+          your_max_bid: number | null;
+          is_watchlisted: boolean;
+          has_bid: boolean;
+        }>(
+          `SELECT current_price, ends_at, status, version, bid_count, next_min_increment,
+                  is_leading, your_max_bid, is_watchlisted, has_bid
+             FROM lots WHERE id = $1`,
+          [id],
+          tx,
+        );
+        if (!cur) {
+          return false;
+        }
+        if (
+          patch.requireFreshVersion &&
+          patch.version !== undefined &&
+          patch.version < cur.version
+        ) {
+          return false;
+        }
+        const applyLive = patch.version === undefined || patch.version > cur.version;
+        const nextVersion = applyLive && patch.version !== undefined ? patch.version : cur.version;
+        const nextPrice =
+          applyLive && patch.current_price !== undefined ? patch.current_price : cur.current_price;
+        const nextBidCount =
+          applyLive && patch.bid_count !== undefined ? patch.bid_count : cur.bid_count;
+        const nextIncrement =
+          applyLive && patch.next_min_increment !== undefined
+            ? patch.next_min_increment
+            : cur.next_min_increment;
+        const nextEndsAt = applyLive && patch.ends_at !== undefined ? patch.ends_at : cur.ends_at;
+        const nextStatus = applyLive && patch.status !== undefined ? patch.status : cur.status;
+        const nextLeading =
+          patch.your_standing === undefined
+            ? cur.is_leading
+            : (patch.your_standing?.is_leading ?? null);
+        const nextMaxBid =
+          patch.your_standing === undefined
+            ? cur.your_max_bid
+            : (patch.your_standing?.your_max_bid ?? null);
+        const nextWatchlisted =
+          patch.is_watchlisted !== undefined ? patch.is_watchlisted : cur.is_watchlisted;
+        const nextHasBid = patch.has_bid !== undefined ? patch.has_bid : cur.has_bid;
+
+        const changed =
+          nextVersion !== cur.version ||
+          nextPrice !== cur.current_price ||
+          nextBidCount !== cur.bid_count ||
+          nextIncrement !== cur.next_min_increment ||
+          nextEndsAt !== cur.ends_at ||
+          nextStatus !== cur.status ||
+          nextLeading !== cur.is_leading ||
+          nextMaxBid !== cur.your_max_bid ||
+          nextWatchlisted !== cur.is_watchlisted ||
+          nextHasBid !== cur.has_bid;
+        if (!changed) {
+          return false;
+        }
+        const seq = await this.nextCounter('seq', tx);
+        await this.run(
+          `UPDATE lots
+              SET current_price = $1, ends_at = $2, status = $3, version = $4, bid_count = $5,
+                  next_min_increment = $6, is_leading = $7, your_max_bid = $8,
+                  is_watchlisted = $9, has_bid = $10, seq = $11
+            WHERE id = $12`,
+          [
+            nextPrice,
+            nextEndsAt,
+            nextStatus,
+            nextVersion,
+            nextBidCount,
+            nextIncrement,
+            nextLeading,
+            nextMaxBid,
+            nextWatchlisted,
+            nextHasBid,
+            seq,
+            id,
+          ],
+          tx,
+        );
+        return true;
+      }),
+    );
+  }
+}
