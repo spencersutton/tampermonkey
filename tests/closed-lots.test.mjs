@@ -429,7 +429,9 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   const { maxBidForTotal } = await vite.ssrLoadModule('/src/shared/cost.ts');
   const { pastConditionSummary, pastPrice } = await vite.ssrLoadModule('/src/app/logic/catalog.ts');
   const { closingSoonLots } = await vite.ssrLoadModule('/src/app/logic/bid.ts');
-  const { groupPendingPickups } = await vite.ssrLoadModule('/src/app/logic/closed.ts');
+  const { groupPendingPickups, isPendingPickup, pickupStatusLabel } = await vite.ssrLoadModule(
+    '/src/app/logic/closed.ts',
+  );
   const { activeFilterCount, DEFAULT_VIEW } = await vite.ssrLoadModule(
     '/src/app/logic/viewState.ts',
   );
@@ -656,6 +658,32 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   assert.equal(groups.length, 1);
   assert.equal(groups[0].location, 'Durham');
   assert.equal(groups[0].urgent, true);
+
+  // The site's current item_status: picked up, or still to collect (won or awaiting payment); won
+  // lots from before collect-by dates aren't pending.
+  const won = (lot_id, item_status, collect_by_date) => ({
+    lot_id,
+    auction_period: 'p',
+    title: String(lot_id),
+    lot_number: String(lot_id),
+    location_name: 'Raleigh',
+    final_price: 5,
+    hero_image: null,
+    user_id: 1,
+    item_status,
+    collect_by_date,
+  });
+  const lots = [
+    won(1, 'picked_up', '2026-12-14'),
+    won(2, 'won', '2026-12-17'),
+    won(3, 'awaiting_payment', '2026-12-17'),
+    won(4, 'won', null),
+  ];
+  assert.deepEqual(
+    lots.filter(isPendingPickup).map(l => l.lot_id),
+    [2, 3],
+  );
+  assert.deepEqual(lots.map(pickupStatusLabel), ['Picked up', null, 'Awaiting payment', null]);
 });
 
 test('closed-lots browse URL encoding, decoding, and helper calculations', async () => {
