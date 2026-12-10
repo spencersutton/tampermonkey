@@ -12,6 +12,7 @@ import '../src/shared/globals';
 import { DEFAULT_DB_URL, type Item, Store, type StoreOptions } from '../src/server/store';
 import {
   buildRegexes,
+  type FilterTarget,
   filterMatches,
   pruneRedundantFilters,
   type PruneResult,
@@ -26,7 +27,7 @@ const DEFAULT_EXAMPLES = 20;
 
 const HELP = `Usage: npm run check-filters -- [options]
 
-Find regex filters in PostgreSQL that are redundant or overlap on open lot titles,
+Find regex filters in PostgreSQL that are redundant or overlap on open lot titles and brands,
 or check for item type filters that are redundant due to regex filters.
 
   --db URL        PostgreSQL connection URL (or TLX_DB / DATABASE_URL; default ${DEFAULT_DB_URL})
@@ -77,8 +78,8 @@ export interface FilterAnalysis {
   multiMatchedTitles: MultiMatchedTitle[];
 }
 
-/** Analyze regex filters against a list of lot titles for redundancy and overlap. */
-export function analyzeFilters(patterns: string[], titles: string[]): FilterAnalysis {
+/** Analyze regex filters against a list of lots for redundancy and overlap. */
+export function analyzeFilters(patterns: string[], lots: FilterTarget[]): FilterAnalysis {
   const uniquePatterns: string[] = [];
   const seen = new Set<string>();
   for (const raw of patterns) {
@@ -97,11 +98,11 @@ export function analyzeFilters(patterns: string[], titles: string[]): FilterAnal
   const titleHits = new Map<string, { lots: number; filters: string[] }>();
   let multiMatchedLots = 0;
 
-  for (let i = 0; i < titles.length; i++) {
-    const title = titles[i] ?? '';
+  for (const [i, lot] of lots.entries()) {
+    const { title } = lot;
     const hits: string[] = [];
     for (const f of valid) {
-      if (filterMatches(f, title)) {
+      if (filterMatches(f, lot)) {
         hits.push(f.word);
         matchedByFilter.get(f.word)?.add(i);
       }
@@ -187,7 +188,7 @@ export function analyzeFilters(patterns: string[], titles: string[]): FilterAnal
     );
 
   return {
-    totalLots: titles.length,
+    totalLots: lots.length,
     totalFilters: valid.length,
     invalidFilters,
     multiMatchedLots,
@@ -197,8 +198,7 @@ export function analyzeFilters(patterns: string[], titles: string[]): FilterAnal
   };
 }
 
-export interface TypeCheckLot {
-  title: string;
+export interface TypeCheckLot extends FilterTarget {
   itemType?: string | undefined;
 }
 
@@ -299,7 +299,7 @@ export function analyzeTypeFilters(
 
     const hits: string[] = [];
     for (const f of valid) {
-      if (filterMatches(f, title)) {
+      if (filterMatches(f, lot)) {
         hits.push(f.word);
         regexTotal.set(f.word, (regexTotal.get(f.word) ?? 0) + 1);
       }
@@ -441,24 +441,27 @@ export async function saveFilterTypesToDb(
   }
 }
 
-/** Read filterWords and open lot titles from PostgreSQL. */
+/** Read filterWords and open lot titles and brands from PostgreSQL. */
 export async function loadFromDb(
   dbUrl: string,
   options?: StoreOptions,
-): Promise<{ patterns: string[]; titles: string[] }> {
+): Promise<{ patterns: string[]; lots: FilterTarget[] }> {
   const store = await Store.open(dbUrl, options);
   try {
     const patterns = await store.filterWords();
-    const rows: unknown = await store.sql.unsafe('SELECT title FROM lots');
-    const titles: string[] = [];
+    const rows: unknown = await store.sql.unsafe(
+      'SELECT l.title, d.brand FROM lots l LEFT JOIN lot_details d ON d.lot_id = l.id',
+    );
+    const lots: FilterTarget[] = [];
     if (Array.isArray(rows)) {
       for (const row of rows) {
         if (row && typeof row === 'object' && 'title' in row && typeof row.title === 'string') {
-          titles.push(row.title);
+          const brand = 'brand' in row && typeof row.brand === 'string' ? row.brand : null;
+          lots.push({ title: row.title, brand });
         }
       }
     }
-    return { patterns, titles };
+    return { patterns, lots };
   } finally {
     await store.close();
   }
@@ -492,6 +495,7 @@ export async function loadTypesFromDb(
     await store.annotateItems(items);
     const lots: TypeCheckLot[] = items.map(item => ({
       title: item.title,
+      brand: item.brand,
       itemType: item.itemType,
     }));
     return { patterns, filterTypes, lots };
@@ -683,10 +687,10 @@ async function main() {
     return;
   }
 
-  const { patterns, titles } = await loadFromDb(args.db);
+  const { patterns, lots } = await loadFromDb(args.db);
 
   if (args.remove) {
-    const { kept, removed } = pruneRedundantFilters(patterns, titles);
+    const { kept, removed } = pruneRedundantFilters(patterns, lots);
     const rev = removed.length > 0 ? await saveToDb(args.db, kept) : null;
     if (args.json) {
       console.log(JSON.stringify({ removed, keptCount: kept.length, rev }, null, 2));
@@ -703,7 +707,7 @@ async function main() {
     return;
   }
 
-  const analysis = analyzeFilters(patterns, titles);
+  const analysis = analyzeFilters(patterns, lots);
 
   if (args.json) {
     console.log(JSON.stringify(analysis, null, 2));

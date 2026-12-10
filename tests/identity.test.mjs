@@ -120,6 +120,30 @@ test('dedupe preserves condition, cost ordering, and independent bid/hidden/filt
   assert.equal(result.rows.length, 5);
 });
 
+test('regex filters match the whole brand as well as title words', () => {
+  const items = [
+    lot(1, { title: 'Earbuds', brand: 'Sony' }),
+    lot(2, { title: 'Phone', brand: 'Sony Ericsson' }),
+    lot(3, { title: 'Sony speaker', brand: null }),
+  ];
+  const result = computeView(
+    items,
+    DEFAULT_VIEW,
+    'Raleigh',
+    {
+      ...ex,
+      words: ['sony'],
+      filterOn: true,
+    },
+    now,
+  );
+  assert.deepEqual(
+    result.rows.filter(row => row.matched).map(row => row.lot.id),
+    [1, 3],
+  );
+  assert.equal(result.matchCounts.get('sony'), 2);
+});
+
 test('live identity changes re-sort by brand/model without a price update', () => {
   lots.value = new Map([
     [10, lot(10, { title: 'Zebra tool', brand: undefined, model: undefined })],

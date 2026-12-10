@@ -18,6 +18,7 @@ import { rawLot } from '../raw-lot.mjs';
 import { testDb } from './pg';
 
 const db = testDb();
+const lotsOf = (titles: string[]) => titles.map(title => ({ title }));
 
 describe('analyzeFilters', () => {
   test('detects single-filter subsumption and exact equivalence', () => {
@@ -27,7 +28,7 @@ describe('analyzeFilters', () => {
       'Wireless Mouse',
       'USB-C Cable 3ft',
     ];
-    const result = analyzeFilters(['cable', 'usb-c cable', 'usb-c', 'mouse'], titles);
+    const result = analyzeFilters(['cable', 'usb-c cable', 'usb-c', 'mouse'], lotsOf(titles));
 
     expect(result.totalLots).toBe(4);
     expect(result.totalFilters).toBe(4);
@@ -59,7 +60,7 @@ describe('analyzeFilters', () => {
 
   test('detects filters covered only by a combination of other filters', () => {
     const titles = ['Red Phone Case', 'Blue Phone Charger', 'Red Mug', 'Blue Pen'];
-    const result = analyzeFilters(['phone', 'red', 'blue'], titles);
+    const result = analyzeFilters(['phone', 'red', 'blue'], lotsOf(titles));
 
     expect(result.redundant).toHaveLength(1);
     const phone = result.redundant[0]!;
@@ -77,7 +78,7 @@ describe('analyzeFilters', () => {
 
   test('groups identical multi-matched titles and reports invalid patterns', () => {
     const titles = ['Phone Case', 'Phone Case', 'Desk Lamp'];
-    const result = analyzeFilters(['phone', 'case', '[invalid'], titles);
+    const result = analyzeFilters(['phone', 'case', '[invalid'], lotsOf(titles));
 
     expect(result.invalidFilters).toEqual(['[invalid']);
     expect(result.multiMatchedLots).toBe(2);
@@ -88,7 +89,7 @@ describe('analyzeFilters', () => {
 });
 
 describe('loadFromDb', () => {
-  test('reads filterWords and open lot titles only', async () => {
+  test('reads filterWords and open lot titles and brands only', async () => {
     const schema = db.nextSchema();
     const store = await db.openStore(schema);
     await store.putSetting(KEYS.words, ['phone', 'case']);
@@ -101,7 +102,7 @@ describe('loadFromDb', () => {
 
     const loaded = await loadFromDb(db.url, { schema });
     expect(loaded.patterns).toEqual(['case', 'phone']);
-    expect(loaded.titles).toEqual(['Laptop Stand']);
+    expect(loaded.lots).toEqual([{ title: 'Laptop Stand', brand: null }]);
   });
 
   test('saveToDb updates filterWords and bumps settings revision', async () => {
@@ -118,26 +119,37 @@ describe('loadFromDb', () => {
 describe('pruneRedundantFilters', () => {
   const matchedTitles = (patterns: string[], titles: string[]) => {
     const compiled = buildRegexes(patterns);
-    return titles.filter(t => compiled.some(f => filterMatches(f, t)));
+    return titles.filter(title => compiled.some(f => filterMatches(f, { title })));
   };
 
   test('preserves exact coverage when two filters have identical matches and keeps 0-match filters', () => {
     const titles = ['Phone Case', 'Desk Lamp'];
     const patterns = ['phone case', 'phone', 'unmatched', '[invalid'];
-    const { kept, removed } = pruneRedundantFilters(patterns, titles);
+    const { kept, removed } = pruneRedundantFilters(patterns, lotsOf(titles));
 
     // `phone case` and `phone` match the exact same title; removes the longer one, keeps the other,
     // and leaves 0-match and invalid filters alone.
     expect(removed).toEqual(['phone case']);
     expect(kept).toEqual(['phone', 'unmatched', '[invalid']);
     expect(matchedTitles(kept, titles)).toEqual(matchedTitles(patterns, titles));
-    expect(analyzeFilters(kept, titles).redundant).toEqual([]);
+    expect(analyzeFilters(kept, lotsOf(titles)).redundant).toEqual([]);
+  });
+
+  test('counts exact brand matches as coverage', () => {
+    const lots = [
+      { title: 'Wireless Earbuds', brand: 'Sony' },
+      { title: 'Phone Case', brand: 'Sony Ericsson' },
+    ];
+    // `sony` hides only the first lot (by its whole brand), so `earbuds` adds nothing.
+    const { kept, removed } = pruneRedundantFilters(['sony', 'earbuds', 'case'], lots);
+    expect(removed).toEqual(['earbuds']);
+    expect(kept).toEqual(['sony', 'case']);
   });
 
   test('keeps filters with 0 matches when no filters overlap', () => {
     const titles = ['Desk Lamp'];
     const patterns = ['lamp', 'zebra', 'apple'];
-    const { kept, removed } = pruneRedundantFilters(patterns, titles);
+    const { kept, removed } = pruneRedundantFilters(patterns, lotsOf(titles));
 
     expect(removed).toEqual([]);
     expect(kept).toEqual(['lamp', 'zebra', 'apple']);
@@ -153,12 +165,12 @@ describe('pruneRedundantFilters', () => {
       'Blue Pen',
     ];
     const patterns = ['cable', 'usb-c cable', 'usb-c', 'phone', 'red', 'blue'];
-    const { kept, removed } = pruneRedundantFilters(patterns, titles);
+    const { kept, removed } = pruneRedundantFilters(patterns, lotsOf(titles));
 
     expect(removed).toEqual(['usb-c cable', 'usb-c', 'phone']);
     expect(kept).toEqual(['cable', 'red', 'blue']);
     expect(matchedTitles(kept, titles)).toEqual(matchedTitles(patterns, titles));
-    expect(analyzeFilters(kept, titles).redundant).toEqual([]);
+    expect(analyzeFilters(kept, lotsOf(titles)).redundant).toEqual([]);
   });
 });
 
@@ -276,7 +288,7 @@ describe('loadTypesFromDb and saveFilterTypesToDb', () => {
     expect(loaded.filterTypes).toEqual(['drill', 'usb cable']);
     expect(loaded.lots.toSorted((a, b) => a.title.localeCompare(b.title))).toEqual([
       { title: 'Anker USB-C Cable', itemType: 'usb cable' },
-      { title: 'DeWalt Tool Kit', itemType: 'drill' },
+      { title: 'DeWalt Tool Kit', brand: 'DeWalt', itemType: 'drill' },
     ]);
 
     const revBefore = await store.putSetting(KEYS.filterTypes, ['drill', 'usb cable']);
