@@ -95,9 +95,6 @@ const SCHEMA_STATEMENTS = [
   "DELETE FROM settings WHERE key = 'itemNotes'",
   'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS href',
   'ALTER TABLE hidden_lots DROP COLUMN IF EXISTS title',
-  // Hidden entries outlive a lot's move to closed_lots (pruned by retention),
-  // so they must not reference open lots.
-  'ALTER TABLE hidden_lots DROP CONSTRAINT IF EXISTS hidden_lots_lots_fk',
   'CREATE TABLE IF NOT EXISTS app_sessions (id TEXT PRIMARY KEY, created DOUBLE PRECISION NOT NULL)',
   `CREATE TABLE IF NOT EXISTS item_types (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
