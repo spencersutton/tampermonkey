@@ -60,6 +60,8 @@ committing.
   - `src/app/logic/` is pure `.ts` only — no Preact, `@preact/signals`,
     `centrifuge`, `/server/`, `/ui/`, or browser/network globals.
   - `src/app/server/` must not import Preact or `/ui/`.
+  - `src/shared/` and `src/server/` must not import from `src/app/` (app-only
+    settings typing like `DEFAULTS` lives in `src/app/server/settings.ts`).
 - Shared settings are listed in `SERVER_KEYS` in `src/shared/keys.ts` and
   synced to the server (`GET /api/catalog` reports `settingsRev`, triggering
   incremental `GET /api/settings?since=N` pulls, and writes are serialized per

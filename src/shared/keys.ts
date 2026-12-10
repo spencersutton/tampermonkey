@@ -1,6 +1,5 @@
 // Settings keys (server-only for SERVER_KEYS, otherwise browser-local).
-import type { SavedSearch } from '../app/logic/view';
-import { DEFAULT_SYNC_MINUTES, DEFAULT_TITLE_LINES, SITE } from './constants';
+import { SITE } from './constants';
 
 export const KEYS = {
   hidden: 'hiddenLots', // { [lotId]: { ts } }
@@ -12,7 +11,7 @@ export const KEYS = {
   collapsed: 'collapsedLists', // { words: boolean, filterTypes: boolean, hidden: boolean }
   syncMinutes: 'tlxSyncMinutes', // number – minimum minutes between full catalog pulls
   view: 'tlxView', // persisted catalog view state (sort, filters)
-  savedSearches: 'tlxSavedSearches', // SavedSearch[] (see app/view.ts)
+  savedSearches: 'tlxSavedSearches', // SavedSearch[] (see app/logic/view.ts)
   accountPickup: 'tlxAccountPickup', // { id, name, at } – pickup location from the account, cached a day
   customCategories: 'tlxCustomCategories', // CustomCategory[] – item types that move lots into a category of their own
   hiddenCategories: 'tlxHiddenCategories', // string[] – category values (any level) hidden, with their subcategories, from "All categories"
@@ -56,27 +55,6 @@ export interface CustomCategory {
   types: string[];
   pinnedAttrs?: string[];
 }
-
-/** Value returned for each setting when nothing has been saved yet. */
-export const DEFAULTS = {
-  [KEYS.hidden]: {} as Record<string, HiddenLot>,
-  [KEYS.words]: [] as string[],
-  [KEYS.filterTypes]: [] as string[],
-  [KEYS.filterOn]: true,
-  [KEYS.showHidden]: false,
-  [KEYS.removeFiltered]: false,
-  [KEYS.collapsed]: { words: false, filterTypes: false, hidden: false } as Record<string, boolean>,
-  [KEYS.syncMinutes]: DEFAULT_SYNC_MINUTES,
-  [KEYS.view]: null as unknown,
-  [KEYS.savedSearches]: [] as SavedSearch[],
-  [KEYS.accountPickup]: null as { id: number | null; name: string | null; at: number } | null,
-  [KEYS.customCategories]: [] as CustomCategory[],
-  [KEYS.hiddenCategories]: [] as string[],
-  [KEYS.lastCategory]: null as string | null,
-  [KEYS.titleLines]: DEFAULT_TITLE_LINES,
-  [KEYS.recentSearches]: [] as string[],
-  [KEYS.alertsEnabled]: false,
-};
 
 /** A lot's page on the real site (absolute, since the web app runs on another origin). */
 export const lotHref = (auctionPeriod: string, id: number) => `${SITE}/lots/${auctionPeriod}/${id}`;

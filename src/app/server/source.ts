@@ -3,7 +3,7 @@
 // first seen; this module fetches what changed and syncs shared SERVER_KEYS settings.
 import { batch, signal } from '@preact/signals';
 
-import { DEFAULTS, SERVER_KEYS } from '../../shared/keys';
+import { SERVER_KEYS } from '../../shared/keys';
 import { ms } from '../../shared/time';
 import { mergeCatalogLots, mergeLotDetails, type PendingTypeEdit } from '../logic/catalog';
 import { errorMessage } from '../logic/util';
@@ -36,7 +36,7 @@ import {
   updateManualAttrs,
 } from './catalog';
 import { observableSet } from './reactive';
-import { applySetting, setSaveHook, type Key } from './settings';
+import { applySetting, DEFAULTS, setSaveHook, type Key } from './settings';
 import { toast } from './toast';
 
 export { fetchPastCloses };

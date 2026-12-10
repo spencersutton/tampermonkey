@@ -106,7 +106,8 @@ async function setup(t, values = {}) {
 }
 
 test('shared settings never read or write localStorage, while browser-only UI state still does', async t => {
-  const { settings, SERVER_KEYS, KEYS, DEFAULTS, reads, writes, storage } = await setup(t);
+  const { settings, SERVER_KEYS, KEYS, reads, writes, storage } = await setup(t);
+  const { DEFAULTS } = settings;
   for (const key of SERVER_KEYS) {
     assert.deepEqual(settings.getSetting(key), DEFAULTS[key]);
     settings.applySetting(key, DEFAULTS[key]);

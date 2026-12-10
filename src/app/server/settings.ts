@@ -2,7 +2,30 @@
 // browser-only UI settings use localStorage.
 import { signal, type Signal } from '@preact/signals';
 
-import { DEFAULTS, SERVER_KEYS } from '../../shared/keys';
+import { DEFAULT_SYNC_MINUTES, DEFAULT_TITLE_LINES } from '../../shared/constants';
+import { KEYS, SERVER_KEYS, type CustomCategory, type HiddenLot } from '../../shared/keys';
+import type { SavedSearch } from '../logic/view';
+
+/** Value returned for each setting when nothing has been saved yet. */
+export const DEFAULTS = {
+  [KEYS.hidden]: {} as Record<string, HiddenLot>,
+  [KEYS.words]: [] as string[],
+  [KEYS.filterTypes]: [] as string[],
+  [KEYS.filterOn]: true,
+  [KEYS.showHidden]: false,
+  [KEYS.removeFiltered]: false,
+  [KEYS.collapsed]: { words: false, filterTypes: false, hidden: false } as Record<string, boolean>,
+  [KEYS.syncMinutes]: DEFAULT_SYNC_MINUTES,
+  [KEYS.view]: null as unknown,
+  [KEYS.savedSearches]: [] as SavedSearch[],
+  [KEYS.accountPickup]: null as { id: number | null; name: string | null; at: number } | null,
+  [KEYS.customCategories]: [] as CustomCategory[],
+  [KEYS.hiddenCategories]: [] as string[],
+  [KEYS.lastCategory]: null as string | null,
+  [KEYS.titleLines]: DEFAULT_TITLE_LINES,
+  [KEYS.recentSearches]: [] as string[],
+  [KEYS.alertsEnabled]: false,
+};
 
 export type Key = keyof typeof DEFAULTS;
 type Value<K extends Key> = (typeof DEFAULTS)[K];

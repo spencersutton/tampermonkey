@@ -18,7 +18,8 @@ function listFiles(dir) {
 
 function importsOf(source) {
   const specs = [];
-  const re = /\b(?:import|export)\b[^'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g;
+  const re =
+    /\b(?:import|export)\b[^'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]/g;
   for (const m of source.matchAll(re)) {
     specs.push(m[1] ?? m[2]);
   }
@@ -32,7 +33,7 @@ test('pure logic layer has no Preact, signals, server, UI, or DOM/network depend
   const files = listFiles('src/app/logic');
   assert.ok(files.length > 0);
   const forbiddenGlobals =
-    /(?<![.\w$])(?:window|document|localStorage|sessionStorage|fetch|EventSource|IntersectionObserver)\b(?!\s*:)/;
+    /(?<![.\w$])(?:window|document|navigator|localStorage|sessionStorage|fetch|EventSource|WebSocket|IntersectionObserver|Notification|setTimeout|setInterval)\b(?!\s*:)/;
   for (const file of files) {
     assert.ok(!file.endsWith('.tsx'), `${file} should not be a .tsx file`);
     const raw = readFileSync(file, 'utf8');
@@ -75,4 +76,22 @@ test('server/data layer has no Preact or UI dependencies', () => {
       );
     }
   }
+});
+
+test('shared code and the tlx server never depend on the web app', () => {
+  const files = [...listFiles('src/shared'), ...listFiles('src/server')];
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const code = stripComments(readFileSync(file, 'utf8'));
+    for (const spec of importsOf(code)) {
+      assert.ok(!/(^|\/)app\//.test(spec), `${file} imports web app module ${spec}`);
+    }
+  }
+});
+
+test('import scanning sees dynamic and type-only imports', () => {
+  assert.deepEqual(
+    importsOf(`import type { A } from '../app/a'; const b = await import('./b'); import './c';`),
+    ['../app/a', './b', './c'],
+  );
 });
