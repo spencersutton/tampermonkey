@@ -32,7 +32,20 @@ committing.
 - Web tests are untyped `.mjs` and outside oxlint/tsc, and they are real
   consumers of exports they load via `ssrLoadModule`: grep `tests/` before
   un-exporting or deleting a function (otherwise it fails only at test time with
-  `X is not a function`).
+  `X is not a function`). Many UI tests shallow-render by calling components
+  as functions and walking the returned vnodes, so wrapping markup in a new
+  child component (e.g. `LotDialogShell`, `BrandModelList`, `CostLine`) means
+  the test must expand it (`v.type(v.props)`; fine for hook-free components).
+- Both lot popups (`LotModal.tsx` and `ClosedBrowse/ClosedLotModal.tsx`) share
+  `LotDialog.tsx` (box, prev/next bar, key handling, `Gallery`, `BidHistory`)
+  and `CostLine.tsx`; both history implementations (`history.ts` for the
+  catalog, `ClosedBrowse/useClosedHistory.ts` for /closed) share
+  `HistorySync` in `historySync.ts`.
+- CSS lives in per-feature files under `src/app/ui/styles/`, concatenated in
+  `@import` order by `src/app/ui/app.css`, so order is cascade order (e.g.
+  `modal-mobile.css` must follow the dialog styles it overrides). Check a pure
+  CSS move by comparing `dist/assets/*.css` from `npx vite build` before/after
+  (byte-identical, same hash).
 - Every directory with type-checked code needs its own (or an ancestor's)
   `tsconfig.json` including it; otherwise oxlint's type-aware rules fall back to
   default options and contradict `tsc` (e.g. flagging `!` that

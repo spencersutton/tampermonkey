@@ -4,5 +4,12 @@
 @import './styles/refinements.css';
 @import './styles/cards.css';
 @import './styles/modal.css';
+@import './styles/bid.css';
+@import './styles/dialogs.css';
+@import './styles/category-editor.css';
+@import './styles/type-category.css';
+@import './styles/toasts.css';
+@import './styles/similar.css';
+@import './styles/modal-mobile.css';
 @import './styles/closed.css';
 @import './styles/auth.css';

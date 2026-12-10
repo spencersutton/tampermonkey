@@ -14,7 +14,7 @@ const { SORTS } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const { preTaxCost, totalCost, costBreakdown, maxBidForTotal } =
   await vite.ssrLoadModule('/src/shared/cost.ts');
 const { ListingRow } = await vite.ssrLoadModule('/src/app/ui/ListingRow.tsx');
-const { LocationText, TimeLeft } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
+const { LocationText, TimeLeft } = await vite.ssrLoadModule('/src/app/ui/LotInfo.tsx');
 
 function nodes(node) {
   if (node == null || typeof node !== 'object') return [];
