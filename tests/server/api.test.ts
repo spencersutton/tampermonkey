@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 // This server's own /api endpoints.
 import { rawLot } from '../raw-lot.mjs';
 import { setup } from './harness';
+import { fakeFetch } from './helpers';
 import { testDb } from './pg';
 
 testDb();
@@ -339,10 +340,11 @@ describe('/api/item-type/regenerate', () => {
   };
 
   test('regenerates one lot via the labeller and returns updated lotIds and seq', async () => {
-    const llm = (async () =>
+    const llm = fakeFetch(async () =>
       Response.json({
         choices: [{ message: { content: '1: hammer drill' } }],
-      })) as unknown as typeof fetch;
+      }),
+    );
     const s = await setup({ llm });
     await s.store.replaceAll([lot(1), lot(2, 'Saw')]);
     await s.store.saveLotTypes([[lot(1), 'battery']], { manual: true });
@@ -364,8 +366,7 @@ describe('/api/item-type/regenerate', () => {
     ]);
 
     const failing = await setup({
-      llm: (() =>
-        Promise.resolve(new Response('rate limited', { status: 429 }))) as unknown as typeof fetch,
+      llm: fakeFetch(() => Promise.resolve(new Response('rate limited', { status: 429 }))),
     });
     expect(await regen(failing, { lotId: 99 })).toEqual([404, { error: 'No such catalog lot' }]);
     await failing.store.replaceAll([lot(1)]);
@@ -377,10 +378,11 @@ describe('/api/item-type/regenerate', () => {
   test('refuses bad lotIds and enforces CSRF and app password', async () => {
     const s = await setup({
       password: 'test-only-password',
-      llm: (async () =>
+      llm: fakeFetch(async () =>
         Response.json({
           choices: [{ message: { content: '1: drill' } }],
-        })) as unknown as typeof fetch,
+        }),
+      ),
     });
     await s.store.replaceAll([lot(1)]);
     expect(

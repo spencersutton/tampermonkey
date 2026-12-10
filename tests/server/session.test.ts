@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { SiteSession, tokenExpiry } from '../../src/server/session';
 import { FakeSite, jwt } from './fake-site';
+import { fakeFetch } from './helpers';
 import { testDb } from './pg';
 
 const db = testDb();
@@ -111,7 +112,7 @@ describe('SiteSession', () => {
     const store = await db.openStore();
     const site = new FakeSite();
     let shortLived = true;
-    const fetchWithMaxAge = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetchWithMaxAge = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
       const res = await site.fetch(input, init);
       if (new URL(String(input)).pathname === '/api/auth/session' && shortLived) {
         const headers = new Headers(res.headers);
@@ -119,7 +120,7 @@ describe('SiteSession', () => {
         return new Response(res.body, { status: res.status, headers });
       }
       return res;
-    }) as typeof fetch;
+    });
 
     const s = await SiteSession.create(store, fetchWithMaxAge);
     expect(await s.login('user@example.test', 'right')).toBeNull();
@@ -143,7 +144,7 @@ describe('SiteSession', () => {
     const store = await db.openStore();
     const site = new FakeSite();
     let overrideStatus: number | null = null;
-    const fetchWithErrors = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetchWithErrors = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
       if (new URL(String(input)).pathname === '/api/auth/session' && overrideStatus !== null) {
         return new Response('<html>rate limited</html>', {
           status: overrideStatus,
@@ -151,7 +152,7 @@ describe('SiteSession', () => {
         });
       }
       return site.fetch(input, init);
-    }) as typeof fetch;
+    });
 
     const s = await SiteSession.create(store, fetchWithErrors);
     expect(await s.login('user@example.test', 'right')).toBeNull();

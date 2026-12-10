@@ -1,4 +1,5 @@
 // A fake of the site's next-auth endpoints, as far as SiteSession uses them.
+import { fakeFetch } from './helpers';
 
 export const jwt = (exp: number) =>
   `header.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
@@ -9,7 +10,7 @@ export class FakeSite {
   sessionCookie: string | null = null;
   requests: { method: string; path: string; cookie: string; body: string }[] = [];
 
-  fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  fetch = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     const headers = new Headers(init?.headers);
     const body = init?.body ? String(init.body) : '';
@@ -59,5 +60,5 @@ export class FakeSite {
         ]);
     }
     return reply(404);
-  }) as typeof fetch;
+  });
 }

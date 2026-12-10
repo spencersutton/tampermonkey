@@ -8,6 +8,7 @@ import type { Store } from '../../src/server/store';
 // item identity across the store.
 import { rawLot } from '../raw-lot.mjs';
 import { fixture } from './harness';
+import { fakeFetch } from './helpers';
 import { testDb } from './pg';
 
 const db = testDb();
@@ -35,8 +36,7 @@ const sold = (id: number, title = 'Cordless drill', fields: Partial<Lot> = {}): 
 });
 
 /** A site API that fails every request: history must not ask the site unless a test says so. */
-const noSite = new SiteApi((() =>
-  Promise.reject(new Error('no site in this test'))) as unknown as typeof fetch);
+const noSite = new SiteApi(fakeFetch(() => Promise.reject(new Error('no site in this test'))));
 
 async function stores(schema = db.nextSchema()) {
   const store = await db.openStore(schema);
@@ -283,14 +283,16 @@ describe('final prices', () => {
   let calls: string[];
   const history = (reply: (path: string) => Record<string, unknown> | number) => {
     calls = [];
-    const site = new SiteApi((async (input: string | URL | Request) => {
-      const path = new URL(String(input)).pathname;
-      calls.push(path);
-      const r = reply(path);
-      return typeof r === 'number'
-        ? Response.json({ error: 'x' }, { status: r })
-        : Response.json(r);
-    }) as typeof fetch);
+    const site = new SiteApi(
+      fakeFetch(async (input: string | URL | Request) => {
+        const path = new URL(String(input)).pathname;
+        calls.push(path);
+        const r = reply(path);
+        return typeof r === 'number'
+          ? Response.json({ error: 'x' }, { status: r })
+          : Response.json(r);
+      }),
+    );
     return new History(store, site, () => Promise.resolve());
   };
   beforeEach(async () => {

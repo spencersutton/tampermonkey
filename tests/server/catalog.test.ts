@@ -9,6 +9,7 @@ import { cleanType } from '../../src/shared/itemtype';
 // labeller's parsing and requests (src/server/itemtypes.ts).
 import { rawLot } from '../raw-lot.mjs';
 import { fixture } from './harness';
+import { fakeFetch, until } from './helpers';
 import { testDb } from './pg';
 
 const db = testDb();
@@ -107,15 +108,17 @@ describe('a pull', () => {
     onRequest?: (url: URL, init?: RequestInit) => Response | null,
   ) {
     const requests: URL[] = [];
-    const site = new SiteApi((async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(String(input));
-      requests.push(url);
-      const custom = onRequest?.(url, init);
-      if (custom) {
-        return custom;
-      }
-      return Response.json({ count, results: pages[Number(url.searchParams.get('page'))] ?? [] });
-    }) as typeof fetch);
+    const site = new SiteApi(
+      fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        requests.push(url);
+        const custom = onRequest?.(url, init);
+        if (custom) {
+          return custom;
+        }
+        return Response.json({ count, results: pages[Number(url.searchParams.get('page'))] ?? [] });
+      }),
+    );
     return { site, requests };
   }
 
@@ -213,8 +216,7 @@ describe('a pull', () => {
   });
 
   test('ApiError is what the site client throws for HTTP failures', async () => {
-    const site = new SiteApi((() =>
-      Promise.resolve(new Response('no', { status: 502 }))) as unknown as typeof fetch);
+    const site = new SiteApi(fakeFetch(() => Promise.resolve(new Response('no', { status: 502 }))));
     expect(site.fetchLotPage(1, null)).rejects.toBeInstanceOf(ApiError);
   });
 });
@@ -250,11 +252,11 @@ describe('load rules', () => {
     const { catalog } = await catalogAt(now);
     let pulls = 0;
     catalog.pull = () => (pulls++, Promise.resolve());
-    void catalog.runForever();
-    // Run the loop's first check without waiting 15 seconds.
-    (catalog as unknown as { waker: { wake(): void } }).waker.wake();
-    await Bun.sleep(20);
-    expect(pulls).toBe(1);
+    const stop = new AbortController();
+    const loop = catalog.runForever(stop.signal, Duration.from({ milliseconds: 1 }));
+    await until(() => pulls > 0);
+    stop.abort();
+    await loop; // and the loop stops when asked
   });
 });
 
@@ -290,14 +292,14 @@ describe('item type labeller', () => {
     ]);
     await store.saveLotTypes([[{ title: 'Old', category: { value: 'tools' } }, 'saw']]);
     const bodies: { messages: { content: string }[]; model: string }[] = [];
-    const llm = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
       bodies.push(body);
       const reply = body.messages[1].content.includes('Rug')
         ? '1: area rug'
         : '1: drill driver\n2: saw';
       return Response.json({ choices: [{ message: { content: reply } }] });
-    }) as typeof fetch;
+    });
     await new Labeller(store, 'key', 'https://llm.example/v1/', 'm', llm).labelAll();
     expect(bodies.map(b => b.messages[1]!.content)).toEqual([
       'Site category: Tools\nTypes already in use: saw\n\nTitles:\n1: alpha drill\n2: Zeta Saw',
@@ -321,10 +323,10 @@ describe('item type labeller', () => {
       description: `Line one.\nLine two. ${'x'.repeat(200)}`,
     });
     const bodies: { messages: { content: string }[] }[] = [];
-    const llm = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
       return Response.json({ choices: [{ message: { content: '1: drill driver' } }] });
-    }) as typeof fetch;
+    });
     await new Labeller(store, 'key', undefined, undefined, llm).labelAll();
     const userPrompt = bodies[0]?.messages[1]?.content ?? '';
     expect(userPrompt).toContain(
@@ -337,8 +339,7 @@ describe('item type labeller', () => {
   test('a failed request stops the run and leaves the rest untyped', async () => {
     const store = await db.openStore();
     await store.replaceAll([rawLot({ id: 1, title: 'Saw' })]);
-    const llm = (() =>
-      Promise.resolve(new Response('busy', { status: 429 }))) as unknown as typeof fetch;
+    const llm = fakeFetch(() => Promise.resolve(new Response('busy', { status: 429 })));
     await new Labeller(store, 'key', undefined, undefined, llm).labelAll();
     expect((await store.untypedItems()).length).toBe(1);
   });
@@ -359,10 +360,10 @@ describe('item type labeller', () => {
       manual: true,
     });
     const bodies: { messages: { role: string; content: string }[] }[] = [];
-    const llm = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
       return Response.json({ choices: [{ message: { content: 'drill driver' } }] });
-    }) as typeof fetch;
+    });
     const labeller = new Labeller(store, 'key', undefined, undefined, llm);
     const lot1 = (await store.lot(1))!;
     const result = await labeller.labelLot(lot1);
@@ -387,12 +388,13 @@ describe('item type labeller', () => {
   test('labelLot logs the raw reply to the console when the model returns no type', async () => {
     const store = await db.openStore();
     await store.replaceAll([rawLot({ id: 1, title: 'Mystery Box' })]);
-    const llm = (async () =>
+    const llm = fakeFetch(async () =>
       Response.json({
         choices: [
           { finish_reason: 'length', message: { content: null, reasoning: 'thinking...' } },
         ],
-      })) as unknown as typeof fetch;
+      }),
+    );
     const labeller = new Labeller(store, 'key', undefined, 'test-model', llm);
     const logged: string[] = [];
     const origError = console.error;

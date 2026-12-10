@@ -5,6 +5,7 @@ import { SiteApi } from '../../src/server/site';
 // Background fetching of open lot details (src/server/details.ts).
 import { rawLot } from '../raw-lot.mjs';
 import { fixture } from './harness';
+import { fakeFetch } from './helpers';
 import { testDb } from './pg';
 
 const db = testDb();
@@ -39,13 +40,15 @@ describe('Details', () => {
 
     const paths: string[] = [];
     const pauses: Duration[] = [];
-    const site = new SiteApi((async (input: string | URL | Request) => {
-      const path = new URL(String(input)).pathname;
-      paths.push(path);
-      const id = Number(path.split('/').at(-2));
-      const base = id === 1 ? detailWithBrand : { ...detailWithoutBrand, brand: '', model: null };
-      return Response.json({ ...base, id, auction_period: 'p1' });
-    }) as typeof fetch);
+    const site = new SiteApi(
+      fakeFetch(async (input: string | URL | Request) => {
+        const path = new URL(String(input)).pathname;
+        paths.push(path);
+        const id = Number(path.split('/').at(-2));
+        const base = id === 1 ? detailWithBrand : { ...detailWithoutBrand, brand: '', model: null };
+        return Response.json({ ...base, id, auction_period: 'p1' });
+      }),
+    );
 
     const details = new Details(store, site, d => {
       pauses.push(d);
@@ -76,18 +79,20 @@ describe('Details', () => {
     await store.replaceAll([lot(1), lot(2)]);
 
     const requested: number[] = [];
-    const site = new SiteApi((async (input: string | URL | Request) => {
-      const id = Number(new URL(String(input)).pathname.split('/').at(-2));
-      requested.push(id);
-      if (id === 1) {
-        // Simulate the browser fetching visible lot 2 while lot 1 is in flight.
-        await store.saveLotDetail({
-          id: 2,
-          brand: 'FromTab',
-        });
-      }
-      return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
-    }) as typeof fetch);
+    const site = new SiteApi(
+      fakeFetch(async (input: string | URL | Request) => {
+        const id = Number(new URL(String(input)).pathname.split('/').at(-2));
+        requested.push(id);
+        if (id === 1) {
+          // Simulate the browser fetching visible lot 2 while lot 1 is in flight.
+          await store.saveLotDetail({
+            id: 2,
+            brand: 'FromTab',
+          });
+        }
+        return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
+      }),
+    );
 
     const details = new Details(store, site, () => Promise.resolve());
     expect(await details.fetchMissing()).toBe(1);
@@ -101,17 +106,19 @@ describe('Details', () => {
 
     const requested: number[] = [];
     let failLot3 = true;
-    const site = new SiteApi((async (input: string | URL | Request) => {
-      const id = Number(new URL(String(input)).pathname.split('/').at(-2));
-      requested.push(id);
-      if (id === 1) {
-        return new Response('Not found', { status: 404 });
-      }
-      if (id === 3 && failLot3) {
-        return new Response('Rate limited', { status: 429 });
-      }
-      return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
-    }) as typeof fetch);
+    const site = new SiteApi(
+      fakeFetch(async (input: string | URL | Request) => {
+        const id = Number(new URL(String(input)).pathname.split('/').at(-2));
+        requested.push(id);
+        if (id === 1) {
+          return new Response('Not found', { status: 404 });
+        }
+        if (id === 3 && failLot3) {
+          return new Response('Rate limited', { status: 429 });
+        }
+        return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
+      }),
+    );
 
     const details = new Details(store, site, () => Promise.resolve());
     let afterCalls = 0;
@@ -140,11 +147,13 @@ describe('Details', () => {
     await store.saveLotDetail({ id: 2, brand: 'Saved' });
 
     const requested: number[] = [];
-    const site = new SiteApi((async (input: string | URL | Request) => {
-      const id = Number(new URL(String(input)).pathname.split('/').at(-2));
-      requested.push(id);
-      return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
-    }) as typeof fetch);
+    const site = new SiteApi(
+      fakeFetch(async (input: string | URL | Request) => {
+        const id = Number(new URL(String(input)).pathname.split('/').at(-2));
+        requested.push(id);
+        return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
+      }),
+    );
 
     const details = new Details(store, site, () => Promise.resolve());
     // Lots 10 and 11 were just seen on a catalog page before replaceAll() has run;
@@ -165,16 +174,18 @@ describe('Details', () => {
     );
     await store.replaceAll(lots);
 
-    const site = new SiteApi((async (input: string | URL | Request) => {
-      const id = Number(new URL(String(input)).pathname.split('/').at(-2));
-      if (id === 1 || id === 2) {
-        return new Response('Not found', { status: 404 });
-      }
-      if (id === 3) {
-        return Response.json({ auction_period: 'p1', title: 'Missing id' });
-      }
-      return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
-    }) as typeof fetch);
+    const site = new SiteApi(
+      fakeFetch(async (input: string | URL | Request) => {
+        const id = Number(new URL(String(input)).pathname.split('/').at(-2));
+        if (id === 1 || id === 2) {
+          return new Response('Not found', { status: 404 });
+        }
+        if (id === 3) {
+          return Response.json({ auction_period: 'p1', title: 'Missing id' });
+        }
+        return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
+      }),
+    );
 
     const lines: string[] = [];
     const spy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
@@ -211,11 +222,13 @@ describe('Details', () => {
     const store = await db.openStore();
     await store.replaceAll([lot(1)]);
     const requested: number[] = [];
-    const site = new SiteApi((async (input: string | URL | Request) => {
-      const id = Number(new URL(String(input)).pathname.split('/').at(-2));
-      requested.push(id);
-      return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
-    }) as typeof fetch);
+    const site = new SiteApi(
+      fakeFetch(async (input: string | URL | Request) => {
+        const id = Number(new URL(String(input)).pathname.split('/').at(-2));
+        requested.push(id);
+        return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
+      }),
+    );
 
     const details = new Details(store, site, () => Promise.resolve());
     await details.enqueue([lot(99)]);

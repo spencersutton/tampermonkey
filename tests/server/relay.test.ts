@@ -10,6 +10,7 @@ import { relayHandler, type RelayData } from '../../src/server/relay';
 import { SiteSession } from '../../src/server/session';
 import { BunWebSocket, SiteApi } from '../../src/server/site';
 import { SITE } from '../../src/shared/constants';
+import { until } from './helpers';
 import { testDb } from './pg';
 
 interface Frame {
@@ -110,15 +111,13 @@ test("messages pass both ways unchanged, upstream sees the site's Origin", async
     client.ws.send(JSON.stringify(frame.data));
     expect(await next).toEqual(replies.get(frame.data['id']));
   }
-  await Bun.sleep(50);
-  expect(client.received.at(-1)).toEqual(push);
+  await until(() => Bun.deepEquals(client.received.at(-1), push));
   expect(upstreamSeen.origin).toBe(SITE);
   expect(upstreamSeen.messages).toEqual(sent.map(f => JSON.stringify(f.data)));
 
   client.ws.close(3000, 'bye');
   await client.closed;
-  await Bun.sleep(50);
-  expect(upstreamSeen.closed.at(-1)).toBe(3000);
+  await until(() => upstreamSeen.closed.at(-1) === 3000);
 });
 
 test("upstream's Centrifugo close codes reach the client", async () => {

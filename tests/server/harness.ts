@@ -12,6 +12,7 @@ import { Labeller } from '../../src/server/itemtypes';
 import { SiteSession } from '../../src/server/session';
 import { SiteApi } from '../../src/server/site';
 import { FakeSite } from './fake-site';
+import { fakeFetch } from './helpers';
 import { openTestStore } from './pg';
 
 export interface Captured {
@@ -65,7 +66,7 @@ export async function setup(options: Options = {}) {
   const store = await openTestStore();
   const fake = new FakeSite();
   const siteCalls: SiteCall[] = [];
-  const siteFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const siteFetch = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     if (!url.pathname.startsWith('/backend/')) {
       return fake.fetch(input, init);
@@ -85,7 +86,7 @@ export async function setup(options: Options = {}) {
       status: captured.status,
       headers: { 'Content-Type': captured.contentType },
     });
-  }) as typeof fetch;
+  });
   if (options.loggedIn) {
     await (await SiteSession.create(store, fake.fetch)).login('user@example.test', 'right');
   }

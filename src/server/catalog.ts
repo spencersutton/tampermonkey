@@ -87,9 +87,10 @@ export class Catalog {
     return 'started';
   }
 
-  async runForever(signal?: AbortSignal): Promise<void> {
+  /** Check whether a pull is due every `checkEvery` (or when woken) until `signal` aborts. */
+  async runForever(signal?: AbortSignal, checkEvery: Duration = CHECK_EVERY): Promise<void> {
     for (;;) {
-      await this.waker.wait(CHECK_EVERY, signal);
+      await this.waker.wait(checkEvery, signal);
       if (signal?.aborted) {
         return;
       }
