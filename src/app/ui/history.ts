@@ -4,7 +4,6 @@
 import { batch, computed, effect } from '@preact/signals';
 
 import { KEYS } from '../../shared/keys';
-import { ms } from '../../shared/time';
 import {
   isHistoryEntry,
   navFromUrl as parseNavUrl,
@@ -15,6 +14,7 @@ import {
 } from '../logic/history';
 import { activeFilterCount, normalizeView } from '../logic/view';
 import { setSetting } from '../server/settings';
+import { HistorySync } from './historySync';
 import {
   closed,
   filteredOnly,
@@ -29,25 +29,11 @@ import {
 /** The state a /tlx URL describes, or null when it has no parameters. */
 export const navFromUrl = (search = location.search) => parseNavUrl(search);
 
-/** Scroll positions are saved this long after scrolling stops. */
-const SCROLL_SAVE_DEBOUNCE = Duration.from({ milliseconds: 200 });
-
-let scrollTimer: ReturnType<typeof setTimeout> | undefined;
-let closingLot = false;
+const sync = new HistorySync(isHistoryEntry);
 
 function record(nav: NavState) {
-  closingLot = false;
-  clearTimeout(scrollTimer);
   const { mode, entry } = nextHistoryAction(history.state, nav);
-  const url = navToUrl(nav, location.pathname);
-  if (mode === 'push') {
-    if (isHistoryEntry(history.state)) {
-      history.replaceState({ ...history.state, scrollY: window.scrollY }, '');
-    }
-    history.pushState(entry, '', url);
-  } else {
-    history.replaceState({ ...entry, scrollY: window.scrollY }, '', url);
-  }
+  sync.write(mode, entry, navToUrl(nav, location.pathname));
 }
 
 const current = computed((): NavState => ({
@@ -90,8 +76,7 @@ export function startHistory() {
   });
 
   window.addEventListener('popstate', e => {
-    closingLot = false;
-    clearTimeout(scrollTimer);
+    sync.reset();
     if (!isHistoryEntry(e.state)) {
       return;
     }
@@ -105,19 +90,7 @@ export function startHistory() {
     }
   });
 
-  // Remember each entry's scroll position, debounced (browsers rate-limit replaceState).
-  window.addEventListener(
-    'scroll',
-    () => {
-      clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(() => {
-        if (isHistoryEntry(history.state)) {
-          history.replaceState({ ...history.state, scrollY: window.scrollY }, '');
-        }
-      }, ms(SCROLL_SAVE_DEBOUNCE));
-    },
-    { passive: true },
-  );
+  window.addEventListener('scroll', sync.onScroll, { passive: true });
 }
 
 /**
@@ -126,13 +99,7 @@ export function startHistory() {
  */
 export function closeLot() {
   const cur: unknown = history.state;
-  if (isHistoryEntry(cur) && cur.kind === 'lot' && cur.openId === openId.peek()) {
-    if (closingLot) {
-      return;
-    }
-    closingLot = true;
-    history.back();
-  } else {
+  sync.closeLot(isHistoryEntry(cur) && cur.kind === 'lot' && cur.openId === openId.peek(), () => {
     openId.value = null;
-  }
+  });
 }

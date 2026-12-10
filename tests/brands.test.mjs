@@ -13,8 +13,9 @@ const { lotBrands, lotModels, lotQuantities, lots } = await vite.ssrLoadModule(
 );
 const { onScreen, rowOf } = await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { BrandModel, CardBrandModel } = await vite.ssrLoadModule('/src/app/ui/Brands.tsx');
-const { LocationText, LotCard, TimeLeft, WatchButton } =
-  await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
+const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
+const { LocationText, TimeLeft } = await vite.ssrLoadModule('/src/app/ui/LotInfo.tsx');
+const { WatchButton } = await vite.ssrLoadModule('/src/app/ui/WatchButton.tsx');
 
 const lot = id => ({
   id,
@@ -36,6 +37,11 @@ function nodes(node) {
   if (Array.isArray(node)) return node.flatMap(nodes);
   return [node, ...nodes(node.props?.children)];
 }
+// BrandModel renders a BrandModelList (no hooks) with catalog links; expand it.
+const brandModel = props => {
+  const list = BrandModel(props);
+  return list && list.type(list.props);
+};
 const identity = id => nodes(CardBrandModel({ id })).find(node => node.type === BrandModel)?.props;
 function text(node) {
   if (node == null || typeof node === 'boolean') return '';
@@ -266,7 +272,7 @@ test('brand and model names link to the catalog and a separate Google icon retai
     ['Acme', null, 'Acme'],
     ['Acme', 'D-80', 'Acme D-80'],
   ]) {
-    const tree = BrandModel({ brand, model });
+    const tree = brandModel({ brand, model });
     const links = nodes(tree).filter(node => node.type === 'a');
     const link = links.find(node => node.props.target === '_blank');
     assert.equal(link.props.href, `https://www.google.com/search?q=${encodeURIComponent(query)}`);
@@ -326,7 +332,7 @@ test('brand/model navigation clears filters and the popup, with quoted field-spe
     filteredOnly.value = true;
     sidebarOpen.value = true;
     page.value = 3;
-    const link = nodes(BrandModel({ brand, model })).find(
+    const link = nodes(brandModel({ brand, model })).find(
       node => node.type === 'a' && text(node) === label,
     );
     const nav = navFromUrl(link.props.href);
@@ -377,7 +383,8 @@ test('cards show condition, location, lot number, pricing, retail comparison and
   const location = nodes(byClass('card-location')).find(node => node.type === LocationText);
   assert.equal(text(LocationText(location.props)), 'Raleigh');
   assert.equal(byClass('price').props.title, 'Current bid');
-  assert.match(text(byClass('card-total')), /total$/);
+  const total = byClass('card-total');
+  assert.match(text(total.type(total.props)), /total$/);
   assert.equal(text(byClass('card-retail-pct')).trim(), '(24%)');
   assert.match(text(byClass('card-sub')), /3 bids/);
   assert.ok(nodes(byClass('card-sub')).some(node => node.type === TimeLeft));

@@ -333,7 +333,8 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
     const rendered = contentVnode.type(contentVnode.props);
     options.diffed(contentVnode);
     options.unmount?.(contentVnode);
-    return rendered;
+    // The content is a LotDialogShell (no hooks) around the details; its box handles the keys.
+    return rendered.type(rendered.props);
   };
 
   const openedLots = [];
@@ -600,7 +601,8 @@ test('unwatchlisting in the lot modal advances only on the watchlist page', asyn
     const rendered = contentVnode.type(contentVnode.props);
     options.diffed(contentVnode);
     options.unmount?.(contentVnode);
-    return rendered;
+    // The content is a LotDialogShell (no hooks) around the details; its box handles the keys.
+    return rendered.type(rendered.props);
   };
 
   const clickWatch = tree => {

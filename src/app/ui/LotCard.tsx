@@ -2,27 +2,26 @@ import { memo } from 'preact/compat';
 import { useCallback, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
-import { costBreakdown } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { bidBlocker, hasBidOn, isLeading, quickBidAmount } from '../logic/bid';
 import { pastCloseText, pastPrice } from '../logic/catalog';
 import { categorySelection } from '../logic/categories';
-import { timeLabel } from '../logic/util';
 import { GROUP_PREVIEW_LIMIT, type CardGroupInfo, type Row } from '../logic/view';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
 import { lotQuantities } from '../server/catalog';
 import { siteConditions } from '../server/conditions';
-import { clock } from '../server/reactive';
 import { canWatch, toggleWatch, watchPending } from '../server/watch';
 import { LoginLink } from './Auth';
 import { CardBrandModel } from './Brands';
+import { CostLine } from './CostLine';
 import { openHandler } from './dom';
 import { Highlight } from './Highlight';
 import { Icon } from './icons';
 import { ItemTypeActions } from './ItemType';
+import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import {
   collapseGroup,
   expandGroup,
@@ -35,41 +34,6 @@ import {
   toggleHide,
 } from './state';
 import { observeLot } from './viewport';
-
-/** Live countdown to a lot closing, highlighted in the last hour. */
-export function TimeLeft({ endsAt }: { endsAt: number }) {
-  const now = clock();
-  const { text, soon } = timeLabel(endsAt, now);
-  return (
-    <span class={`time ${soon ? 'soon' : ''}`} title={format.dateTime(endsAt)}>
-      {text}
-    </span>
-  );
-}
-
-/** Winning / Outbid pill for lots you have bid on. */
-export function StandingBadge({ lot }: { lot: Lot }) {
-  if (lot.your_standing?.is_leading) {
-    return <span class="pill pill-good">Winning</span>;
-  }
-  return hasBidOn(lot) ? <span class="pill pill-bad">Outbid</span> : null;
-}
-
-/** Lot location, noting when it is pickup-only or needs a transfer. */
-export function LocationText({ row }: { row: Row }) {
-  const name = row.lot.location.name;
-  if (row.pickupOnly) {
-    return <span title="Not transferable – pick up at this location">{name} only</span>;
-  }
-  if (row.transferFee) {
-    return (
-      <span title={`Transfer to your pickup location for ${format.money(row.transferFee)}`}>
-        {name} · transfer
-      </span>
-    );
-  }
-  return <span>{name}</span>;
-}
 
 /** Watchlist toggle on the card image; hidden once you've bid, like the site. */
 function WatchStar({ lot }: { lot: Lot }) {
@@ -99,26 +63,6 @@ function WatchStar({ lot }: { lot: Lot }) {
       onClick={() => void toggleWatch(lot.id)}
     >
       <Icon name={lot.is_watchlisted ? 'star' : 'starBorder'} size={13} />
-    </button>
-  );
-}
-
-/** Watchlist toggle for the lot popup; hidden when the lot can't be watched. */
-export function WatchButton({ lot, onToggle }: { lot: Lot; onToggle?: (() => void) | undefined }) {
-  const pending = watchPending(lot.id);
-  if (!canWatch(lot)) {
-    return null;
-  }
-  return (
-    <button
-      type="button"
-      class="btn btn-text"
-      aria-pressed={lot.is_watchlisted}
-      disabled={pending}
-      onClick={() => (onToggle ? onToggle() : void toggleWatch(lot.id))}
-    >
-      <Icon name={lot.is_watchlisted ? 'star' : 'starBorder'} />{' '}
-      {lot.is_watchlisted ? 'On watchlist' : 'Add to watchlist'}
     </button>
   );
 }
@@ -281,12 +225,13 @@ export const LotCard = memo(function LotCard({ row, group = null, isNew }: Props
             <span class="price" title="Current bid">
               {format.dollars(lot.current_price)}
             </span>
-            <span
+            <CostLine
               class="card-total"
-              title={costBreakdown(lot.current_price, row.transferFee, row.lotFee)}
-            >
-              ≈ {format.money(row.total)} total
-            </span>
+              price={lot.current_price}
+              transferFee={row.transferFee}
+              lotFee={row.lotFee}
+              suffix=" total"
+            />
             <CardBidButton row={row} />
           </div>
           <div class="card-sub">

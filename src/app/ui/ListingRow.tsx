@@ -2,7 +2,7 @@ import { costBreakdown } from '../../shared/cost';
 import { dollars, money, plural } from '../../shared/format';
 import { endsAtMs } from '../../shared/lot';
 import type { Row } from '../logic/view';
-import { LocationText, TimeLeft } from './LotCard';
+import { LocationText, TimeLeft } from './LotInfo';
 
 interface Props {
   row: Row;

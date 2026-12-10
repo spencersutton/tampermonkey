@@ -388,7 +388,7 @@ const washerHose = id =>
   });
 
 test('LotAttrs renders every extracted attribute on the lot detail view and filters on click', async () => {
-  const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+  const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotAttrs.tsx');
   const render = (component, props) => {
     const vnode = h(component, props);
     vnode.__c = new Component(vnode.props);
@@ -430,7 +430,7 @@ test('LotAttrs renders every extracted attribute on the lot detail view and filt
 });
 
 test('LotAttrs clamps overflowing attributes behind a Show more / Show less toggle', async t => {
-  const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+  const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotAttrs.tsx');
 
   class FakeNode {
     childNodes = [];
@@ -753,7 +753,8 @@ test('LotModal navigates prev/next lots via buttons and ArrowLeft/ArrowRight, an
     const tree = content.type(content.props);
     options.diffed(content);
     options.unmount?.(content);
-    return tree;
+    // The content is a LotDialogShell (no hooks) around the details; its box handles the keys.
+    return tree.type(tree.props);
   };
 
   const item = lot(2, 'Garden rake', {
