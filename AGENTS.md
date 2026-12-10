@@ -55,7 +55,12 @@ committing.
   that need attributes give lots `manualAttrs` or a spec-block `description`.
 - If `$USER` is unset in the shell, Bun.SQL connects as role `postgres` and
   every server test fails with `role "postgres" does not exist`; set
-  `TLX_TEST_DB=postgres://$(whoami)@localhost:5432/tlx_test`.
+  `TLX_TEST_DB=postgres://$(whoami)@localhost:5432/tlx_test` (scripts likewise
+  need `TLX_DB=postgres://$(whoami)@localhost:5432/tlx`).
+- `npm run check-filters` (`scripts/redundant-filters.ts`) reports regex hide
+  filters that are redundant on open lots; `-- --types` reports item type
+  filters (`KEYS.filterTypes`) already covered by regex filters; `--remove`
+  prunes them from the DB.
 - Watch for strict `oxlint` rules: prefer `Array#toReversed()` over
   `Array#reverse()`, avoid nested ternaries, avoid `[...arr]` in `for...of`
   (use `.slice()` if iterating a snapshot while mutating), and avoid mutating a
