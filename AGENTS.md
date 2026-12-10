@@ -41,6 +41,11 @@ committing.
   and `CostLine.tsx`; both history implementations (`history.ts` for the
   catalog, `ClosedBrowse/useClosedHistory.ts` for /closed) share
   `HistorySync` in `historySync.ts`.
+- CSS lives in per-feature files under `src/app/ui/styles/`, concatenated in
+  `@import` order by `src/app/ui/app.css`, so order is cascade order (e.g.
+  `modal-mobile.css` must follow the dialog styles it overrides). Check a pure
+  CSS move by comparing `dist/assets/*.css` from `npx vite build` before/after
+  (byte-identical, same hash).
 - Every directory with type-checked code needs its own (or an ancestor's)
   `tsconfig.json` including it; otherwise oxlint's type-aware rules fall back to
   default options and contradict `tsc` (e.g. flagging `!` that
