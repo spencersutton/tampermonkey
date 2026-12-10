@@ -10,7 +10,6 @@ import { pastCloseText, pastPrice } from '../logic/catalog';
 import { categorySelection } from '../logic/categories';
 import { GROUP_PREVIEW_LIMIT, type CardGroupInfo } from '../logic/grouping';
 import type { Row } from '../logic/rows';
-import { timeLabel } from '../logic/util';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
 import { lotQuantities } from '../server/catalog';

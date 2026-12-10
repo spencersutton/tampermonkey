@@ -1,8 +1,8 @@
 // Small pieces of lot information shared by the cards, the lot popup and listing rows.
 import * as format from '../../shared/format';
 import { hasBidOn } from '../logic/bid';
+import type { Row } from '../logic/rows';
 import { timeLabel } from '../logic/util';
-import type { Row } from '../logic/view';
 import { clock } from '../server/reactive';
 
 /** Live countdown to a lot closing, highlighted in the last hour. */
