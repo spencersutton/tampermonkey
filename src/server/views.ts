@@ -1,14 +1,13 @@
 // Database views and INSTEAD OF triggers so combined lot views are directly
 // editable in DBeaver (and psql) while keeping lots, closed_lots, lot_details,
 // item_types, and hidden_lots as the single sources of truth.
+//
+// They are created or replaced in place at startup, never dropped, so views of
+// your own built on them survive restarts. CREATE OR REPLACE VIEW can only add
+// columns at the end; to change existing ones, drop the view (and anything
+// built on it) by hand first.
 
-export const DROP_VIEWS_SQL = [
-  'DROP VIEW IF EXISTS all_lots_view',
-  'DROP VIEW IF EXISTS lots_view',
-  'DROP VIEW IF EXISTS manual_attrs_view',
-];
-
-const CREATE_ALL_LOTS_VIEW_SQL = `CREATE VIEW all_lots_view AS
+const CREATE_ALL_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW all_lots_view AS
 WITH combined AS (
   SELECT
     l.id,
@@ -152,7 +151,7 @@ CROSS JOIN LATERAL (
     END AS manual
 ) it`;
 
-const CREATE_LOTS_VIEW_SQL = `CREATE VIEW lots_view AS
+const CREATE_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW lots_view AS
 SELECT
   l.id,
   l.lot_number,
@@ -671,7 +670,7 @@ BEGIN
 END;
 $fn$`;
 
-const CREATE_MANUAL_ATTRS_VIEW_SQL = `CREATE VIEW manual_attrs_view AS
+const CREATE_MANUAL_ATTRS_VIEW_SQL = `CREATE OR REPLACE VIEW manual_attrs_view AS
 SELECT
   m.id,
   CASE
@@ -821,12 +820,8 @@ export const CREATE_VIEWS_SQL = [
   CREATE_LOTS_VIEW_FN_SQL,
   CREATE_MANUAL_ATTRS_FN_SQL,
   CREATE_MANUAL_ATTRS_VIEW_FN_SQL,
-  'DROP TRIGGER IF EXISTS all_lots_view_dml_trg ON all_lots_view',
-  'CREATE TRIGGER all_lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON all_lots_view FOR EACH ROW EXECUTE FUNCTION all_lots_view_dml()',
-  'DROP TRIGGER IF EXISTS lots_view_dml_trg ON lots_view',
-  'CREATE TRIGGER lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON lots_view FOR EACH ROW EXECUTE FUNCTION lots_view_dml()',
-  'DROP TRIGGER IF EXISTS manual_attrs_touch_lots_trg ON manual_attrs',
-  'CREATE TRIGGER manual_attrs_touch_lots_trg AFTER INSERT OR UPDATE OR DELETE ON manual_attrs FOR EACH ROW EXECUTE FUNCTION manual_attrs_touch_lots()',
-  'DROP TRIGGER IF EXISTS manual_attrs_view_dml_trg ON manual_attrs_view',
-  'CREATE TRIGGER manual_attrs_view_dml_trg INSTEAD OF INSERT OR UPDATE OR DELETE ON manual_attrs_view FOR EACH ROW EXECUTE FUNCTION manual_attrs_view_dml()',
+  'CREATE OR REPLACE TRIGGER all_lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON all_lots_view FOR EACH ROW EXECUTE FUNCTION all_lots_view_dml()',
+  'CREATE OR REPLACE TRIGGER lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON lots_view FOR EACH ROW EXECUTE FUNCTION lots_view_dml()',
+  'CREATE OR REPLACE TRIGGER manual_attrs_touch_lots_trg AFTER INSERT OR UPDATE OR DELETE ON manual_attrs FOR EACH ROW EXECUTE FUNCTION manual_attrs_touch_lots()',
+  'CREATE OR REPLACE TRIGGER manual_attrs_view_dml_trg INSTEAD OF INSERT OR UPDATE OR DELETE ON manual_attrs_view FOR EACH ROW EXECUTE FUNCTION manual_attrs_view_dml()',
 ];

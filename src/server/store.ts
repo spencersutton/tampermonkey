@@ -41,7 +41,7 @@ import {
   type Standing,
 } from '../shared/lot';
 import { isRecord } from './json';
-import { CREATE_VIEWS_SQL, DROP_VIEWS_SQL } from './views';
+import { CREATE_VIEWS_SQL } from './views';
 
 export const DEFAULT_DB_URL = 'postgres://localhost:5432/tlx';
 
@@ -713,9 +713,6 @@ export class Store {
       if (schema) {
         await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
         await sql.unsafe(`SET search_path TO "${schema}"`);
-      }
-      for (const stmt of DROP_VIEWS_SQL) {
-        await sql.unsafe(stmt);
       }
       for (const stmt of SCHEMA_STATEMENTS) {
         await sql.unsafe(stmt);
