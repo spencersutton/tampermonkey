@@ -562,11 +562,7 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   );
   assert.equal(activeFilterCount({ ...DEFAULT_VIEW, excludeWatchlisted: true }), 1);
   assert.deepEqual(
-    chipsFor(
-      { ...DEFAULT_VIEW, excludeWatchlisted: true },
-      computeFacets([lotA, lotB], now),
-      'Raleigh',
-    ),
+    chipsFor({ ...DEFAULT_VIEW, excludeWatchlisted: true }, computeFacets([lotA, lotB], now)),
     [
       {
         key: 'excludeWatchlisted',

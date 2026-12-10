@@ -13,7 +13,6 @@ import {
   filteredOnly,
   filteredPattern,
   gridView,
-  pickupName,
   setView,
   sidebarFacets,
   storedView,
@@ -101,7 +100,7 @@ export function Refinements() {
   const result = gridView.value;
   const facets = sidebarFacets.value;
   const activePattern = filteredOnly.value ? filteredPattern.value : null;
-  const chips = chipsFor(view, facets, pickupName.value);
+  const chips = chipsFor(view, facets);
   const isCategory = (c: Chip) => c.key.startsWith('cat:');
   const isExcludedType = (c: Chip) => c.key.startsWith('exType:');
   const catChips = chips.filter(isCategory);

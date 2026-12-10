@@ -60,8 +60,7 @@ export function navToUrl(
   for (const f of LISTS) {
     view[f].forEach((v: string | number) => put(LIST_PARAM[f], v));
   }
-  put('reachable', view.reachable ? 1 : null);
-  put('pickupOnly', view.pickupOnly ? 1 : null);
+  put('transferable', view.transferable ? 1 : null);
   put('noBids', view.noBids ? 1 : null);
   put('hasPast', view.hasPastSales ? 1 : null);
   put('multiUnit', view.multiUnit ? 1 : null);
@@ -102,8 +101,7 @@ export function navFromUrl(search: string): NavState | null {
     attrs: q.getAll('attr'),
     conditions: q.getAll('condition').map(Number).filter(Number.isFinite),
     locations: q.getAll('location'),
-    reachable: q.has('reachable') && q.get('reachable') !== '0',
-    pickupOnly: q.has('pickupOnly') && q.get('pickupOnly') !== '0',
+    transferable: ['transferable', 'reachable'].some(k => q.has(k) && q.get(k) !== '0'),
     noBids: q.has('noBids') && q.get('noBids') !== '0',
     hasPastSales: q.has('hasPast') && q.get('hasPast') !== '0',
     multiUnit: q.has('multiUnit') && q.get('multiUnit') !== '0',

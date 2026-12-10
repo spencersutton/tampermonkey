@@ -329,21 +329,21 @@ test('chips and saved-search names collapse a full parent branch and format subc
     categories: ['tools', 'custom:drills', 'custom:cordless'],
   };
   assert.deepEqual(
-    chipsFor(fullBranch, facets, 'Raleigh').map(c => c.label),
+    chipsFor(fullBranch, facets).map(c => c.label),
     ['Tools'],
   );
   assert.equal(suggestName(fullBranch, facets), 'Tools');
 
   const leafOnly = { ...DEFAULT_VIEW, categories: ['custom:cordless'] };
   assert.deepEqual(
-    chipsFor(leafOnly, facets, 'Raleigh').map(c => c.label),
+    chipsFor(leafOnly, facets).map(c => c.label),
     ['Tools › Drills › Cordless'],
   );
   assert.equal(suggestName(leafOnly, facets), 'Tools › Drills › Cordless');
 
   const ownOnly = { ...DEFAULT_VIEW, categories: ['tools'] };
   assert.deepEqual(
-    chipsFor(ownOnly, facets, 'Raleigh').map(c => c.label),
+    chipsFor(ownOnly, facets).map(c => c.label),
     ['Tools (other)'],
   );
 });

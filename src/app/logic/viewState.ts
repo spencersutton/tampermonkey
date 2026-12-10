@@ -111,11 +111,8 @@ export interface ViewState {
   brands: string[]; // brand keys (see brandKey)
   attrs: string[]; // attribute keys (e.g. "hose length:50 ft", lowercase)
   conditions: number[];
-  // Where I can collect a lot, as one choice: anywhere (neither set), available at my pickup
-  // location (there already, or transferable to it), or at one location only.
-  locations: string[]; // at most one location name
-  reachable: boolean; // available at my pickup location (locations is then empty)
-  pickupOnly: boolean; // with a location: only its lots that can't be transferred to my pickup location
+  locations: string[];
+  transferable: boolean; // only lots the site can transfer to another location
   priceMin: number | null;
   priceMax: number | null;
   totalMax: number | null;
@@ -146,8 +143,7 @@ export const DEFAULT_VIEW: ViewState = {
   attrs: [],
   conditions: [],
   locations: [],
-  reachable: false,
-  pickupOnly: false,
+  transferable: false,
   priceMin: null,
   priceMax: null,
   totalMax: null,
@@ -189,24 +185,9 @@ export function normalizeView(v: unknown): ViewState {
     sort: Object.hasOwn(SORTS, view.sort) ? view.sort : DEFAULT_VIEW.sort,
     ending: Object.hasOwn(ENDING, view.ending) ? view.ending : DEFAULT_VIEW.ending,
     mine: Object.hasOwn(MINE, view.mine) ? view.mine : DEFAULT_VIEW.mine,
-    ...pickupChoice(view.reachable, strings(view.locations), view.pickupOnly),
-  };
-}
-
-/**
- * The single location choice for possibly older views (URLs and saved searches from when several
- * locations and "available at my pickup location" could be combined): reachable wins, one location
- * stays, and several locations mean anywhere.
- */
-function pickupChoice(reachable: unknown, locations: string[], pickupOnly: unknown) {
-  if (reachable === true) {
-    return { reachable: true, locations: [], pickupOnly: false };
-  }
-  const one = locations.length === 1;
-  return {
-    reachable: false,
-    locations: one ? locations : [],
-    pickupOnly: one && pickupOnly === true,
+    locations: strings(view.locations),
+    // Older views had "available at my pickup location" (`reachable`) instead.
+    transferable: view.transferable || Reflect.get(view, 'reachable') === true,
   };
 }
 
@@ -226,7 +207,7 @@ export const activeFilterCount = (v: ViewState) =>
     v.attrs.length,
     v.conditions.length,
     v.locations.length,
-    v.reachable,
+    v.transferable,
     v.priceMin != null || v.priceMax != null,
     v.totalMax != null,
     v.retailMin != null,
