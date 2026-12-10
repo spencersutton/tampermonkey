@@ -1,7 +1,6 @@
 // oxlint-disable typescript/no-unsafe-type-assertion
 import { useState } from 'preact/hooks';
 
-import { TRANSFER_FEE } from '../../../shared/constants';
 import * as format from '../../../shared/format';
 import { KEYS } from '../../../shared/keys';
 import { CATEGORY_MENU_COLLAPSE_ID } from '../../logic/categories';
@@ -74,6 +73,8 @@ function CheckList<T>(props: {
 
 /** The pickup choice for lots available at my pickup location (no location name looks like it). */
 const REACHABLE = ':reachable';
+/** Prefix of the choice for one location's lots that can't be transferred to my pickup location. */
+const PICKUP_ONLY = ':pickup-only:';
 
 /**
  * Where I can collect a lot, as one choice with its count: anywhere, available at my pickup
@@ -88,46 +89,49 @@ function PickupChoice({
   facets: Facets;
   pickup: string;
 }) {
-  const current = view.reachable ? REACHABLE : (view.locations[0] ?? '');
+  let current = view.locations[0] ?? '';
+  if (view.reachable) {
+    current = REACHABLE;
+  } else if (view.pickupOnly) {
+    current = PICKUP_ONLY + current;
+  }
   const choices = [
-    { value: '', label: 'Anywhere', note: null, count: facets.pickup.anywhere },
-    {
-      value: REACHABLE,
-      label: `Can pick up at ${pickup}`,
-      note: `There already, or transferred from another location for ${format.dollars(TRANSFER_FEE)} (included in totals)`,
-      count: facets.pickup.reachable,
-    },
-    ...facets.locations.map(f => ({
-      value: f.value,
-      label: f.value === pickup ? `At ${f.label} only (no transfer)` : `At ${f.label} only`,
-      note: null,
-      count: f.count,
-    })),
+    { value: '', label: 'Anywhere', count: facets.pickup.anywhere },
+    { value: REACHABLE, label: `Can pick up at ${pickup}`, count: facets.pickup.reachable },
+    ...facets.locations.flatMap(f =>
+      f.value === pickup
+        ? [{ value: f.value, label: `At ${f.label} only (no transfer)`, count: f.count }]
+        : [
+            { value: f.value, label: `At ${f.label} only`, count: f.count },
+            // Lots there that can't be transferred to my pickup location.
+            {
+              value: PICKUP_ONLY + f.value,
+              label: `At ${f.label} only (no transfer)`,
+              count: facets.pickup.pickupOnly.get(f.value) ?? 0,
+            },
+          ],
+    ),
   ];
-  const choose = (value: string) =>
-    setView(
-      value === REACHABLE
-        ? { reachable: true, locations: [] }
-        : { reachable: false, locations: value ? [value] : [] },
-    );
+  const choose = (value: string) => {
+    if (value === REACHABLE) {
+      setView({ reachable: true, locations: [], pickupOnly: false });
+    } else if (value.startsWith(PICKUP_ONLY)) {
+      setView({ reachable: false, locations: [value.slice(PICKUP_ONLY.length)], pickupOnly: true });
+    } else {
+      setView({ reachable: false, locations: value ? [value] : [], pickupOnly: false });
+    }
+  };
   return (
     <div role="radiogroup" aria-label="Pickup location">
       {choices.map(c => (
-        <label
-          key={c.value}
-          class={`check ${c.count || c.value === current ? '' : 'zero'}`}
-          title={c.note ?? undefined}
-        >
+        <label key={c.value} class={`check ${c.count || c.value === current ? '' : 'zero'}`}>
           <input
             type="radio"
             name="pickup-choice"
             checked={c.value === current}
             onChange={() => choose(c.value)}
           />
-          <span>
-            {c.label}
-            {c.note && <span class="muted small pickup-note">{c.note}</span>}
-          </span>
+          <span>{c.label}</span>
           <span class="count">{format.num(c.count)}</span>
         </label>
       ))}

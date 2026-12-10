@@ -115,6 +115,7 @@ export interface ViewState {
   // location (there already, or transferable to it), or at one location only.
   locations: string[]; // at most one location name
   reachable: boolean; // available at my pickup location (locations is then empty)
+  pickupOnly: boolean; // with a location: only its lots that can't be transferred to my pickup location
   priceMin: number | null;
   priceMax: number | null;
   totalMax: number | null;
@@ -146,6 +147,7 @@ export const DEFAULT_VIEW: ViewState = {
   conditions: [],
   locations: [],
   reachable: false,
+  pickupOnly: false,
   priceMin: null,
   priceMax: null,
   totalMax: null,
@@ -187,7 +189,7 @@ export function normalizeView(v: unknown): ViewState {
     sort: Object.hasOwn(SORTS, view.sort) ? view.sort : DEFAULT_VIEW.sort,
     ending: Object.hasOwn(ENDING, view.ending) ? view.ending : DEFAULT_VIEW.ending,
     mine: Object.hasOwn(MINE, view.mine) ? view.mine : DEFAULT_VIEW.mine,
-    ...pickupChoice(view.reachable, strings(view.locations)),
+    ...pickupChoice(view.reachable, strings(view.locations), view.pickupOnly),
   };
 }
 
@@ -196,11 +198,16 @@ export function normalizeView(v: unknown): ViewState {
  * locations and "available at my pickup location" could be combined): reachable wins, one location
  * stays, and several locations mean anywhere.
  */
-function pickupChoice(reachable: unknown, locations: string[]) {
+function pickupChoice(reachable: unknown, locations: string[], pickupOnly: unknown) {
   if (reachable === true) {
-    return { reachable: true, locations: [] };
+    return { reachable: true, locations: [], pickupOnly: false };
   }
-  return { reachable: false, locations: locations.length === 1 ? locations : [] };
+  const one = locations.length === 1;
+  return {
+    reachable: false,
+    locations: one ? locations : [],
+    pickupOnly: one && pickupOnly === true,
+  };
 }
 
 /** Use saved defaults only when the browser has no view of its own. */

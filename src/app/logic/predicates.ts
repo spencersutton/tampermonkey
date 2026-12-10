@@ -107,7 +107,8 @@ export function makePredicates(
     dims.push(['location', r => !r.pickupOnly]);
   } else if (v.locations.length) {
     const location = oneOf(v.locations);
-    dims.push(['location', r => location(r.lot.location.name)]);
+    const pickupOnly = v.pickupOnly;
+    dims.push(['location', r => location(r.lot.location.name) && (!pickupOnly || r.pickupOnly)]);
   }
   if (v.types.length) {
     const types = v.types.toSet();

@@ -100,8 +100,8 @@ export function chipsFor(v: ViewState, facets: Facets, pickup: string): Chip[] {
   for (const l of v.locations) {
     chips.push({
       key: `loc:${l}`,
-      label: `At ${l} only`,
-      remove: { locations: without(v.locations, l) },
+      label: l === pickup || v.pickupOnly ? `At ${l} only (no transfer)` : `At ${l} only`,
+      remove: { locations: without(v.locations, l), pickupOnly: false },
     });
   }
   if (v.reachable) {

@@ -33,6 +33,7 @@ export interface FacetCounts {
   condition: Map<number, number>;
   location: Map<string, number>;
   reachable: number; // lots available at my pickup location (there, or transferable), ignoring the location choice
+  pickupOnly: Map<string, number>; // per location: lots there that can't be transferred to my pickup location
   type: Map<string, number>;
   brand: Map<string, number>;
   price: number[]; // per PRICE_BUCKETS entry
@@ -48,6 +49,7 @@ export const emptyCounts = (): FacetCounts => ({
   condition: new Map(),
   location: new Map(),
   reachable: 0,
+  pickupOnly: new Map(),
   type: new Map(),
   brand: new Map(),
   price: PRICE_BUCKETS.map(() => 0),
@@ -91,7 +93,9 @@ export function tallyRow(counts: FacetCounts, row: Row, only: Dim | null, detail
   }
   if (only == null || only === 'location') {
     bump(counts.location, lot.location.name);
-    if (!row.pickupOnly) {
+    if (row.pickupOnly) {
+      bump(counts.pickupOnly, lot.location.name);
+    } else {
       counts.reachable++;
     }
   }
@@ -144,7 +148,8 @@ export interface Facets {
   siteCategories: Facet<string>[];
   conditions: Facet<number>[];
   locations: Facet<string>[];
-  pickup: { anywhere: number; reachable: number }; // counts for the other location choices
+  // Counts for the other location choices; pickupOnly per location name.
+  pickup: { anywhere: number; reachable: number; pickupOnly: ReadonlyMap<string, number> };
   types: Facet<string>[]; // item types, most lots first
   brands: Facet<string>[]; // by brandKey, labelled with the most common spelling; most lots first
   attrs: AttrFacetGroup[]; // contextual item attributes relevant to the current results
@@ -244,7 +249,7 @@ export function computeFacets(
     locations: tally(open.map(l => ({ value: l.location.name, label: l.location.name })))
       .sortBy(l => l.count)
       .toReversed(),
-    pickup: { anywhere: open.length, reachable: open.length }, // recounted per view (contextualFacets)
+    pickup: { anywhere: open.length, reachable: open.length, pickupOnly: new Map() }, // recounted per view (contextualFacets)
     types: tally(
       open.map(l => (l.itemType ? { value: l.itemType, label: l.itemType } : null)),
     ).toSorted(byCountThenLabel),
@@ -404,7 +409,11 @@ export function contextualFacets(
     locations: recount(all.locations, counts.location)
       .sortBy(l => l.count)
       .toReversed(),
-    pickup: { anywhere: counts.location.values().sum(), reachable: counts.reachable },
+    pickup: {
+      anywhere: counts.location.values().sum(),
+      reachable: counts.reachable,
+      pickupOnly: counts.pickupOnly,
+    },
     types: present(all.types, counts.type, view.types),
     brands: present(all.brands, counts.brand, view.brands),
     attrs,
