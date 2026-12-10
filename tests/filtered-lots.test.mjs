@@ -381,6 +381,22 @@ test('LotCard is dimmed in the main catalog but not in the filtered lots view', 
   assert.equal(renderCard(row).props.class, 'card');
 });
 
+test('LotCard keeps hidden lots undimmed but still badges them', async () => {
+  const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
+  const vnode = h(LotCard.type, { row: { ...gridView.value.rows[0], hidden: true } });
+  vnode.__c = new Component(vnode.props);
+  vnode.__c.__h = [];
+  options.__r(vnode);
+  const tree = vnode.type(vnode.props);
+  options.diffed(vnode);
+  options.unmount?.(vnode);
+  assert.equal(tree.props.class, 'card');
+  assert.match(
+    JSON.stringify(tree, (k, v) => (k.startsWith('_') ? undefined : v)),
+    /"Hidden"/,
+  );
+});
+
 const washerHose = id =>
   lot(id, 'Milwaukee M18 3200 PSI 50 ft Black & Red Pressure Washer Hose', {
     description: 'Battery system: M18. Power source: Battery. Color: Black, Red.',

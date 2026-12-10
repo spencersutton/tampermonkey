@@ -85,7 +85,7 @@ interface Props {
 export const LotCard = memo(function LotCard({ row, group = null, isNew }: Props) {
   const { lot, matched, hidden, category } = row;
   const href = lotHref(lot.auction_period, lot.id);
-  const dim = !filteredOnly.value && (Boolean(matched) || hidden);
+  const dim = !filteredOnly.value && Boolean(matched) && !hidden;
   const unfolded = group != null && !group.collapsed;
   const cardClasses = [
     'card',
