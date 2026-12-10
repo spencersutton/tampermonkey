@@ -82,15 +82,23 @@ committing.
   `Store.patchSetting`) so concurrent edits from two devices both survive; a
   new collection-shaped server key needs an entry in its `KINDS`.
 - Meta counters (`seq`, `settingsRev`, `closedRev`) must be bumped with
-  `Store.nextCounter()` (atomic `UPDATE ... RETURNING`), never read-then-set.
+  `nextCounter()` in `src/server/store/db.ts` (atomic `UPDATE ... RETURNING`),
+  never read-then-set.
 - Client detail caches (`lotBrands`, `lotModels`, `lotDescriptions`,
   `lotQuantities`) distinguish unfetched from confirmed-missing (`null`): check
   `.has(id)` rather than `??` when overriding lot fields, and keep existing
   `Map` references when unchanged so `gridView`/`filterFacets` don't churn.
 - `Store` catalog/sequence mutations (`replaceAll`, `updateLots`, `patchLot`,
   `saveLotDetail`, `saveLotTypes`, `finishClose`, `dropClose`) are serialized
-  through `serializeCatalog()` in `src/server/store.ts`; route any new `lots`
-  or `seq` writer through it (without nesting serialized calls).
+  through `serializeCatalog()` in `src/server/store/db.ts`; route any new
+  `lots` or `seq` writer through it (without nesting serialized calls).
+- `Store` (`src/server/store.ts`) is a chain of layer classes in
+  `src/server/store/` (`db` → `sessions` → `settings` → `items` → `lots` →
+  `closed` → `details` → `itemTypes` → `Store`); add methods to the layer
+  owning their tables, keep shared members `protected`, and keep SQL builders
+  and row mappers as module functions. Callers import only from `./store`.
+  `keySql()` in `store/schema.ts` is the SQL brand/model normalisation
+  (matching `brandModelKey`).
 - `Lot` (the one definition, a plain interface in `src/shared/lot.ts`
   extending `RawLot`) has the site's strict field types for both app and
   server; don't add null fallbacks for its fields. Keep it a plain interface
@@ -137,11 +145,11 @@ committing.
   created or replaced (never dropped) by `Store.open()`, so views built on them
   in DBeaver survive restarts. Changing an existing view column needs a manual
   `DROP VIEW` first.
-- There is no migration code: `SCHEMA_STATEMENTS` in `src/server/store.ts` is
-  the whole schema, run (with the views) in one transaction by `Store.open()`.
-  To change the schema, edit those statements and apply the same change to the
-  live `tlx` database by hand with psql (after `npm run db:backup`) before
-  restarting the server. The live DB also has the owner's own objects (e.g.
+- There is no migration code: `SCHEMA_STATEMENTS` in
+  `src/server/store/schema.ts` is the whole schema, run (with the views) in one
+  transaction by `Store.open()`. To change the schema, edit those statements
+  and apply the same change to the live `tlx` database by hand with psql (after
+  `npm run db:backup`) before restarting the server. The live DB also has the owner's own objects (e.g.
   `filter_words.category`, plperl helper functions); never drop them.
 - DB-owned static lot fields (`title`, `description`, `brand`, `model`,
   `quantity`, `category`, `condition`, `location`, `estimated_retail_price`,
