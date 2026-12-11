@@ -327,6 +327,47 @@ describe('final prices', () => {
     expect((await store.lotMetadata(1))?.brand).toBe(detail['brand'] as string);
   });
 
+  test('a dubious sold price stays pending and is asked for again a day after the end', async () => {
+    const glitch = { ...detail, status: 'sold', estimated_retail_price: 390 };
+    let price = 3046;
+    const run = () =>
+      history(path => {
+        const id = Number(path.split('/').at(-2));
+        return id === 1 ? { ...glitch, id, current_price: price } : 404;
+      }).finalize();
+    await run();
+    expect((await closed()).get(1)).toMatchObject({ final: false, sold: true, price: 3046 });
+    expect(await store.pendingCloses(1000 + 60_000)).toEqual([]); // not due yet
+    expect(await store.pendingCloses(Date.now())).toEqual([
+      { id: 1, auctionPeriod: 'test', recheck: true },
+    ]);
+    price = 31;
+    await run();
+    expect(calls).toEqual(['/backend/v1/auctions/lots/test/1/']);
+    expect((await closed()).get(1)).toMatchObject({ final: true, sold: true, price: 31 });
+  });
+
+  test('a dubious price still there when asked again is taken as final', async () => {
+    const bids = [3046, 3021, 31].map(amount => ({ bidder_label: 'x', amount, is_you: false }));
+    const run = () =>
+      history(path => {
+        const id = Number(path.split('/').at(-2));
+        return id === 1
+          ? { ...detail, id, status: 'sold', current_price: 3046, bid_history: bids }
+          : 404;
+      }).finalize();
+    await run();
+    expect((await closed()).get(1)).toMatchObject({ final: false });
+    await run();
+    expect((await closed()).get(1)).toMatchObject({ final: true, price: 3046 });
+  });
+
+  test('a lot with bids that leaves the catalog before its end is not sold', async () => {
+    await store.replaceAll([item(5, 'Drill', { bid_count: 3, current_price: 12 })]);
+    await store.replaceAll([]);
+    expect((await closed()).get(5)).toMatchObject({ final: false, sold: false, price: 12 });
+  });
+
   test('a failing site stops the run, leaving the rest for next time', async () => {
     await history(() => 500).finalize();
     expect(calls.length).toBe(1);

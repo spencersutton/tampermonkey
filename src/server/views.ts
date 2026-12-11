@@ -60,7 +60,7 @@ WITH combined AS (
     END AS ends_at,
     CASE
       WHEN c.final = -1 THEN 'removed'
-      WHEN c.final = 0 THEN 'pending'
+      WHEN c.final IN (0, 2) THEN 'pending'
       WHEN c.sold THEN 'sold'
       ELSE 'unsold'
     END AS status,

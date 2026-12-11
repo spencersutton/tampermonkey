@@ -194,6 +194,12 @@ committing.
   lot unhides it. Clients sync their whole hidden set, which may still name
   closed lots, so `writeHiddenLots` only inserts ids still in `lots`; tests
   that hide lots must create them first.
+- `closed_lots.final`: 0 pending, 1 final, -1 gone from the site, 2 dubious
+  sold price (`dubiousPrice()` in `history.ts`) re-fetched a day after the end,
+  because the site sometimes briefly charges a max bid and corrects it later;
+  2 counts as unconfirmed everywhere (`final === 1` checks, view status
+  `pending`). The site's lot detail keeps the voided bids in `bid_history`
+  after it corrects `current_price`.
 - `Bun.SQL` Postgres gotchas: `BIGINT` columns are returned as JS strings (cast
   with `Number(...)`), unquoted `SELECT` aliases are lowercased (double-quote
   camelCase aliases), and every query inside `sql.begin(async tx => ...)` must

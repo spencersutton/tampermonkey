@@ -145,7 +145,8 @@ export const LOT_UPDATE_SET = [
   .join(', ');
 
 // closed_lots.final: the price is the site's final one (1), the last one a pull saw
-// and the site no longer has the lot (-1), or the last one seen, to be asked for (0).
+// and the site no longer has the lot (-1), the last one seen, to be asked for (0), or
+// the site's final one but dubious, to be asked for again later (2).
 const CLOSED_COLUMNS =
   'id, title, auction_period, ends_at, price, bid_count, sold, final, condition, location, category, retail, thumb';
 const CLOSED_UPDATE_SET = ['ends_at', 'price', 'bid_count', 'sold', 'final']
@@ -195,11 +196,12 @@ const endsAtColumn = (lot: Lot) => {
 };
 
 /**
- * A lot as a closed_lots row (CLOSED_COLUMNS order). Until the final price is known, a lot with
- * bids counts as sold.
+ * A lot as a closed_lots row (CLOSED_COLUMNS order). Until the site's final state is known, a lot
+ * with bids counts as sold, unless it left the catalog before its end (withdrawn).
  */
 export function closedRow(lot: Lot, final: number): Param[] {
-  const sold = final === 1 ? lot.status === 'sold' : lot.bid_count > 0;
+  const sold =
+    final === 0 ? lot.bid_count > 0 && !(endsAtMs(lot) > Date.now()) : lot.status === 'sold';
   return [
     lot.id,
     lot.title,

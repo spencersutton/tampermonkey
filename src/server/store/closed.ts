@@ -10,6 +10,7 @@ import type {
   SoldFilter,
 } from '../../shared/closed';
 import type { PastClose } from '../../shared/lot';
+import { ms } from '../../shared/time';
 import { type Param, toInt, toOptInt } from './db';
 import { LotStore } from './lots';
 import { closedRow, keySql, upsertClosedSql } from './schema';
@@ -51,6 +52,9 @@ export interface ClosedBrowseQuery {
   perPage?: number;
   includeFacets?: boolean;
 }
+
+// The site sometimes shows a max bid as the price and corrects it days later.
+const RECHECK_AFTER = Duration.from({ days: 1 }); // after the end, to ask for a dubious price again
 
 const CLOSED_ORDER: Record<ClosedSort, string> = {
   ended_desc: 'c.ends_at DESC NULLS LAST, c.id DESC',
@@ -510,25 +514,32 @@ export class ClosedStore extends LotStore {
   }
 
   /**
-   * Closed lots (ended before `now`, epoch ms) whose final price hasn't been asked for yet, oldest
+   * Closed lots whose final price hasn't been asked for yet (ended before `nowMs`, epoch ms), or
+   * whose dubious final price is due to be asked for again (ended `RECHECK_AFTER` before), oldest
    * first.
    */
-  async pendingCloses(nowMs: number): Promise<{ id: number; auctionPeriod: string | null }[]> {
+  async pendingCloses(
+    nowMs: number,
+  ): Promise<{ id: number; auctionPeriod: string | null; recheck: boolean }[]> {
     return (
-      await this.all<{ id: string | number; auctionPeriod: string | null }>(
-        'SELECT id, auction_period AS "auctionPeriod" FROM closed_lots WHERE final = 0 AND ends_at <= $1 ORDER BY ends_at',
-        [nowMs],
+      await this.all<{ id: string | number; auctionPeriod: string | null; recheck: boolean }>(
+        `SELECT id, auction_period AS "auctionPeriod", final = 2 AS recheck FROM closed_lots
+        WHERE (final = 0 AND ends_at <= $1) OR (final = 2 AND ends_at <= $2) ORDER BY ends_at`,
+        [nowMs, nowMs - ms(RECHECK_AFTER)],
       )
-    ).map(r => ({ id: toInt(r.id), auctionPeriod: r.auctionPeriod }));
+    ).map(r => ({ id: toInt(r.id), auctionPeriod: r.auctionPeriod, recheck: r.recheck }));
   }
 
-  /** Record a closed lot's final state from the site, or with null, that the site no longer has it. */
-  async finishClose(id: number, lot: Lot | null): Promise<void> {
+  /**
+   * Record a closed lot's final state from the site (to be asked for again later with `recheck`),
+   * or with null, that the site no longer has it.
+   */
+  async finishClose(id: number, lot: Lot | null, recheck = false): Promise<void> {
     await this.serializeCatalog(() =>
       this.tx(async tx => {
         if (lot) {
           await this.writeLookups([lot], tx);
-          await this.run(upsertClosedSql(1), closedRow(lot, 1), tx);
+          await this.run(upsertClosedSql(1), closedRow(lot, recheck ? 2 : 1), tx);
           await this.touchCloses([id], tx);
         } else {
           await this.run('UPDATE closed_lots SET final = -1 WHERE id = $1', [id], tx);

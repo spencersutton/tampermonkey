@@ -25,6 +25,28 @@ import type { ClosedLot, Store } from './store';
 const RECENT = 8; // closes attached to each lot
 export const HISTORY_LIMIT = 200; // closes listed in the lot popup
 const DETAIL_PAUSE = Duration.from({ milliseconds: 500 }); // between final-price requests
+const DUBIOUS_MIN = 100; // a sold price of at least this many dollars is asked for again later
+const DUBIOUS_RETAIL = 2; // if over this many times retail
+const DUBIOUS_JUMP = 5; // or after a bid this many times the one before it
+
+/**
+ * Whether a sold lot's price looks like the site's glitch of charging a max bid (which it corrects
+ * days later) rather than a real close.
+ */
+export function dubiousPrice(lot: RawLotDetail): boolean {
+  if (lot.status !== 'sold' || lot.current_price < DUBIOUS_MIN) {
+    return false;
+  }
+  const retail = lot.estimated_retail_price;
+  if (retail > 0 && lot.current_price > DUBIOUS_RETAIL * retail) {
+    return true;
+  }
+  const bids = lot.bid_history.map(b => b.amount); // newest first
+  return bids.some((a, i) => {
+    const before = bids[i + 1];
+    return before !== undefined && a >= DUBIOUS_MIN && a > DUBIOUS_JUMP * before;
+  });
+}
 
 /**
  * A closed lot as attached to an open lot's `pastCloses` (price and endsAt are set on every closed
@@ -170,7 +192,10 @@ export class History {
     }
   }
 
-  /** Ask the site for the final price of every closed lot that doesn't have one yet. */
+  /**
+   * Ask the site for the final price of every closed lot that doesn't have one yet, and again for
+   * dubious ones a day later.
+   */
   async finalize(): Promise<void> {
     const pending = await this.store.pendingCloses(Date.now());
     if (!pending.length) {
@@ -200,7 +225,7 @@ export class History {
       if (detail.status === 'live' && endsAtMs(detail) > Date.now()) {
         await this.store.dropClose(row.id); // back in the catalog: the next pull has it
       } else if (detail.status === 'sold' || detail.status === 'unsold') {
-        await this.store.finishClose(row.id, detail);
+        await this.store.finishClose(row.id, detail, !row.recheck && dubiousPrice(detail));
         done += 1;
       }
       await this.sleep(DETAIL_PAUSE);
