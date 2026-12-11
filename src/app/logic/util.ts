@@ -58,10 +58,16 @@ export function countdown(ms: number) {
 /** Message from an Error, or the thrown value as text. */
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Parse user-typed money/number input ("$1,200") into a number, or null if it isn't one. */
+/** A plain amount: optional $, digits with or without correct thousands commas, optional decimals. */
+const AMOUNT = /^\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
+
+/**
+ * Parse user-typed money/number input ("$1,200") into a number, or null if it isn't exactly one, so
+ * typos like "150 200", "1,50" or "15O" are rejected rather than read as some other amount.
+ */
 export function parseNum(s: string): number | null {
-  const n = parseFloat(s.replace(/[$,\s]/g, ''));
-  return Number.isFinite(n) ? n : null;
+  const text = s.trim();
+  return AMOUNT.test(text) ? Number(text.replace(/[$,\s]/g, '')) : null;
 }
 
 /**

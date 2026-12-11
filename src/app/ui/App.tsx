@@ -6,7 +6,7 @@ import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { ms } from '../../shared/time';
-import { closingSoonLots, isLeading, quickBidAmount, shortTitle } from '../logic/bid';
+import { closingSoonLots, isLeading, overRetail, quickBidAmount, shortTitle } from '../logic/bid';
 import { firstSeenAfter } from '../logic/predicates';
 import { sameFilters, savedFilters, suggestName, type SavedSearch } from '../logic/savedSearches';
 import { ago, countdown } from '../logic/util';
@@ -402,6 +402,7 @@ function ClosingSoonTray() {
           {items.map(lot => {
             const leading = isLeading(lot);
             const quick = quickBidAmount(lot);
+            const over = overRetail(lot, quick);
             return (
               <li key={lot.id} class="closing-tray-item">
                 <button
@@ -424,7 +425,8 @@ function ClosingSoonTray() {
                   <button
                     type="button"
                     class="btn btn-small"
-                    title="Bid the next increment (asks to confirm)"
+                    disabled={over != null}
+                    title={over ?? 'Bid the next increment (asks to confirm)'}
                     onClick={() =>
                       modalActions.startBid({
                         lotId: lot.id,

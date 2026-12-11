@@ -36,6 +36,8 @@ committing.
   as functions and walking the returned vnodes, so wrapping markup in a new
   child component (e.g. `LotDialogShell`, `BrandModelList`, `CostLine`) means
   the test must expand it (`v.type(v.props)`; fine for hook-free components).
+  Call `options.unmount?.(vnode)` after a shallow render: components using
+  `clock()` start an interval that otherwise keeps `node --test` from exiting.
 - Both lot popups (`LotModal.tsx` and `ClosedBrowse/ClosedLotModal.tsx`) share
   `LotDialog.tsx` (box, prev/next bar, key handling, `Gallery`, `BidHistory`)
   and `CostLine.tsx`; both history implementations (`history.ts` for the

@@ -265,6 +265,22 @@ describe('/backend proxy', () => {
     expect((await res.json()).error).toStartWith('Couldn’t reach the site');
   });
 
+  test('bids over the lot’s retail price are refused without reaching the site', async () => {
+    const { post, siteCalls, store } = await setup({
+      loggedIn: true,
+      site: () => Response.json({ is_leading: true }, { status: 201 }),
+    });
+    await store.replaceAll([rawLot({ id: 5, estimated_retail_price: 40 })]);
+    const bid = (amount: number) =>
+      post('/backend/v1/auctions/lots/5/bids', { amount }, { 'X-CSRF-Protection': '1' });
+    const refused = await bid(41);
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).error).toContain('retail price');
+    expect(siteCalls).toEqual([]);
+    expect((await bid(40)).status).toBe(201);
+    expect(siteCalls).toHaveLength(1);
+  });
+
   test('accepted watchlist toggles and bids persist to the catalog store', async () => {
     const { request, post, store } = await setup({
       loggedIn: true,

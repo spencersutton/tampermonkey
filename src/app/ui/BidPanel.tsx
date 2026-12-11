@@ -2,7 +2,14 @@ import { useState } from 'preact/hooks';
 
 import { maxBidForTotal, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
-import { bidBlocker, isLeading, maxBidError, minMaxBid, quickBidAmount } from '../logic/bid';
+import {
+  bidBlocker,
+  isLeading,
+  maxBidError,
+  minMaxBid,
+  overRetail,
+  quickBidAmount,
+} from '../logic/bid';
 import type { Row } from '../logic/rows';
 import { parseNum } from '../logic/util';
 import { isAuthenticated } from '../server/auth';
@@ -44,7 +51,8 @@ export function BidPanel({ row }: { row: Row }) {
   const min = minMaxBid(lot);
   const quick = quickBidAmount(lot);
   const n = parseNum(value);
-  const error = maxBidError(value, n, min);
+  const error = maxBidError(value, n, min, lot);
+  const quickOver = overRetail(lot, quick);
   const targetNum = parseNum(targetTotal);
   const calcBid =
     targetNum != null && targetNum > 0
@@ -93,11 +101,11 @@ export function BidPanel({ row }: { row: Row }) {
           <button
             type="button"
             class="btn btn-outline"
-            disabled={pending}
+            disabled={pending || quickOver != null}
             onClick={() =>
               modalActions.startBid({ lotId: lot.id, amount: quick, type: 'next_increment' })
             }
-            title="Bid the next increment now"
+            title={quickOver ?? 'Bid the next increment now'}
           >
             Bid {format.dollars(quick)}
           </button>

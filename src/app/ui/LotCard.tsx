@@ -5,7 +5,7 @@ import { CDN } from '../../shared/constants';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
-import { bidBlocker, hasBidOn, isLeading, quickBidAmount } from '../logic/bid';
+import { bidBlocker, hasBidOn, isLeading, overRetail, quickBidAmount } from '../logic/bid';
 import { pastCloseText, pastPrice } from '../logic/catalog';
 import { categorySelection } from '../logic/categories';
 import { GROUP_PREVIEW_LIMIT, type CardGroupInfo } from '../logic/grouping';
@@ -415,6 +415,14 @@ function CardBidButton({ row }: { row: Row }) {
     );
   }
   const amount = quickBidAmount(lot);
+  const over = overRetail(lot, amount);
+  if (over) {
+    return (
+      <span class="btn btn-small" aria-disabled="true" title={over}>
+        Over retail
+      </span>
+    );
+  }
   return (
     <button
       type="button"

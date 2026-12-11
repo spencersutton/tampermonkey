@@ -584,6 +584,14 @@ export function createApp(deps: Deps) {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
       body = await c.req.raw.arrayBuffer();
     }
+    // Never bid more than a lot's listed retail price (the app refuses too; this holds for any client).
+    const bidOn = method === 'POST' ? BID_PATH.exec(url.pathname) : null;
+    if (bidOn && body) {
+      const refusal = await overRetailBid(Number(bidOn[1]), body);
+      if (refusal) {
+        return error(422, refusal);
+      }
+    }
     const send = async (token: string | null) => {
       const headers = new Headers();
       for (const h of PROXY_HEADERS) {
@@ -674,6 +682,20 @@ export function createApp(deps: Deps) {
       }
     }
     return patch;
+  }
+
+  /** Why a bid request for lot `id` goes over its retail price, or null if it doesn't. */
+  async function overRetailBid(id: number, body: ArrayBuffer): Promise<string | null> {
+    let amount: unknown;
+    try {
+      amount = prop(JSON.parse(new TextDecoder().decode(body)), 'amount');
+    } catch {
+      return null; // not JSON: the site will refuse it
+    }
+    const retail = (await store.lot(id))?.estimated_retail_price ?? 0;
+    return typeof amount === 'number' && retail > 0 && amount > retail
+      ? `Bid of $${amount} is more than the $${retail} retail price: bidding more isn’t allowed.`
+      : null;
   }
 
   /**

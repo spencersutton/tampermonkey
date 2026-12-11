@@ -1,7 +1,7 @@
 // Placing bids from /tlx. Every bid goes through BidConfirm first; this
 // module sends it and folds the result back into the catalog, the same way
 // the site's own bid buttons update their state.
-import { bidOutcomeMessage, bidOutcomePatch, isLeading } from '../logic/bid';
+import { bidOutcomeMessage, bidOutcomePatch, isLeading, overRetail } from '../logic/bid';
 import { errorMessage } from '../logic/util';
 import { BidError, placeBid, type BidType } from './api';
 import { getLot, invalidateDetail, updateLot } from './catalog';
@@ -24,6 +24,11 @@ export const bidPending = (lotId: number) => pending.has(lotId);
 export async function submitBid({ lotId, amount, type }: BidRequest): Promise<boolean> {
   const lot = getLot(lotId);
   if (!lot || pending.has(lotId)) {
+    return false;
+  }
+  const over = overRetail(lot, amount);
+  if (over) {
+    toast('bad', `${over}: bidding more isn’t allowed.`);
     return false;
   }
   if (isLeading(lot) && amount === lot.your_standing?.your_max_bid) {

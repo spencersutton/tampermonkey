@@ -5,7 +5,7 @@ import { useState } from 'preact/hooks';
 import { costBreakdown, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { endsAtMs } from '../../shared/lot';
-import { bidBlocker, minMaxBid, quickBidAmount } from '../logic/bid';
+import { bidBlocker, minMaxBid, overRetail, quickBidAmount } from '../logic/bid';
 import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
 import { bidPending, submitBid, type BidRequest } from '../server/bid';
@@ -32,7 +32,8 @@ export function BidConfirm({ req, row, pickup, onClose }: Props) {
   // The price can move while this is open; never send an amount the site would now reject.
   const min = isMax ? minMaxBid(lot) : quickBidAmount(lot);
   const stale = amount < min;
-  const disabled = pending || blocker != null || stale;
+  const over = overRetail(lot, amount);
+  const disabled = pending || blocker != null || stale || over != null;
   // Only shown when the lot isn't at your pickup location.
   const elsewhere = lot.location.name;
 
@@ -93,6 +94,7 @@ export function BidConfirm({ req, row, pickup, onClose }: Props) {
             </p>
           )}
           {blocker && <p class="error">{blocker}</p>}
+          {!blocker && over && <p class="error">{over}: bidding more isn’t allowed.</p>}
           {!blocker && stale && (
             <p class="confirm-warn">
               The price moved: the {isMax ? 'smallest max bid' : 'next bid'} is now{' '}
@@ -104,13 +106,19 @@ export function BidConfirm({ req, row, pickup, onClose }: Props) {
           )}
         </div>
         <div class="confirm-actions">
-          <button type="button" class="btn btn-outline" onClick={onClose} disabled={pending}>
+          {/* Cancel has focus, so the Enter that opened this dialog (or a held one) can't bid. */}
+          <button
+            type="button"
+            class="btn btn-outline"
+            autofocus
+            onClick={onClose}
+            disabled={pending}
+          >
             Cancel
           </button>
           <button
             type="button"
             class="btn"
-            autofocus
             onClick={confirm}
             aria-disabled={disabled ? 'true' : undefined}
           >

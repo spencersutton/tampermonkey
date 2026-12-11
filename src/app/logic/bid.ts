@@ -49,8 +49,27 @@ export function bidBlocker(
   return null;
 }
 
+/**
+ * Why a bid of `amount` is refused for being over the lot's listed retail price, or null. Lots
+ * without a retail price have no cap.
+ */
+export function overRetail(
+  lot: Pick<Lot, 'estimated_retail_price'>,
+  amount: number,
+): string | null {
+  const retail = lot.estimated_retail_price;
+  return retail > 0 && amount > retail
+    ? `More than the ${format.money(retail)} retail price`
+    : null;
+}
+
 /** Why the typed max bid can't be used, or null if it's fine (or empty). */
-export function maxBidError(text: string, n: number | null, min: number): string | null {
+export function maxBidError(
+  text: string,
+  n: number | null,
+  min: number,
+  lot: Pick<Lot, 'estimated_retail_price'>,
+): string | null {
   if (!text.trim()) {
     return null;
   }
@@ -60,7 +79,10 @@ export function maxBidError(text: string, n: number | null, min: number): string
   if (!Number.isInteger(n)) {
     return 'Whole dollars only';
   }
-  return n < min ? `Must be at least ${format.dollars(min)}` : null;
+  if (n < min) {
+    return `Must be at least ${format.dollars(min)}`;
+  }
+  return overRetail(lot, n);
 }
 
 /** Shorten a title for toast messages. */
