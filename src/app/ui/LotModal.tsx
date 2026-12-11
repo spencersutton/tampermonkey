@@ -8,6 +8,7 @@ import { cleanDescription } from '../logic/catalog';
 import { categorySelection } from '../logic/categories';
 import type { Row } from '../logic/rows';
 import { errorMessage } from '../logic/util';
+import { DEFAULT_VIEW } from '../logic/viewState';
 import { isAuthenticated } from '../server/auth';
 import {
   cachedDetail,
@@ -40,6 +41,9 @@ import { Similar } from './Similar';
 import {
   closed,
   filterFacets,
+  filteredOnly,
+  filteredPattern,
+  highlight,
   modal,
   modalActions,
   openId,
@@ -287,9 +291,14 @@ function LotContent({
                 onClick={() =>
                   batch(() => {
                     setView({
+                      ...DEFAULT_VIEW,
+                      sort: storedView.value.sort,
                       categories: categorySelection(row.category.value, filterFacets.value),
                     });
                     openId.value = null;
+                    filteredOnly.value = false;
+                    filteredPattern.value = null;
+                    highlight.value = null;
                   })
                 }
               >
