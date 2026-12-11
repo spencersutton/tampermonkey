@@ -57,6 +57,26 @@ describe('SiteSession', () => {
     expect(s.loggedIn()).toBe(false);
   });
 
+  test('a failed re-login keeps the session already there, in memory and saved', async () => {
+    const { store, site, session } = await setup();
+    const s = await session();
+    await s.login('user@example.test', 'right');
+    const saved = await store.getMeta('siteCookies');
+    expect(await s.login('user@example.test', 'wrong')).toBe('Wrong email or password.');
+    expect(s.loggedIn()).toBe(true);
+    expect(await s.token()).toBe(site.token);
+    expect(await store.getMeta('siteCookies')).toEqual(saved);
+
+    // Unreachable site: same.
+    const offline = await SiteSession.create(
+      store,
+      fakeFetch(() => Promise.reject(new Error('offline'))),
+    );
+    expect(await offline.login('user@example.test', 'right')).toContain('Couldn’t reach the site');
+    expect(offline.loggedIn()).toBe(true);
+    expect(await store.getMeta('siteCookies')).toEqual(saved);
+  });
+
   test('an expiring token is refreshed before use', async () => {
     const { store, site, session } = await setup();
     await (await session()).login('user@example.test', 'right');

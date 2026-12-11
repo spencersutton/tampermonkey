@@ -19,18 +19,21 @@ import { closedRow, LOT_COLUMNS, LOT_UPDATE_SET, lotRow, upsertClosedSql } from 
  * Keep static DB-owned fields from `existing`, taking only live, account, and computed fields from
  * `incoming`.
  */
-function mergeExistingLot(existing: Lot, incoming: Lot): Lot {
+function mergeExistingLot(existing: Lot, incoming: Lot, keepAccount: boolean): Lot {
+  // A pull's pages can be older than what's stored: a bid or lot detail saved while the pull ran.
+  const live = incoming.version >= existing.version ? incoming : existing;
+  const account = keepAccount ? existing : incoming;
   const merged: Lot = {
     ...existing,
-    current_price: incoming.current_price,
-    ends_at: incoming.ends_at,
-    status: incoming.status,
-    version: incoming.version,
-    bid_count: incoming.bid_count,
-    next_min_increment: incoming.next_min_increment,
-    your_standing: incoming.your_standing,
-    is_watchlisted: incoming.is_watchlisted,
-    has_bid: incoming.has_bid,
+    current_price: live.current_price,
+    ends_at: live.ends_at,
+    status: live.status,
+    version: live.version,
+    bid_count: live.bid_count,
+    next_min_increment: live.next_min_increment,
+    your_standing: account.your_standing,
+    is_watchlisted: account.is_watchlisted,
+    has_bid: account.has_bid,
   };
   if (incoming.firstSeenAt !== undefined) {
     merged.firstSeenAt = incoming.firstSeenAt;
@@ -71,6 +74,9 @@ export interface CatalogChanges {
 }
 
 export class LotStore extends ItemStore {
+  /** When patchLot last changed each lot's account fields (epoch ms), so a pull can't undo it. */
+  private readonly accountPatchedAt = new Map<number, number>();
+
   // -- reading lots -------------------------------------------------------------
   /** The lots matching `where` (on lots as l), assembled from their rows. */
   protected async load(
@@ -322,12 +328,20 @@ export class LotStore extends ItemStore {
     const incoming = [...lots];
     return this.serializeCatalog(async () => {
       const old = await this.load();
+      // Bids and watchlist changes saved since the pull started are newer than its pages.
+      const since = (await this.meta()).pullStartedAt ?? Infinity;
       const fresh = new Map(
         incoming.map(lot => {
           const prev = old.get(lot.id);
-          return [lot.id, prev ? mergeExistingLot(prev, lot) : lot] as const;
+          const keepAccount = (this.accountPatchedAt.get(lot.id) ?? -Infinity) >= since;
+          return [lot.id, prev ? mergeExistingLot(prev, lot, keepAccount) : lot] as const;
         }),
       );
+      for (const [id, at] of this.accountPatchedAt) {
+        if (at < since) {
+          this.accountPatchedAt.delete(id);
+        }
+      }
       await this.annotateItems(fresh.values());
       const changed = fresh
         .values()
@@ -476,6 +490,14 @@ export class LotStore extends ItemStore {
           nextHasBid !== cur.has_bid;
         if (!changed) {
           return false;
+        }
+        if (
+          nextLeading !== cur.is_leading ||
+          nextMaxBid !== cur.your_max_bid ||
+          nextWatchlisted !== cur.is_watchlisted ||
+          nextHasBid !== cur.has_bid
+        ) {
+          this.accountPatchedAt.set(id, Date.now());
         }
         const seq = await this.nextCounter('seq', tx);
         await this.run(

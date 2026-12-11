@@ -62,6 +62,39 @@ describe('brands and models from lot details', () => {
     expect(catalog.get(2)).toMatchObject({ brand: 'Acme', model: 'D-2', lot_fee: 3 });
   });
 
+  test('a pull never undoes newer prices or account changes saved while it ran', async () => {
+    const page = (fields: Partial<Lot>) =>
+      rawLot({ id: 1, title: 'Item 1', version: 5, current_price: 10, ...fields });
+    await store.replaceAll([page({ is_watchlisted: false })]);
+    await store.writeMeta({ pullStartedAt: Date.now() - 1000 }); // a pull starts...
+    // ...a bid lands meanwhile (newer version, and now watchlisted with a standing)...
+    await store.patchLot(1, {
+      version: 7,
+      current_price: 15,
+      your_standing: { is_leading: true, your_max_bid: 20 },
+      is_watchlisted: true,
+      has_bid: true,
+    });
+    // ...and the pull stores the page it fetched before that.
+    await store.replaceAll([page({ is_watchlisted: false })]);
+    expect(await store.lot(1)).toMatchObject({
+      version: 7,
+      current_price: 15,
+      is_watchlisted: true,
+      has_bid: true,
+      your_standing: { is_leading: true, your_max_bid: 20 },
+    });
+
+    // The next pull starts after the change, so its pages win again.
+    await store.writeMeta({ pullStartedAt: Date.now() + 1 });
+    await store.replaceAll([page({ version: 8, current_price: 16, is_watchlisted: false })]);
+    expect(await store.lot(1)).toMatchObject({
+      version: 8,
+      current_price: 16,
+      is_watchlisted: false,
+    });
+  });
+
   test('existing lot details are never overwritten by later site fetches', async () => {
     await store.saveLotDetail({ id: 1, brand: null, model: 'D-1', description: 'Initial' });
     const before = await store.seq();

@@ -319,6 +319,13 @@ export class SiteSession {
   /** Sign in like the site's login form; returns an error message, or null on success. */
   login(email: string, password: string): Promise<string | null> {
     return this.exclusive(async () => {
+      // A failed attempt (typo, site down) keeps the session we had, in memory and in the DB.
+      const before = { cookies: this.cookies.slice(), user: this.user };
+      const fail = (message: string) => {
+        this.cookies = before.cookies;
+        this.user = before.user;
+        return message;
+      };
       this.clearCookies();
       this.user = null;
       let status: number;
@@ -327,12 +334,12 @@ export class SiteSession {
         const [, csrf] = await this.request('GET', '/api/auth/csrf');
         const csrfToken = field(csrf, 'csrfToken');
         if (!csrfToken) {
-          return 'The site didn’t start a login (no CSRF token).';
+          return fail('The site didn’t start a login (no CSRF token).');
         }
         const form = { email, password, csrfToken, callbackUrl: SITE, json: 'true' };
         [status, d] = await this.request('POST', '/api/auth/callback/credentials', form);
       } catch (e) {
-        return `Couldn’t reach the site: ${String(e)}`;
+        return fail(`Couldn’t reach the site: ${String(e)}`);
       }
       const url = field(d, 'url') ?? '';
       let err: string | null = null;
@@ -342,16 +349,13 @@ export class SiteSession {
         // no usable URL: judge by the status alone
       }
       if (err || status >= 400) {
-        this.clearCookies();
-        await this.save();
-        return LOGIN_ERRORS[err ?? ''] ?? `Login failed (${err ?? status}).`;
+        return fail(LOGIN_ERRORS[err ?? ''] ?? `Login failed (${err ?? status}).`);
       }
       this.user = { email, name: null };
       if (!(await this.refreshNow(false)) || this.cookie('token') === null) {
-        this.clearCookies();
-        this.user = null;
+        const message = fail('Logged in, but the site didn’t hand out an API token.');
         await this.save();
-        return 'Logged in, but the site didn’t hand out an API token.';
+        return message;
       }
       console.info(`logged in to the site as ${email}`);
       return null;

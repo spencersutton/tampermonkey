@@ -117,7 +117,8 @@ async function main() {
     labeller.afterLabel = () => history.wake();
     loops.push(labeller.runForever(shutdown.signal));
   }
-  catalog.onLotsSeen = lots => void details.enqueue(lots);
+  catalog.onLotsSeen = lots =>
+    void details.enqueue(lots).catch((e: unknown) => log.error('queueing lot details failed', e));
   catalog.afterPull = () => {
     details.clearQueued();
     details.wake();
@@ -127,7 +128,10 @@ async function main() {
     history.wake();
     labeller?.wake();
   };
-  const tokenTimer = setInterval(() => void session.token(), ms(TOKEN_CHECK));
+  const tokenTimer = setInterval(
+    () => void session.token().catch((e: unknown) => log.error('site token refresh failed', e)),
+    ms(TOKEN_CHECK),
+  );
 
   const app = createApp({
     store,
@@ -176,5 +180,9 @@ async function main() {
     });
   }
 }
+
+// A stray rejected promise (say, a query during a Postgres restart) is logged rather than ending
+// the process, which Bun does by default and nothing would restart.
+process.on('unhandledRejection', e => log.error('unhandled rejection (still running)', e));
 
 await main();
