@@ -33,6 +33,8 @@ const { savedSearchStats } = await vite.ssrLoadModule('/src/app/logic/savedSearc
 const { suggest } = await vite.ssrLoadModule('/src/app/logic/suggest.ts');
 const { navFromUrl } = await vite.ssrLoadModule('/src/app/ui/history.ts');
 const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
+const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+const { openId } = await vite.ssrLoadModule('/src/app/ui/state.ts');
 
 const now = Date.now();
 const fixture = (id, value, label, itemType) => ({
@@ -115,6 +117,24 @@ test('clicking a card category selects only its assigned category and preserves 
     assert.deepEqual(visibleIds(), expected);
     assert.deepEqual(JSON.parse(storage.get(`tlx:${KEYS.view}`)), storedView.value);
   }
+});
+
+test('clicking the lot popup category selects only that category and closes the popup', () => {
+  applySetting(KEYS.customCategories, [{ name: 'Tools - Drills', types: ['drill'] }]);
+  const view = { ...DEFAULT_VIEW, search: 'Fixture', priceMax: 20 };
+  applySetting(KEYS.view, { ...view, categories: ['garden'] });
+  openId.value = 2;
+  const modal = LotModal({ row: rowOf(fixtures[1]), onClose: () => {} });
+  const content = modal.props.children;
+  content.__c = new Component(content.props);
+  options.__r(content);
+  const tree = content.type(content.props);
+  options.diffed(content);
+  const button = nodes(tree).find(n => n.props?.class === 'btn-text category-only');
+  assert.equal(button.props.title, 'Show only Tools - Drills');
+  button.props.onClick();
+  assert.deepEqual(storedView.value, { ...view, categories: ['custom:Tools - Drills'] });
+  assert.equal(openId.value, null);
 });
 
 test('the card hide item type button adds to global filterTypes by default and uses temporary view exclusion with a modifier key', async () => {

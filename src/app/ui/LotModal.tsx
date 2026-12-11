@@ -5,6 +5,7 @@ import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs, type LotMetadata } from '../../shared/lot';
 import { cleanDescription } from '../logic/catalog';
+import { categorySelection } from '../logic/categories';
 import type { Row } from '../logic/rows';
 import { errorMessage } from '../logic/util';
 import { isAuthenticated } from '../server/auth';
@@ -38,6 +39,7 @@ import { PastCloses } from './PastCloses';
 import { Similar } from './Similar';
 import {
   closed,
+  filterFacets,
   modal,
   modalActions,
   openId,
@@ -277,7 +279,23 @@ function LotContent({
             <span title={conditions.get(lot.condition.value)?.description}>
               {lot.condition.display_name}
             </span>
-            <span>{row.category.label}</span>
+            <span>
+              <button
+                type="button"
+                class="btn-text category-only"
+                title={`Show only ${row.category.label}`}
+                onClick={() =>
+                  batch(() => {
+                    setView({
+                      categories: categorySelection(row.category.value, filterFacets.value),
+                    });
+                    openId.value = null;
+                  })
+                }
+              >
+                {row.category.label}
+              </button>
+            </span>
             <span>Lot #{lot.lot_number}</span>
             {quantity != null && <span>Qty {format.num(quantity)}</span>}
           </div>
