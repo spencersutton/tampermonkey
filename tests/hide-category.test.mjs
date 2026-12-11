@@ -119,10 +119,10 @@ test('clicking a card category selects only its assigned category and preserves 
   }
 });
 
-test('clicking the lot popup category selects only that category and closes the popup', () => {
+test('clicking the lot popup category shows only that category, clears other filters and closes the popup', () => {
   applySetting(KEYS.customCategories, [{ name: 'Tools - Drills', types: ['drill'] }]);
-  const view = { ...DEFAULT_VIEW, search: 'Fixture', priceMax: 20 };
-  applySetting(KEYS.view, { ...view, categories: ['garden'] });
+  const view = { ...DEFAULT_VIEW, sort: 'total-desc' };
+  applySetting(KEYS.view, { ...view, search: 'Fixture', priceMax: 20, categories: ['garden'] });
   openId.value = 2;
   const modal = LotModal({ row: rowOf(fixtures[1]), onClose: () => {} });
   const content = modal.props.children;
