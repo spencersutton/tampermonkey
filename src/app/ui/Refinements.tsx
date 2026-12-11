@@ -1,11 +1,11 @@
 // Above the grid, as on a shop's results page: the spelling correction used
 // for a search that matched nothing, a removable chip per active filter,
-// contextual attribute dropdowns, and the item types among the results.
+// brand and contextual attribute dropdowns, and the item types among the results.
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AttrKey } from '../../shared/attrs';
 import * as format from '../../shared/format';
-import type { AttrFacetGroup } from '../logic/facets';
+import type { Facet } from '../logic/facets';
 import { chipsFor, type Chip } from '../logic/refinements';
 import { DEFAULT_VIEW } from '../logic/viewState';
 import { Icon } from './icons';
@@ -19,19 +19,26 @@ import {
 } from './state';
 
 const MAX_TYPE_PILLS = 10;
+const FIND_AFTER = 8;
 
+/** A dropdown of checkboxes; `findName` (plural noun) adds a find box once the list grows long. */
 function AttrMenu({
-  group,
+  label,
+  facets,
   selected,
   onToggle,
   onClear,
+  findName,
 }: {
-  group: AttrFacetGroup;
+  label: string;
+  facets: Facet<string>[];
   selected: string[];
   onToggle: (value: string) => void;
   onClear: () => void;
+  findName?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) {
@@ -55,6 +62,17 @@ function AttrMenu({
     };
   }, [open]);
 
+  const findable = findName != null && facets.length > FIND_AFTER;
+  const q = query.trim().toLowerCase();
+  // With a find box, selected values stay on top so they're easy to untick.
+  const shown = findable
+    ? [
+        ...facets.filter(f => selected.includes(f.value)),
+        ...facets.filter(
+          f => !selected.includes(f.value) && (!q || f.label.toLowerCase().includes(q)),
+        ),
+      ]
+    : facets;
   return (
     <div class={`attr-menu ${selected.length ? 'on' : ''}`} ref={root}>
       <button
@@ -64,13 +82,24 @@ function AttrMenu({
         aria-haspopup="true"
         onClick={() => setOpen(o => !o)}
       >
-        <span>{group.label}</span>
+        <span>{label}</span>
         {selected.length > 0 && <span class="attr-menu-n">{selected.length}</span>}
         <Icon name="expandMore" size={16} />
       </button>
       {open && (
-        <div class="attr-menu-panel" role="group" aria-label={group.label}>
-          {group.facets.map(f => {
+        <div class="attr-menu-panel" role="group" aria-label={label}>
+          {findable && (
+            <input
+              class="facet-find attr-menu-find"
+              type="search"
+              placeholder={`Find ${findName}`}
+              aria-label={`Find ${findName}`}
+              value={query}
+              autoFocus
+              onInput={e => setQuery(e.currentTarget.value)}
+            />
+          )}
+          {shown.map(f => {
             const checked = selected.includes(f.value);
             const isNone = AttrKey.isNone(f.value);
             return (
@@ -84,6 +113,11 @@ function AttrMenu({
               </label>
             );
           })}
+          {q && shown.length === selected.length && (
+            <p class="muted small">
+              No {findName} match “{query.trim()}”.
+            </p>
+          )}
           {selected.length > 0 && (
             <button type="button" class="btn-text" onClick={onClear}>
               Clear
@@ -123,7 +157,8 @@ export function Refinements() {
   );
   const types = view.types.length ? [] : facets.types.slice(0, MAX_TYPE_PILLS);
   const showTypes = result.rows.length > 0 && types.length > 1;
-  const showAttrs = facets.attrs.length > 0;
+  const showBrands = view.brands.length > 0 || (result.rows.length > 0 && facets.brands.length > 1);
+  const showAttrs = showBrands || facets.attrs.length > 0;
   if (!result.correctedSearch && !totalChips && !showTypes && !showAttrs) {
     return null;
   }
@@ -200,7 +235,23 @@ export function Refinements() {
         </div>
       )}
       {showAttrs && (
-        <div class="attr-menus" aria-label="Filter by attribute">
+        <div class="attr-menus" aria-label="Filter by brand or attribute">
+          {showBrands && (
+            <AttrMenu
+              label="Brand"
+              facets={facets.brands}
+              selected={view.brands}
+              findName="brands"
+              onToggle={b =>
+                setView({
+                  brands: view.brands.includes(b)
+                    ? view.brands.filter(x => x !== b)
+                    : [...view.brands, b],
+                })
+              }
+              onClear={() => setView({ brands: [] })}
+            />
+          )}
           {facets.attrs.map(group => {
             const prefix = `${group.key}:`;
             const selected = view.attrs.filter(a => a.startsWith(prefix));
@@ -208,7 +259,8 @@ export function Refinements() {
             return (
               <AttrMenu
                 key={group.key}
-                group={group}
+                label={group.label}
+                facets={group.facets}
                 selected={selected}
                 onToggle={v => {
                   let attrs = [...view.attrs, v];

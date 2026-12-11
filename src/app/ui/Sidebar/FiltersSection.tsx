@@ -72,8 +72,8 @@ function CheckList<T>(props: {
 }
 
 /**
- * A long facet (item types, brands): selected values first, then the most common, with a box to
- * find the rest.
+ * A long facet (item types): selected values first, then the most common, with a box to find the
+ * rest.
  */
 function FacetList(props: {
   name: string; // plural noun, e.g. "brands"
@@ -381,17 +381,6 @@ export function FiltersSection({ view, facets, authed }: Props) {
               onShowAll={() => setView({ excludedTypes: [] })}
             />
           )}
-        </Collapsible>
-      )}
-
-      {(facets.brands.length > 0 || view.brands.length > 0) && (
-        <Collapsible id="f-brand" title="Brand">
-          <FacetList
-            name="brands"
-            facets={facets.brands}
-            selected={view.brands}
-            onChange={brands => setView({ brands })}
-          />
         </Collapsible>
       )}
 
