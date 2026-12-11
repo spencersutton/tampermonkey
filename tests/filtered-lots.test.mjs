@@ -381,7 +381,7 @@ test('LotCard is dimmed in the main catalog but not in the filtered lots view', 
   assert.equal(renderCard(row).props.class, 'card');
 });
 
-test('LotCard keeps hidden lots undimmed but still badges them', async () => {
+test('LotCard dims hidden lots lightly and still badges them', async () => {
   const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
   const vnode = h(LotCard.type, { row: { ...gridView.value.rows[0], hidden: true } });
   vnode.__c = new Component(vnode.props);
@@ -390,7 +390,7 @@ test('LotCard keeps hidden lots undimmed but still badges them', async () => {
   const tree = vnode.type(vnode.props);
   options.diffed(vnode);
   options.unmount?.(vnode);
-  assert.equal(tree.props.class, 'card');
+  assert.equal(tree.props.class, 'card dim-hidden');
   assert.match(
     JSON.stringify(tree, (k, v) => (k.startsWith('_') ? undefined : v)),
     /"Hidden"/,

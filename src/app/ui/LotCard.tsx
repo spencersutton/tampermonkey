@@ -86,10 +86,12 @@ export const LotCard = memo(function LotCard({ row, group = null, isNew }: Props
   const { lot, matched, hidden, category } = row;
   const href = lotHref(lot.auction_period, lot.id);
   const dim = !filteredOnly.value && Boolean(matched) && !hidden;
+  const dimHidden = !filteredOnly.value && hidden;
   const unfolded = group != null && !group.collapsed;
   const cardClasses = [
     'card',
     dim ? 'dim' : '',
+    dimHidden ? 'dim-hidden' : '',
     unfolded ? 'card-grouped' : '',
     unfolded && group.index === 0 ? 'card-group-first' : '',
     unfolded && group.index === group.visible - 1 ? 'card-group-last' : '',

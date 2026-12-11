@@ -46,6 +46,15 @@
   opacity: 0.75;
 }
 
+.card.dim-hidden {
+  opacity: 0.8;
+  filter: grayscale(0.5);
+}
+
+.card.dim-hidden:hover {
+  opacity: 1;
+}
+
 .card-media {
   position: relative;
   aspect-ratio: 4 / 3;

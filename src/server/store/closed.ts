@@ -63,7 +63,7 @@ const CLOSED_ORDER: Record<ClosedSort, string> = {
   price_desc: 'c.price DESC NULLS LAST, c.id DESC',
   retail_desc: 'c.retail DESC NULLS LAST, c.id DESC',
   pct_asc:
-    'CASE WHEN c.retail > 0 AND c.price IS NOT NULL THEN c.price / c.retail ELSE NULL END ASC NULLS LAST, c.id DESC',
+    'CASE WHEN c.retail > 0 AND c.price IS NOT NULL THEN c.price / c.retail ELSE NULL END ASC NULLS LAST, c.retail DESC, c.id DESC',
   bids_desc: 'c.bid_count DESC NULLS LAST, c.id DESC',
   brand_model_asc:
     `CASE WHEN NULLIF(btrim(d.brand), '') IS NOT NULL AND NULLIF(btrim(d.model), '') IS NOT NULL THEN ${keySql('d.brand')} ELSE lower(btrim(c.title)) END ASC, ` +
