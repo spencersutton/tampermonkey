@@ -352,9 +352,8 @@
   padding-right: 6px;
 }
 
-/* Short scrolling lists: bid history and a closed lot's other closes (closed.css). */
-.bids,
-.closed-other-list {
+/* Short scrolling list: bid history. */
+.bids {
   list-style: none;
   margin: 0;
   padding: 0;

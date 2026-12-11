@@ -1,7 +1,7 @@
 import type { ClosedBrowseFacets } from '../../../shared/closed';
 import * as format from '../../../shared/format';
 import { CLOSED_DATE_RANGES, type ClosedBrowseFilters } from '../../logic/closedBrowse';
-import { Icon } from '../icons';
+import { Chip } from '../Chip';
 
 /** The active /closed filters as removable chips. */
 export function ActiveFilterBar({
@@ -113,19 +113,10 @@ export function ActiveFilterBar({
     <div class="refinements" aria-label="Active filters">
       <div class="chips">
         {chips.map(c => (
-          <button
-            key={c.key}
-            type="button"
-            class="chip"
-            onClick={c.remove}
-            title={`Remove ${c.label}`}
-          >
-            <span>{c.label}</span>
-            <Icon name="close" size={14} />
-          </button>
+          <Chip key={c.key} label={c.label} onRemove={c.remove} />
         ))}
         {chips.length > 1 && (
-          <button type="button" class="btn-text small" onClick={onClear}>
+          <button type="button" class="btn-text chips-clear" onClick={onClear}>
             Clear all
           </button>
         )}

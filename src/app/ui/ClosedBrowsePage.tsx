@@ -5,12 +5,11 @@ import { KEYS } from '../../shared/keys';
 import { ms } from '../../shared/time';
 import {
   activeClosedFilterCount,
-  CLOSED_BROWSE_PATH,
+  closedBrandKey,
   CLOSED_SORTS,
   closedFiltersToParams,
   closedNavFromUrl,
   closedSearchTerms,
-  closedTypeQuery,
   DEFAULT_CLOSED_FILTERS,
   type ClosedBrowseFilters,
   type ClosedBrowseNav,
@@ -20,12 +19,17 @@ import { fetchClosedBrowse } from '../server/api';
 import { getSetting } from '../server/settings';
 import { ActiveFilterBar } from './ClosedBrowse/ActiveFilterBar';
 import { ClosedLotModal } from './ClosedBrowse/ClosedLotModal';
-import { ClosedBrowseRow, ClosedSummary, Pagination } from './ClosedBrowse/Results';
+import {
+  ClosedLotCard,
+  ClosedSummary,
+  Pagination,
+  type ClosedLotActions,
+} from './ClosedBrowse/Results';
 import { ClosedSidebar } from './ClosedBrowse/Sidebar';
 import { buildHighlightRegex } from './ClosedBrowse/text';
 import { useClosedHistory } from './ClosedBrowse/useClosedHistory';
-import { Icon } from './icons';
 import { Toasts } from './Toasts';
+import { TopBar } from './TopBar';
 
 const SEARCH_DEBOUNCE = Duration.from({ milliseconds: 220 });
 
@@ -57,6 +61,7 @@ export function ClosedBrowsePage() {
   navRef.current = nav;
 
   const pickup = getSetting(KEYS.accountPickup)?.name || 'Raleigh';
+  const titleLines = getSetting(KEYS.titleLines);
   const { filters, page, openId } = nav;
 
   const { record: syncHistory, closeLot } = useClosedHistory(navRef, parsed => {
@@ -104,8 +109,25 @@ export function ClosedBrowsePage() {
       syncHistory(next, 'other');
     });
 
-  const filterBrand = (brand: string) =>
-    updateFilters({ brands: [brand.trim().replace(/\s+/g, ' ').toLowerCase()] });
+  const filterBrand = (brand: string) => updateFilters({ brands: [closedBrandKey(brand)] });
+
+  const lotActions: ClosedLotActions = {
+    onBrand: filterBrand,
+    onSearch: q => updateFilters({ q }),
+    onCondition: condition => {
+      const { conditions } = navRef.current.filters;
+      if (!conditions.includes(condition)) {
+        updateFilters({ conditions: [...conditions, condition] });
+      }
+    },
+    // Like the catalog's category links: show only that category, without the other filters.
+    onCategory: category =>
+      updateFilters({
+        ...DEFAULT_CLOSED_FILTERS,
+        sort: navRef.current.filters.sort,
+        categories: [category],
+      }),
+  };
 
   const onSearchInput = (text: string) => {
     setSearchDraft(text);
@@ -197,71 +219,49 @@ export function ClosedBrowsePage() {
 
   return (
     <div class="app">
-      <header class="topbar">
-        <a class="brand" href="/" title="Open catalog">
-          TL <span>Catalog</span>
-        </a>
-        <nav class="topbar-nav" aria-label="Pages">
-          <a class="topbar-link" href="/">
-            Open
-          </a>
-          <a class="topbar-link on" href={CLOSED_BROWSE_PATH} aria-current="page">
-            Closed
-          </a>
-        </nav>
-        <div class="search-box">
-          <input
-            ref={searchInputRef}
-            class="search"
-            type="search"
-            placeholder="Search closed lots by title, type, brand, model or ID…"
-            aria-label="Search closed lots"
-            value={searchDraft}
-            onInput={e => onSearchInput(e.currentTarget.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') {
-                updateFilters({ q: searchDraft }, 'search');
-              }
-            }}
-          />
-          <div class="search-toggles">
-            <button
-              type="button"
-              class={`search-toggle ${filters.searchDescriptions ? 'on' : ''}`}
-              aria-pressed={filters.searchDescriptions}
-              title="Also search inside item descriptions"
-              onClick={() => updateFilters({ searchDescriptions: !filters.searchDescriptions })}
-            >
-              Desc
-            </button>
+      <TopBar
+        page="closed"
+        search={
+          <div class="search-box">
+            <input
+              ref={searchInputRef}
+              class="search"
+              type="search"
+              placeholder="Search closed lots by title, type, brand, model or ID…"
+              aria-label="Search closed lots"
+              value={searchDraft}
+              onInput={e => onSearchInput(e.currentTarget.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  updateFilters({ q: searchDraft }, 'search');
+                }
+              }}
+            />
+            <div class="search-toggles">
+              <button
+                type="button"
+                class={`search-toggle ${filters.searchDescriptions ? 'on' : ''}`}
+                aria-pressed={filters.searchDescriptions}
+                title="Also search inside item descriptions"
+                onClick={() => updateFilters({ searchDescriptions: !filters.searchDescriptions })}
+              >
+                Desc
+              </button>
+            </div>
           </div>
-        </div>
-        <select
-          class="sort"
-          aria-label="Sort"
-          value={filters.sort}
-          onChange={e => {
-            const nextSort = CLOSED_SORT_ENTRIES.find(([k]) => k === e.currentTarget.value)?.[0];
-            if (nextSort) {
-              updateFilters({ sort: nextSort });
-            }
-          }}
-        >
-          {CLOSED_SORT_ENTRIES.map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          class="btn btn-outline filters-toggle"
-          onClick={() => setSidebarOpen(o => !o)}
-          aria-expanded={sidebarOpen}
-        >
-          <Icon name="filter" /> Filters{nFilters ? ` (${nFilters})` : ''}
-        </button>
-      </header>
+        }
+        sort={filters.sort}
+        sorts={CLOSED_SORT_ENTRIES}
+        onSort={value => {
+          const sort = CLOSED_SORT_ENTRIES.find(([k]) => k === value)?.[0];
+          if (sort) {
+            updateFilters({ sort });
+          }
+        }}
+        filters={nFilters}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen(o => !o)}
+      />
 
       <div class="layout">
         <aside class={`sidebar ${sidebarOpen ? 'open' : ''}`}>
@@ -316,19 +316,21 @@ export function ClosedBrowsePage() {
 
           {items.length > 0 && (
             <>
-              <ol class={`closed-list closed-browse-list ${loading ? 'is-loading' : ''}`}>
+              <div
+                class={`grid ${titleLines ? '' : 'full-titles'} ${loading ? 'is-loading' : ''}`}
+                style={titleLines ? { '--title-lines': titleLines } : undefined}
+              >
                 {items.map(item => (
-                  <ClosedBrowseRow
+                  <ClosedLotCard
                     key={item.id}
                     item={item}
                     pickup={pickup}
                     highlightRe={highlightRe}
                     onOpen={() => openModal(item.id)}
-                    onBrand={filterBrand}
-                    onItemType={type => updateFilters({ q: closedTypeQuery(type) })}
+                    {...lotActions}
                   />
                 ))}
-              </ol>
+              </div>
 
               {result && result.totalPages > 1 && (
                 <Pagination
@@ -350,9 +352,9 @@ export function ClosedBrowsePage() {
           initial={openSummaryItem}
           pickup={pickup}
           onClose={closeModal}
+          highlightRe={highlightRe}
           onSelectLot={id => openModal(id)}
-          onFilterBrand={filterBrand}
-          onSearchQuery={q => updateFilters({ q })}
+          actions={lotActions}
           onPrev={onPrev}
           onNext={onNext}
           position={modalPosition}

@@ -8,6 +8,7 @@ import * as format from '../../shared/format';
 import type { AttrFacetGroup } from '../logic/facets';
 import { chipsFor, type Chip } from '../logic/refinements';
 import { DEFAULT_VIEW } from '../logic/viewState';
+import { Chip as FilterChip } from './Chip';
 import { Icon } from './icons';
 import {
   filteredOnly,
@@ -110,16 +111,7 @@ export function Refinements() {
   const clearableChips = otherChips.length + exTypeChips.length + (activePattern != null ? 1 : 0);
   const showClearAll = clearableChips > 0 && totalChips > 1;
   const chipButton = (c: Chip) => (
-    <button
-      type="button"
-      key={c.key}
-      class="chip"
-      title={`Remove filter: ${c.label}`}
-      onClick={() => setView(c.remove)}
-    >
-      <span>{c.label}</span>
-      <Icon name="close" size={14} />
-    </button>
+    <FilterChip key={c.key} label={c.label} onRemove={() => setView(c.remove)} />
   );
   const types = view.types.length ? [] : facets.types.slice(0, MAX_TYPE_PILLS);
   const showTypes = result.rows.length > 0 && types.length > 1;
@@ -158,16 +150,12 @@ export function Refinements() {
       {(otherChips.length > 0 || activePattern != null || showClearAll) && (
         <div class="chips" aria-label="Active filters">
           {activePattern != null && (
-            <button
-              type="button"
+            <FilterChip
               key="filteredPattern"
-              class="chip"
+              label={`Filter: /${activePattern}/`}
               title={`Show all filtered lots (clear /${activePattern}/)`}
-              onClick={() => (filteredPattern.value = null)}
-            >
-              <span>Filter: /{activePattern}/</span>
-              <Icon name="close" size={14} />
-            </button>
+              onRemove={() => (filteredPattern.value = null)}
+            />
           )}
           {otherChips.map(chipButton)}
           {showClearAll && (

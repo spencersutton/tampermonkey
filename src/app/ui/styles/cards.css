@@ -297,7 +297,8 @@
   text-decoration: underline;
 }
 
-.card-title mark {
+.card-title mark,
+.card-identity mark {
   background: var(--mark);
   color: inherit;
   border-radius: 3px;

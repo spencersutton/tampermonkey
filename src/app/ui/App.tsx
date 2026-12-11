@@ -58,6 +58,7 @@ import {
   shownCards,
 } from './state';
 import { Toasts } from './Toasts';
+import { TopBar } from './TopBar';
 import { observeEnd } from './viewport';
 
 /** The whole /tlx page: sidebar, toolbar, infinitely scrolling lot grid, and the lot / bid popups. */
@@ -175,43 +176,24 @@ function AppSidebar({
   );
 }
 
+const SORT_OPTIONS = Object.entries(SORTS).map(([k, { label }]) => [k, label] as const);
+
 function AppHeader() {
   const view = storedView.value;
-  const nFilters = activeFilterCount(view);
   return (
-    <header class="topbar">
-      <a class="brand" href="/" title="TL Catalog home">
-        TL <span>Catalog</span>
-      </a>
-      <nav class="topbar-nav" aria-label="Pages">
-        <a class="topbar-link on" href="/" aria-current="page">
-          Open
-        </a>
-        <a class="topbar-link" href="/closed">
-          Closed
-        </a>
-      </nav>
-      <SearchBox />
-      <select
-        class="sort"
-        aria-label="Sort"
-        value={view.sort}
-        onChange={e => setView({ sort: e.currentTarget.value as ViewState['sort'] })}
-      >
-        {Object.entries(SORTS).map(([k, { label }]) => (
-          <option value={k}>{label}</option>
-        ))}
-      </select>
-      <button
-        type="button"
-        class="btn btn-outline filters-toggle"
-        onClick={() => (sidebarOpen.value = !sidebarOpen.value)}
-        aria-expanded={sidebarOpen.value}
-      >
-        <Icon name="filter" /> Filters{nFilters ? ` (${nFilters})` : ''}
-        {totalNew.value > 0 && <span class="pill pill-new">{format.num(totalNew.value)} new</span>}
-      </button>
-    </header>
+    <TopBar
+      page="open"
+      search={<SearchBox />}
+      sort={view.sort}
+      sorts={SORT_OPTIONS}
+      onSort={sort => setView({ sort: sort as ViewState['sort'] })}
+      filters={activeFilterCount(view)}
+      sidebarOpen={sidebarOpen.value}
+      onToggleSidebar={() => (sidebarOpen.value = !sidebarOpen.value)}
+      filtersExtra={
+        totalNew.value > 0 && <span class="pill pill-new">{format.num(totalNew.value)} new</span>
+      }
+    />
   );
 }
 

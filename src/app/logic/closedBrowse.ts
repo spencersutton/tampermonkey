@@ -148,6 +148,9 @@ function parseIntParam(raw: string | null): number | null {
   return n !== null && Number.isInteger(n) ? n : null;
 }
 
+/** A brand as the /closed brand filter has it. */
+export const closedBrandKey = (brand: string) => brand.trim().replace(/\s+/g, ' ').toLowerCase();
+
 function uniqueStrings(list: string[]): string[] {
   return [...new Set(list.map(s => s.trim()).filter(Boolean))];
 }
@@ -172,7 +175,7 @@ export function closedNavFromUrl(search: string): ClosedBrowseNav {
       categories: uniqueStrings(q.getAll('category')),
       conditions: uniqueStrings(q.getAll('condition')),
       locations: uniqueStrings(q.getAll('location')),
-      brands: uniqueStrings(q.getAll('brand').map(b => b.replace(/\s+/g, ' ').toLowerCase())),
+      brands: uniqueStrings(q.getAll('brand').map(closedBrandKey)),
       sold,
       includeUnconfirmed: q.get('includeUnconfirmed') === '1',
       priceMin: parseNumParam(q.get('priceMin')),
@@ -302,16 +305,20 @@ export function closedThumbPath(
   return m ? `lots/${m[1]}/${m[2]}/${item.id}/1_thumb.webp` : null;
 }
 
-/** CDN path for a closed lot's large hero image (used as modal fallback when site detail 404s). */
-export function closedLargeImagePath(
+const closedImagePath = (
   item: Pick<ClosedBrowseItem, 'id' | 'auctionPeriod' | 'thumb'>,
-): string | null {
-  const thumb = closedThumbPath(item);
-  if (!thumb) {
-    return null;
-  }
-  return thumb.endsWith('_thumb.webp') ? thumb.replace(/_thumb\.webp$/, '_large.webp') : thumb;
-}
+  size: 'card' | 'large',
+): string | null => closedThumbPath(item)?.replace(/_thumb\.webp$/, `_${size}.webp`) ?? null;
+
+/** CDN path for a closed lot's card-sized hero image (its grid card). */
+export const closedCardImagePath = (
+  item: Pick<ClosedBrowseItem, 'id' | 'auctionPeriod' | 'thumb'>,
+) => closedImagePath(item, 'card');
+
+/** CDN path for a closed lot's large hero image (used as modal fallback when site detail 404s). */
+export const closedLargeImagePath = (
+  item: Pick<ClosedBrowseItem, 'id' | 'auctionPeriod' | 'thumb'>,
+) => closedImagePath(item, 'large');
 
 const TERMS_RE = /(?:type:)?(?:"([^"]+)"|(\S+))/gi;
 
