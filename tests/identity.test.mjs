@@ -133,6 +133,22 @@ test('brand/model sort uses natural model order, title fallback, and persists in
   assert.equal(navFromUrl('?sort=brand-model-asc').view.sort, settings.sort);
 });
 
+test('title-asc and title-desc sort alphabetically by title regardless of itemType', () => {
+  const items = [
+    lot(1, { title: 'Zebra saw', itemType: 'appliance' }),
+    lot(2, { title: 'Apple drill', itemType: 'tool' }),
+    lot(3, { title: 'Mango lamp', itemType: undefined }),
+  ];
+  assert.deepEqual(
+    view(items, { sort: 'title-asc' }).rows.map(row => row.lot.id),
+    [2, 3, 1],
+  );
+  assert.deepEqual(
+    view(items, { sort: 'title-desc' }).rows.map(row => row.lot.id),
+    [1, 3, 2],
+  );
+});
+
 test('item-type corrections apply to exactly the lots the server names', () => {
   lots.value = new Map([
     [20, lot(20)],

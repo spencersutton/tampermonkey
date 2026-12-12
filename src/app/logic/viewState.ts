@@ -6,7 +6,6 @@ import { collator } from '../../shared/sortKey';
 import { ms } from '../../shared/time';
 import { hasBidOn } from './bid';
 import type { Row } from './rows';
-import { memoizeWeak } from './util';
 
 export type Compare = (a: Row, b: Row) => number;
 
@@ -21,8 +20,6 @@ const randomKey = (id: number) => {
   return k;
 };
 
-const titleKey = memoizeWeak((lot: Lot) => `${lot.itemType ?? ''}\u0000${lot.title}`);
-
 /** Sort options. Ties always fall back to ending soonest. */
 export const SORTS = {
   relevance: { label: 'Best match', compare: (a, b) => b.score - a.score },
@@ -30,11 +27,11 @@ export const SORTS = {
   'newly-listed': { label: 'Newly listed', compare: (a, b) => b.lot.id - a.lot.id },
   'title-asc': {
     label: 'Title A–Z',
-    compare: (a, b) => collator.compare(titleKey(a.lot), titleKey(b.lot)),
+    compare: (a, b) => collator.compare(a.lot.title, b.lot.title),
   },
   'title-desc': {
     label: 'Title Z–A',
-    compare: (a, b) => collator.compare(titleKey(b.lot), titleKey(a.lot)),
+    compare: (a, b) => collator.compare(b.lot.title, a.lot.title),
   },
   'item-type-asc': { label: 'Item type A–Z', compare: () => 0 },
   'brand-model-asc': { label: 'Brand + model A–Z', compare: () => 0 },
