@@ -27,7 +27,7 @@ import { useClosedHistory } from './ClosedBrowse/useClosedHistory';
 import { Icon } from './icons';
 import { Toasts } from './Toasts';
 
-const SEARCH_DEBOUNCE = Duration.from({ milliseconds: 220 });
+const SEARCH_DEBOUNCE = Duration.from({ milliseconds: 400 });
 
 const CLOSED_SORT_ENTRIES: readonly (readonly [ClosedSort, string])[] = [
   ['ended_desc', CLOSED_SORTS.ended_desc],
@@ -40,10 +40,70 @@ const CLOSED_SORT_ENTRIES: readonly (readonly [ClosedSort, string])[] = [
   ['brand_model_asc', CLOSED_SORTS.brand_model_asc],
 ];
 
+function ClosedSearchBox({
+  query,
+  searchDescriptions,
+  inputRef,
+  onCommit,
+  onToggleDescriptions,
+}: {
+  query: string;
+  searchDescriptions: boolean;
+  inputRef: { current: HTMLInputElement | null };
+  onCommit: (q: string) => void;
+  onToggleDescriptions: () => void;
+}) {
+  const [draft, setDraft] = useState(query);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    clearTimeout(timerRef.current);
+    setDraft(query);
+  }, [query]);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const onInput = (text: string) => {
+    setDraft(text);
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => onCommit(text), ms(SEARCH_DEBOUNCE));
+  };
+
+  return (
+    <div class="search-box">
+      <input
+        ref={inputRef}
+        class="search"
+        type="search"
+        placeholder="Search closed lots by title, type, brand, model or ID…"
+        aria-label="Search closed lots"
+        value={draft}
+        onInput={e => onInput(e.currentTarget.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter') {
+            clearTimeout(timerRef.current);
+            onCommit(draft);
+          }
+        }}
+      />
+      <div class="search-toggles">
+        <button
+          type="button"
+          class={`search-toggle ${searchDescriptions ? 'on' : ''}`}
+          aria-pressed={searchDescriptions}
+          title="Also search inside item descriptions"
+          onClick={onToggleDescriptions}
+        >
+          Desc
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Dedicated /closed page for searching, filtering, sorting and inspecting all archived closed lots. */
 export function ClosedBrowsePage() {
   const [nav, setNav] = useState<ClosedBrowseNav>(() => closedNavFromUrl(location.search));
-  const [searchDraft, setSearchDraft] = useState(() => nav.filters.q);
   const [result, setResult] = useState<ClosedBrowseResult | null>(null);
   const [facets, setFacets] = useState<ClosedBrowseFacets | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,7 +111,6 @@ export function ClosedBrowsePage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastFilterKeyRef = useRef<string>('');
   const navRef = useRef(nav);
   navRef.current = nav;
@@ -60,20 +119,14 @@ export function ClosedBrowsePage() {
   const { filters, page, openId } = nav;
 
   const { record: syncHistory, closeLot } = useClosedHistory(navRef, parsed => {
-    clearTimeout(searchTimerRef.current);
     setNav(parsed);
-    setSearchDraft(parsed.filters.q);
   });
 
   const updateFilters = (
     patch: Partial<ClosedBrowseFilters>,
     intent: 'search' | 'other' = 'other',
   ) => {
-    clearTimeout(searchTimerRef.current);
     const nextFilters = { ...navRef.current.filters, ...patch };
-    if (patch.q !== undefined) {
-      setSearchDraft(patch.q);
-    }
     const next: ClosedBrowseNav = { filters: nextFilters, page: 1, openId: null };
     setNav(next);
     syncHistory(next, intent);
@@ -106,22 +159,6 @@ export function ClosedBrowsePage() {
 
   const filterBrand = (brand: string) =>
     updateFilters({ brands: [brand.trim().replace(/\s+/g, ' ').toLowerCase()] });
-
-  const onSearchInput = (text: string) => {
-    setSearchDraft(text);
-    clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = setTimeout(() => {
-      const next: ClosedBrowseNav = {
-        filters: { ...navRef.current.filters, q: text },
-        page: 1,
-        openId: null,
-      };
-      setNav(next);
-      syncHistory(next, 'search');
-    }, ms(SEARCH_DEBOUNCE));
-  };
-
-  useEffect(() => () => clearTimeout(searchTimerRef.current), []);
 
   // Shortcut `/` focuses search outside text inputs.
   useEffect(() => {
@@ -209,33 +246,23 @@ export function ClosedBrowsePage() {
             Closed
           </a>
         </nav>
-        <div class="search-box">
-          <input
-            ref={searchInputRef}
-            class="search"
-            type="search"
-            placeholder="Search closed lots by title, type, brand, model or ID…"
-            aria-label="Search closed lots"
-            value={searchDraft}
-            onInput={e => onSearchInput(e.currentTarget.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') {
-                updateFilters({ q: searchDraft }, 'search');
-              }
-            }}
-          />
-          <div class="search-toggles">
-            <button
-              type="button"
-              class={`search-toggle ${filters.searchDescriptions ? 'on' : ''}`}
-              aria-pressed={filters.searchDescriptions}
-              title="Also search inside item descriptions"
-              onClick={() => updateFilters({ searchDescriptions: !filters.searchDescriptions })}
-            >
-              Desc
-            </button>
-          </div>
-        </div>
+        <ClosedSearchBox
+          query={filters.q}
+          searchDescriptions={filters.searchDescriptions}
+          inputRef={searchInputRef}
+          onCommit={q => {
+            const next: ClosedBrowseNav = {
+              filters: { ...navRef.current.filters, q },
+              page: 1,
+              openId: null,
+            };
+            setNav(next);
+            syncHistory(next, 'search');
+          }}
+          onToggleDescriptions={() =>
+            updateFilters({ searchDescriptions: !filters.searchDescriptions })
+          }
+        />
         <select
           class="sort"
           aria-label="Sort"

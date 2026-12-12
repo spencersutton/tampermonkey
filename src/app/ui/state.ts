@@ -156,19 +156,34 @@ export const pickupName = computed(() => accountPickupName.value || 'Raleigh');
 
 export const storedView = computed(() => initialView(getSetting(KEYS.view)));
 export const searchDraft = signal('');
+const suggestDraft = signal('');
 const committedSearch = computed(() => storedView.value.search);
-const SEARCH_DEBOUNCE = Duration.from({ milliseconds: 200 });
+const SUGGEST_DEBOUNCE = Duration.from({ milliseconds: 150 });
+const SEARCH_DEBOUNCE = Duration.from({ milliseconds: 400 });
+let suggestTimer: ReturnType<typeof setTimeout> | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function setSearchDraft(text: string) {
   searchDraft.value = text;
+  clearTimeout(suggestTimer);
   clearTimeout(searchTimer);
+  if (!text.trim()) {
+    suggestDraft.value = '';
+  } else {
+    suggestTimer = setTimeout(() => {
+      suggestDraft.value = text;
+    }, ms(SUGGEST_DEBOUNCE));
+  }
   searchTimer = setTimeout(() => setView({ search: text }), ms(SEARCH_DEBOUNCE));
 }
 
 export function resetSearch(text: string) {
+  clearTimeout(suggestTimer);
   clearTimeout(searchTimer);
-  searchDraft.value = text;
+  batch(() => {
+    searchDraft.value = text;
+    suggestDraft.value = text;
+  });
 }
 
 export function setView(patch: Partial<ViewState>) {
@@ -354,7 +369,7 @@ export const effectiveSearch = computed(() =>
 /** Typeahead suggestions for the text in the search box. */
 export const suggestions = computed(() =>
   suggest(
-    searchDraft.value,
+    suggestDraft.value,
     filterFacets.value,
     lots.value.values(),
     clock(EVERY_30_SECONDS),

@@ -5,7 +5,7 @@ import type { CustomCategory, HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { matchQuality, stem } from '../../shared/search';
-import { categoryOf, compileCategories, inHiddenCategory } from './categoryTree';
+import { categoryOf, compiledCategories, inHiddenCategory } from './categoryTree';
 import type { Facet, Facets } from './facets';
 import { makeSearch } from './predicates';
 
@@ -102,7 +102,7 @@ export function suggest(
   }
   const words = query.split(' ');
   const hiddenCatSet = hiddenCategories.toSet();
-  const byValue = hiddenCatSet.size ? compileCategories(customCategories).byValue : null;
+  const byValue = hiddenCatSet.size ? compiledCategories(customCategories).byValue : null;
 
   const score = makeSearch({ search: query, searchRegex: false, searchDescriptions }, details);
   const top: { lot: Lot; s: number }[] = [];

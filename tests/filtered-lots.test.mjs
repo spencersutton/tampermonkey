@@ -997,3 +997,51 @@ test('FiltersSection renders My lots as toggleable buttons that clear other filt
   activeBidBtn.props.onClick();
   assert.equal(storedView.value.mine, '');
 });
+
+test('setSearchDraft debounces both typeahead suggestions and committed grid search', async t => {
+  const { resetSearch, searchDraft, setSearchDraft, storedView, suggestions } =
+    await vite.ssrLoadModule('/src/app/ui/state.ts');
+  resetSearch('');
+  const pending = [];
+  let nextTimer = 1;
+  t.mock.method(globalThis, 'setTimeout', (fn, delay) => {
+    const id = nextTimer++;
+    pending.push({ id, fn, delay, cleared: false });
+    return id;
+  });
+  t.mock.method(globalThis, 'clearTimeout', id => {
+    const entry = pending.find(p => p.id === id);
+    if (entry) {
+      entry.cleared = true;
+    }
+  });
+
+  setSearchDraft('drill');
+  assert.equal(searchDraft.value, 'drill');
+  assert.equal(suggestions.value.query, '', 'suggestions do not scan synchronously on keystroke');
+  assert.equal(storedView.value.search, '', 'grid search does not commit synchronously');
+
+  // Fire the shorter typeahead timer first: suggestions update while grid search is still pending.
+  const active = pending.filter(p => !p.cleared).toSorted((a, b) => a.delay - b.delay);
+  assert.equal(active.length, 2);
+  assert.ok(active[0].delay < active[1].delay);
+  active[0].fn();
+  assert.equal(suggestions.value.query, 'drill');
+  assert.equal(suggestions.value.lots.length, 1);
+  assert.equal(storedView.value.search, '');
+
+  // Fire the grid search timer: storedView updates.
+  active[1].fn();
+  assert.equal(storedView.value.search, 'drill');
+
+  // Clearing the input clears suggestions immediately so recent searches can appear without delay.
+  setSearchDraft('');
+  assert.equal(suggestions.value.query, '');
+  assert.equal(storedView.value.search, 'drill');
+
+  // resetSearch syncs both signals immediately and cancels pending timers.
+  resetSearch('rake');
+  assert.equal(searchDraft.value, 'rake');
+  assert.equal(suggestions.value.query, 'rake');
+  assert.ok(pending.every(p => p.cleared || p === active[0] || p === active[1]));
+});

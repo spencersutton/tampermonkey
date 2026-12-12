@@ -104,7 +104,6 @@ function AppSidebar({
   const savedStats = searchStats.value;
   const curClosed = closed.value;
   const curFiltered = filteredOnly.value;
-  const search = searchDraft.value;
   const activeSaved = activeSavedSearch(view, curFiltered);
 
   const updateSaved = (fn: (list: SavedSearch[]) => SavedSearch[]) =>
@@ -114,10 +113,12 @@ function AppSidebar({
     stats: savedStats,
     activeId: activeSaved?.id ?? null,
     canSave: !curFiltered && activeFilterCount({ ...view, newSince: null }) > 0 && !activeSaved,
+    // Read searchDraft inside the callback so only SavedSearchesSection subscribes to typing.
     canUpdate: (s: SavedSearch) =>
       !curFiltered &&
       !curClosed &&
-      (!sameFilters({ ...view, search }, s.view) || view.sort !== normalizeView(s.view).sort),
+      (!sameFilters({ ...view, search: searchDraft.value }, s.view) ||
+        view.sort !== normalizeView(s.view).sort),
     suggestedName: suggestName(view, facets),
     onSave: (name: string) => {
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
