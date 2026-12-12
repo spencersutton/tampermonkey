@@ -104,23 +104,22 @@ export function CategoryEditor({
   const descriptions = lotDescriptions.value;
   const catalogAttrs = useMemo(() => attrGroupsFromLots(lots, descriptions), [lots, descriptions]);
 
+  // Open lots of each item type across the catalog (for item-type chip counters).
+  const typeCounts = useMemo(() => countItemTypes(lots), [lots]);
+
   // Open lots of each item type in the visible categories, sorted most common first.
-  const typeCounts = useMemo(() => {
-    if (!visibleCategories.length) {
-      return countItemTypes(lots);
+  const typeSuggestions = useMemo(() => {
+    let counts = typeCounts;
+    if (visibleCategories.length) {
+      const visible = visibleCategories.toSet();
+      counts = countItemTypes(lots.filter(l => visible.has(categoryOf(l, initial).value)));
     }
-    const visible = visibleCategories.toSet();
-    return countItemTypes(lots.filter(l => visible.has(categoryOf(l, initial).value)));
-  }, [lots, visibleCategories, initial]);
-  const typeSuggestions = useMemo(
-    () =>
-      typeCounts
-        .entries()
-        .toArray()
-        .sortBy(([, n]) => n)
-        .toReversed(),
-    [typeCounts],
-  );
+    return counts
+      .entries()
+      .toArray()
+      .sortBy(([, n]) => n)
+      .toReversed();
+  }, [lots, visibleCategories, initial, typeCounts]);
 
   const customParentOptions = useMemo<ParentOption[]>(
     () =>

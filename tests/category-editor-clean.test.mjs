@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
+import { Component, h, options } from 'preact';
+
 import { createTestServer } from './vite.mjs';
 
+globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
 const {
@@ -13,6 +16,10 @@ const {
   clean,
   removeDraft,
 } = await vite.ssrLoadModule('/src/app/logic/categoryEditor.ts');
+const { CategoryDetailPane } = await vite.ssrLoadModule('/src/app/ui/CategoryDetailPane.tsx');
+const { CategoryEditor } = await vite.ssrLoadModule('/src/app/ui/CategoryEditor.tsx');
+const { applySetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
+const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 
 test('category drafts save id, trimmed names, optional parent, and item types', () => {
   assert.deepEqual(
@@ -146,4 +153,38 @@ test('addTypesToDraft moves item types out of other drafts so lots move to the t
 
   // Adding an already-assigned type is a no-op.
   assert.equal(addTypesToDraft(next, workshop.key, 'drill'), next);
+});
+
+function nodes(node) {
+  if (node == null || typeof node !== 'object') return [];
+  if (Array.isArray(node)) return node.flatMap(nodes);
+  return [node, ...nodes(node.props?.children)];
+}
+
+test('CategoryEditor counts item-type chips across all open lots while scoping suggestions to visibleCategories', t => {
+  applySetting(KEYS.customCategories, [
+    { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
+  ]);
+  const lot = (id, itemType) => ({
+    id,
+    itemType,
+    category: { value: 'tools', label: 'Tools' },
+    title: `${itemType} ${id}`,
+    description: null,
+  });
+  const lots = [lot(1, 'drill'), lot(2, 'drill'), lot(3, 'saw')];
+  const vnode = h(CategoryEditor, {
+    lots,
+    visibleCategories: ['tools'],
+    initialCategory: 'custom:drills',
+    onClose: () => {},
+  });
+  vnode.__c = new Component(vnode.props);
+  vnode.__c.setState = () => {};
+  t.after(() => options.diffed(vnode));
+  options.__r(vnode);
+  const pane = nodes(CategoryEditor(vnode.props)).find(n => n.type === CategoryDetailPane);
+  assert.ok(pane);
+  assert.equal(pane.props.typeCounts.get('drill'), 2);
+  assert.deepEqual(pane.props.typeSuggestions, [['saw', 1]]);
 });
