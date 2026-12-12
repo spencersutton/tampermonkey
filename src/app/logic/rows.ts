@@ -20,8 +20,6 @@ export interface Row {
   pastPct: number | null; // current bid as a share of usual past sold median
   matched: string | null; // regex filter that matched the title or brand
   hidden: boolean;
-  others: Row[]; // listings of the same item folded into this card (best condition, then cheapest, first)
-  cheaper: Row | null; // the cheapest of `others` in a worse condition that costs less than this lot
   score: number; // search relevance (0 without a search)
 }
 
@@ -99,8 +97,6 @@ export function makeRow(lot: Lot, pickup: string, ex: Exclusions): Row {
     pastPct,
     matched,
     hidden: Boolean(ex.hidden[lot.id]),
-    others: [],
-    cheaper: null,
     score: 0,
   };
 }

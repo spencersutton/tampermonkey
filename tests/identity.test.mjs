@@ -49,75 +49,17 @@ const lot = (id, fields = {}) => ({
 const view = (items, changes = {}, details) =>
   computeView(items, { ...DEFAULT_VIEW, ...changes }, 'Raleigh', ex, now, details);
 
-test('lots the server grouped fold into one card; ungrouped lots keep their own', () => {
+test('lots with the same groupId each keep their own card in the catalog view', () => {
   const items = [
     lot(1, { title: 'Cordless drill kit', groupId: 1 }),
     lot(2, { title: 'Cordless drill', groupId: 1 }),
     lot(3, { title: 'Cordless drill', model: 'D-200' }),
   ];
   const result = view(items);
-  assert.equal(result.combined, 1);
-  assert.deepEqual(
-    result.groups.get(1).map(row => row.lot.id),
-    [1, 2],
-  );
-  assert.deepEqual(
-    result.rows.map(row => row.lot.id),
-    [1, 3],
-  );
-});
-
-test('dedupe keeps "[x] lot" item types on their own cards even with a shared groupId', () => {
-  const items = [
-    lot(1, { itemType: 'tool lot', groupId: 1 }),
-    lot(2, { itemType: 'tool lot', groupId: 1 }),
-    lot(3, { itemType: 'drill', groupId: 3 }),
-    lot(4, { itemType: 'drill', groupId: 3 }),
-  ];
-  const result = view(items);
-  assert.equal(result.combined, 1);
   assert.deepEqual(
     result.rows.map(row => row.lot.id),
     [1, 2, 3],
   );
-  assert.equal(result.groups.has(1), false);
-  assert.equal(result.groups.has(2), false);
-});
-
-test('dedupe preserves condition, cost ordering, and independent bid/hidden/filtered cards', () => {
-  const items = [
-    lot(1, { title: 'Expensive kit', current_price: 30, groupId: 1 }),
-    lot(2, { title: 'Cheap tool', current_price: 5, groupId: 1 }),
-    lot(3, { condition: { value: 1, display_name: 'New' } }),
-    lot(4, { has_bid: true, groupId: 1 }),
-    lot(5, { title: 'Hide me', groupId: 1 }),
-    lot(6, { title: 'Excluded item', groupId: 1 }),
-  ];
-  const result = computeView(
-    items,
-    DEFAULT_VIEW,
-    'Raleigh',
-    {
-      ...ex,
-      hidden: { 5: {} },
-      showHidden: true,
-      words: ['Excluded'],
-      filterOn: true,
-    },
-    now,
-  );
-  assert.equal(result.combined, 1);
-  const combined = result.rows.find(row => row.others.length);
-  assert.equal(combined.lot.id, 2);
-  assert.deepEqual(
-    combined.others.map(row => row.lot.id),
-    [1],
-  );
-  assert.deepEqual(
-    result.groups.get(1).map(row => row.lot.id),
-    [2, 1],
-  );
-  assert.equal(result.rows.length, 5);
 });
 
 test('regex filters match the whole brand as well as title words', () => {

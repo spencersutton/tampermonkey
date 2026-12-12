@@ -1,6 +1,7 @@
 import { batch } from '@preact/signals';
 
 import { endsAtMs } from '../../shared/lot';
+import { sameItemListings } from '../logic/grouping';
 import { getLot, lots } from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { BidConfirm } from './BidConfirm';
@@ -10,7 +11,7 @@ import { closeLot } from './history';
 import { ItemTypeEditor } from './ItemType';
 import { LotModal } from './LotModal';
 import {
-  gridCards,
+  exclusionRules,
   gridView,
   modal,
   modalActions,
@@ -28,23 +29,14 @@ import { TypeCategory } from './TypeCategory';
 export function AppDialogs() {
   const curOpenId = openId.value;
   const curModal = modal.value;
-  const result = gridView.value;
-  const allCards = gridCards.value;
+  const allRows = gridView.value.rows;
   const pickup = pickupName.value;
   const now30 = clock(EVERY_30_SECONDS);
   const openLotObj = curOpenId != null ? getLot(curOpenId) : undefined;
   const bidLot = curModal?.kind === 'bid' ? getLot(curModal.req.lotId) : undefined;
-  const openIndex = openLotObj
-    ? allCards.findIndex(
-        c =>
-          c.row.lot.id === openLotObj.id ||
-          (c.group != null &&
-            c.group.index === 0 &&
-            c.group.hiddenRows.some(o => o.lot.id === openLotObj.id)),
-      )
-    : -1;
+  const openIndex = openLotObj ? allRows.findIndex(r => r.lot.id === openLotObj.id) : -1;
   const openAdjacent = (index: number) => {
-    const target = allCards[index];
+    const target = allRows[index];
     if (!target) {
       return;
     }
@@ -53,22 +45,21 @@ export function AppDialogs() {
       if (neededPage > page.peek()) {
         page.value = neededPage;
       }
-      openLot(target.row.lot);
+      openLot(target.lot);
     });
   };
   const onPrev = openIndex > 0 ? () => openAdjacent(openIndex - 1) : undefined;
   const onNext =
-    openIndex >= 0 && openIndex < allCards.length - 1
+    openIndex >= 0 && openIndex < allRows.length - 1
       ? () => openAdjacent(openIndex + 1)
       : undefined;
   const onAfterHideType =
     openIndex >= 0
       ? (type: string) => {
           const needle = type.trim().toLowerCase();
-          const keep = (i: number) =>
-            allCards[i]!.row.lot.itemType?.trim().toLowerCase() !== needle;
+          const keep = (i: number) => allRows[i]!.lot.itemType?.trim().toLowerCase() !== needle;
           let nextIdx = -1;
-          for (let i = openIndex + 1; i < allCards.length; i++) {
+          for (let i = openIndex + 1; i < allRows.length; i++) {
             if (keep(i)) {
               nextIdx = i;
               break;
@@ -90,9 +81,10 @@ export function AppDialogs() {
         }
       : undefined;
   const position =
-    openIndex >= 0 && allCards.length > 1
-      ? { index: openIndex, total: allCards.length }
-      : undefined;
+    openIndex >= 0 && allRows.length > 1 ? { index: openIndex, total: allRows.length } : undefined;
+  const sameItemGroup = openLotObj
+    ? sameItemListings(openLotObj, lots.value.values(), pickup, exclusionRules.value, now30)
+    : undefined;
 
   const openLots = () =>
     lots.value
@@ -106,7 +98,7 @@ export function AppDialogs() {
         <LotModal
           row={rowOf(openLotObj)}
           onClose={closeLot}
-          group={result.groups.get(openLotObj.id)}
+          group={sameItemGroup}
           onPrev={onPrev}
           onNext={onNext}
           onAfterHideType={onAfterHideType}

@@ -8,7 +8,6 @@ import { endsAtMs } from '../../shared/lot';
 import { bidBlocker, hasBidOn, isLeading, overRetail, quickBidAmount } from '../logic/bid';
 import { pastCloseText, pastPrice } from '../logic/catalog';
 import { categorySelection } from '../logic/categories';
-import { GROUP_PREVIEW_LIMIT, type CardGroupInfo } from '../logic/grouping';
 import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
@@ -24,8 +23,6 @@ import { Icon } from './icons';
 import { ItemTypeActions } from './ItemType';
 import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import {
-  collapseGroup,
-  expandGroup,
   filteredOnly,
   filterFacets,
   modalActions,
@@ -77,32 +74,18 @@ function addConditionFilter(value: number) {
 
 interface Props {
   row: Row;
-  group?: CardGroupInfo | null | undefined;
   isNew?: boolean;
 }
 
 /** One lot in the grid: image, title, price, total, time left and actions. */
-export const LotCard = memo(function LotCard({ row, group = null, isNew }: Props) {
+export const LotCard = memo(function LotCard({ row, isNew }: Props) {
   const { lot, matched, hidden, category } = row;
   const href = lotHref(lot.auction_period, lot.id);
   const dim = !filteredOnly.value && Boolean(matched) && !hidden;
   const dimHidden = !filteredOnly.value && hidden;
-  const unfolded = group != null && !group.collapsed;
-  const cardClasses = [
-    'card',
-    dim ? 'dim' : '',
-    dimHidden ? 'dim-hidden' : '',
-    unfolded ? 'card-grouped' : '',
-    unfolded && group.index === 0 ? 'card-group-first' : '',
-    unfolded && group.index === group.visible - 1 ? 'card-group-last' : '',
-    unfolded && group.alt ? 'card-group-alt' : '',
-  ]
+  const cardClasses = ['card', dim ? 'dim' : '', dimHidden ? 'dim-hidden' : '']
     .filter(Boolean)
     .join(' ');
-  const showCheaper =
-    row.cheaper != null &&
-    (group == null || group.hiddenRows.some(r => r.lot.id === row.cheaper!.lot.id));
-  const showExpandMore = unfolded && group.hidden > 0 && group.index === group.visible - 1;
   const [imgIdx, setImgIdx] = useState(0);
   const images = lot.images;
   const idx = images.length ? ((imgIdx % images.length) + images.length) % images.length : 0;
@@ -174,7 +157,6 @@ export const LotCard = memo(function LotCard({ row, group = null, isNew }: Props
         <div class="media-tr">
           {isNew && <span class="pill pill-new">New</span>}
           <CardQuantity lot={lot} />
-          {group && <GroupBadge group={group} />}
           <WatchStar lot={lot} />
           <StandingBadge lot={lot} />
         </div>
@@ -243,8 +225,6 @@ export const LotCard = memo(function LotCard({ row, group = null, isNew }: Props
             {retail}
           </div>
           {lot.pastCloses && <PastCloses row={row} onOpen={open} />}
-          {showCheaper && row.cheaper && <CheaperNote lead={row} cheaper={row.cheaper} />}
-          {showExpandMore && <GroupMoreButton group={group} />}
         </div>
       </div>
     </article>
@@ -261,93 +241,6 @@ function CardQuantity({ lot }: { lot: Lot }) {
     <span class="pill pill-qty" title={`Quantity: ${format.num(qty)}`}>
       Qty {format.num(qty)}
     </span>
-  );
-}
-
-function hiddenLotsSummary(rows: readonly Row[]): string {
-  return rows
-    .map(
-      r =>
-        `${format.money(r.total)} total · ${r.lot.condition.display_name} · ${r.lot.location.name} · ends ${format.shortTime(endsAtMs(r.lot))}`,
-    )
-    .join('\n');
-}
-
-/**
- * Group badge on the card image: "+N more" expand toggle when collapsed, or "i of N" when unfolded
- * (clickable to collapse on the first card, and on the last card of a large expanded group).
- */
-function GroupBadge({ group }: { group: CardGroupInfo }) {
-  if (group.collapsed) {
-    const list = hiddenLotsSummary(group.hiddenRows);
-    return (
-      <button
-        type="button"
-        class="pill pill-dupes"
-        aria-expanded={false}
-        title={`Expand ${format.plural(group.hidden, 'more listing')} of this item:\n${list}`}
-        onClick={e => expandGroup(group.id, e.currentTarget)}
-      >
-        +{group.hidden} more
-        <Icon name="expandMore" size={14} />
-      </button>
-    );
-  }
-  const label = `${group.index + 1} of ${group.total}`;
-  const canCollapse =
-    group.index === 0 ||
-    (group.hidden === 0 && group.total > GROUP_PREVIEW_LIMIT && group.index === group.visible - 1);
-  if (canCollapse) {
-    return (
-      <button
-        type="button"
-        class="pill pill-group-pos pill-group-toggle"
-        aria-expanded={true}
-        title={`Collapse ${format.plural(group.total, 'grouped listing')}`}
-        onClick={e => collapseGroup(group.id, e.currentTarget)}
-      >
-        {label}
-        <Icon name="expandMore" size={14} />
-      </button>
-    );
-  }
-  return <span class="pill pill-group-pos">{label}</span>;
-}
-
-/** Inline expand button at the bottom of the last previewed card in a large group. */
-function GroupMoreButton({ group }: { group: CardGroupInfo }) {
-  const list = hiddenLotsSummary(group.hiddenRows);
-  return (
-    <button
-      type="button"
-      class="card-group-more"
-      aria-expanded={false}
-      title={`${format.plural(group.hidden, 'more listing')} in this group:\n${list}`}
-      onClick={e => expandGroup(group.id, e.currentTarget)}
-    >
-      Show {format.plural(group.hidden, 'more listing')}
-      <Icon name="expandMore" size={15} />
-    </button>
-  );
-}
-
-/**
- * "Used for ≈ $9 total (save $4)": the same item listed cheaper in a worse condition; opens that
- * lot.
- */
-function CheaperNote({ lead, cheaper }: { lead: Row; cheaper: Row }) {
-  const condition = cheaper.lot.condition.display_name;
-  const where = cheaper.lot.location.name;
-  return (
-    <button
-      type="button"
-      class="card-cheaper"
-      title={`Same item, ${condition.toLowerCase()}: ${format.dollars(cheaper.lot.current_price)} bid at ${where}, ends ${format.shortTime(endsAtMs(cheaper.lot))}`}
-      onClick={() => openLot(cheaper.lot)}
-    >
-      {condition} for <b>≈ {format.money(cheaper.total)}</b> total (save{' '}
-      {format.money(lead.total - cheaper.total)})
-    </button>
   );
 }
 

@@ -17,7 +17,6 @@ import { categorySelection } from '../logic/categories';
 import { categoryParent } from '../logic/categoryTree';
 import { pinnedAttrsForCategories } from '../logic/categoryTree';
 import { computeFacets, contextualFacets } from '../logic/facets';
-import { flattenGridCards, sliceGridCards, type GroupExpandState } from '../logic/grouping';
 import type { ClosedSection } from '../logic/history';
 import { makeRow } from '../logic/rows';
 import { savedSearchStats } from '../logic/savedSearches';
@@ -375,39 +374,7 @@ export function rememberSearch(text: string) {
   }
 }
 
-/** Per-group expand/collapse overrides keyed by stable group id. */
-export const groupOverrides = signal<ReadonlyMap<number, GroupExpandState>>(new Map());
-/** Whether multi-lot groups default to collapsed (1 card) instead of unfolded. */
-export const groupsDefaultCollapsed = signal(false);
-
-export function expandGroup(id: number, from?: EventTarget | null) {
-  keepScrollAnchor(from, () => {
-    const next = new Map(groupOverrides.peek());
-    next.set(id, 'expanded');
-    groupOverrides.value = next;
-  });
-}
-
-export function collapseGroup(id: number, from?: EventTarget | null) {
-  keepScrollAnchor(from, () => {
-    const next = new Map(groupOverrides.peek());
-    next.set(id, 'collapsed');
-    groupOverrides.value = next;
-  });
-}
-
-export function setAllGroupsCollapsed(collapsed: boolean) {
-  batch(() => {
-    groupsDefaultCollapsed.value = collapsed;
-    groupOverrides.value = new Map();
-  });
-}
-
-/** Flattened grid cards with multi-lot groups unfolded contiguously according to expand state. */
-export const gridCards = computed(() =>
-  flattenGridCards(gridView.value.rows, groupOverrides.value, groupsDefaultCollapsed.value),
-);
-export const shownCards = computed(() => sliceGridCards(gridCards.value, page.value * PAGE_SIZE));
+export const shownRows = computed(() => gridView.value.rows.slice(0, page.value * PAGE_SIZE));
 export const rowOf = (lot: Lot) => makeRow(lot, pickupName.value, exclusionRules.value);
 
 // Saved searches and visit tracking

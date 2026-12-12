@@ -37,7 +37,6 @@ import {
   closed,
   filteredOnly,
   filteredPattern,
-  gridCards,
   includeExcluded,
   openFiltered,
   modalActions,
@@ -48,14 +47,13 @@ import {
   page,
   pickupName,
   searchStats,
-  setAllGroupsCollapsed,
   setView,
   sidebarOpen,
   storedView,
   totalNew,
   searchDraft,
   resetSearch,
-  shownCards,
+  shownRows,
 } from './state';
 import { Toasts } from './Toasts';
 import { observeEnd } from './viewport';
@@ -228,8 +226,7 @@ function excludedMatchLabel({ total, filtered, hidden }: ExcludedMatches): strin
 function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null } }) {
   const view = storedView.value;
   const result = gridView.value;
-  const allCards = gridCards.value;
-  const visibleCards = shownCards.value;
+  const visibleRows = shownRows.value;
   const curFiltered = filteredOnly.value;
   const titleLines = getSetting(KEYS.titleLines);
   const activeSaved = activeSavedSearch(view, curFiltered);
@@ -250,10 +247,7 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
     includeExcluded.value && activeFilterCount(view) > 0 && !curFiltered && !view.mine;
   const hasExcludedMatches = result.excludedMatches.total > 0;
   const excludedLabel = hasExcludedMatches ? excludedMatchLabel(result.excludedMatches) : '';
-  const totalLots = result.rows.length + result.combined;
-  const groupCount = result.rows.filter(r => r.others.length > 0).length;
-  const hiddenInGroups = totalLots - allCards.length;
-  const anyUnfolded = allCards.some(c => c.group != null && !c.group.collapsed);
+  const totalLots = result.rows.length;
 
   // Kept mounted under the Won / Lost page so its scroll observers keep working.
   return (
@@ -285,25 +279,6 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
           )}
           {result.filteredOut > 0 && (
             <span class="muted"> · {format.num(result.filteredOut)} outside filters</span>
-          )}
-          {groupCount > 0 && (
-            <span class="muted">
-              {' '}
-              · {format.plural(groupCount, 'group')}
-              {hiddenInGroups > 0 && ` (${format.num(hiddenInGroups)} collapsed)`}
-            </span>
-          )}
-          {groupCount > 0 && (
-            <>
-              {' '}
-              <button
-                type="button"
-                class="btn-text groups-toggle"
-                onClick={() => setAllGroupsCollapsed(anyUnfolded)}
-              >
-                {anyUnfolded ? 'Collapse groups' : 'Expand groups'}
-              </button>
-            </>
           )}
         </span>
         {(hasExcludedMatches || view.newSince != null || freshMatches > 0) && (
@@ -356,13 +331,13 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
         class={`grid ${titleLines ? '' : 'full-titles'}`}
         style={titleLines ? { '--title-lines': titleLines } : undefined}
       >
-        {visibleCards.map(({ row, group }) => (
-          <LotCard key={row.lot.id} row={row} group={group} isNew={isNew(row.lot)} />
+        {visibleRows.map(row => (
+          <LotCard key={row.lot.id} row={row} isNew={isNew(row.lot)} />
         ))}
       </div>
 
       <div ref={observeEnd} />
-      {visibleCards.length < allCards.length && <p class="grid-more muted">Loading more lots…</p>}
+      {visibleRows.length < result.rows.length && <p class="grid-more muted">Loading more lots…</p>}
     </div>
   );
 }

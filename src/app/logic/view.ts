@@ -1,12 +1,11 @@
-// Catalog view: filters, combines and sorts the cached catalog locally for the
-// grid, with counts for the status line and sidebar.
+// Catalog view: filters and sorts the cached catalog locally for the grid, with
+// counts for the status line and sidebar.
 
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { buildVocabulary, correctQuery } from '../../shared/search';
 import { collator } from '../../shared/sortKey';
 import { emptyCounts, tallyRow, type FacetCounts } from './facets';
-import { combineDuplicates } from './grouping';
 import { docOf, itemIdentity } from './lotDetails';
 import { makePredicates, type Dim } from './predicates';
 import { lotMatcher, makeRow, type Exclusions, type Row } from './rows';
@@ -26,13 +25,11 @@ export interface ViewResult {
   filteredOut: number; // open lots dropped by the view's own filters
   matchCounts: Map<string, number>; // open lots each regex filter matches
   typeMatchCounts: Map<string, number>; // open lots each item type filter matches
-  combined: number; // listings folded into another card as duplicates
-  groups: Map<number, Row[]>; // lot id -> every listing in its group (cheapest first)
   facetCounts: FacetCounts;
   correctedSearch: string | null; // the search actually run when the typed one matched nothing
 }
 
-/** Filter, combine and sort the catalog for the grid, with counts for the status line and sidebar. */
+/** Filter and sort the catalog for the grid, with counts for the status line and sidebar. */
 export function computeView(
   lots: Iterable<Lot>,
   view: ViewState,
@@ -182,8 +179,6 @@ export function computeView(
     }
   }
 
-  const { cards, groups } = combineDuplicates(rows);
-
   let compare: Compare;
   if (view.sort === 'brand-model-asc' || view.sort === 'item-type-asc') {
     const tidy = (s: Nullable<string>) => (s ?? '').trim().replace(/\s+/g, ' ');
@@ -219,17 +214,15 @@ export function computeView(
     compare = SORTS[view.sort].compare;
   }
 
-  cards.sort((a, b) => compare(a, b) || endsAtMs(a.lot) - endsAtMs(b.lot) || a.lot.id - b.lot.id);
+  rows.sort((a, b) => compare(a, b) || endsAtMs(a.lot) - endsAtMs(b.lot) || a.lot.id - b.lot.id);
   return {
-    rows: cards,
+    rows,
     open,
     removed,
     excludedMatches,
     filteredOut: candidates.length - rows.length,
     matchCounts,
     typeMatchCounts,
-    combined: rows.length - cards.length,
-    groups,
     facetCounts: counts,
     correctedSearch,
   };

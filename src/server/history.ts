@@ -11,8 +11,9 @@
 // Each open lot gets `pastCloses`: how many closed lots match it and the most
 // recent few of them, so a card can show what the item usually goes for.
 // GET /api/history?id=N lists every match for the lot popup. Open lots listing
-// the same item get a shared `groupId`, which the app folds into one card, and
-// the site's Won/Lost pages get `relisted`: open lots matching each closed one.
+// the same item get a shared `groupId`, which the lot popup uses to list other
+// listings of the same item, and the site's Won/Lost pages get `relisted`: open
+// lots matching each closed one.
 
 import { ItemIndex, setGroups } from '../shared/identity';
 import { endsAtMs, type PastClose, type RawLotDetail } from '../shared/lot';

@@ -85,7 +85,7 @@ committing.
   barrel: `viewState.ts` (ViewState, SORTS/ENDING/MINE, normalizeView),
   `rows.ts` (Row, makeRow), `lotDetails.ts` (detail-cache-aware brand /
   description / attrs / search doc), `predicates.ts` (makeMatcher, makeSearch),
-  `facets.ts`, `grouping.ts` (duplicate folding, grid cards), `view.ts`
+  `facets.ts`, `grouping.ts` (same-item listings for the lot detail popup), `view.ts`
   (computeView only) and `savedSearches.ts`. Custom-category hierarchy helpers
   (`customCategoryValue`, `categoryPath`, `categoryOf`, `categoriesByValue`,
   ...) live in `categoryTree.ts`, which imports no other view module; the

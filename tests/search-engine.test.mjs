@@ -240,7 +240,7 @@ test('typeahead suggests matching item types, brands, categories and top lots', 
       ['pressure washer hose', 1],
     ],
   );
-  assert.equal(s.lots.length, 3, 'one lot per duplicate group, hidden lots left out');
+  assert.equal(s.lots.length, 4, 'top matching lots, hidden lots left out');
   assert.ok(!s.lots.some(l => l.title === 'Hidden washer'));
   assert.deepEqual(
     suggest('ryo', facets, items, now, {}).brands.map(f => f.label),
@@ -248,31 +248,6 @@ test('typeahead suggests matching item types, brands, categories and top lots', 
   );
   assert.deepEqual(suggest('brand:ryobi', facets, items, now, {}).lots, []);
   assert.deepEqual(suggest('  ', facets, items, now, {}).types, []);
-});
-
-test('a combined card leads with the best condition and notes a cheaper worse one', () => {
-  const cond = (value, label) => ({ condition: { value, display_name: label } });
-  const items = [
-    lot('Drill as-is', { ...cond(4, 'As-is'), current_price: 2, groupId: 1 }),
-    lot('Drill used', { ...cond(3, 'Used'), current_price: 5, groupId: 1 }),
-    lot('Drill like new', { ...cond(2, 'Like New'), current_price: 30, groupId: 1 }),
-    lot('Drill new', { ...cond(1, 'New'), current_price: 40, groupId: 1 }),
-    lot('Drill new cheap', { ...cond(1, 'New'), current_price: 35, groupId: 1 }),
-  ];
-  const [card] = run(items).rows;
-  assert.equal(card.lot.title, 'Drill new cheap', 'New first, cheapest within it');
-  assert.deepEqual(
-    card.others.map(r => r.lot.title),
-    ['Drill new', 'Drill like new', 'Drill used', 'Drill as-is'],
-  );
-  assert.equal(card.cheaper.lot.title, 'Drill as-is', 'the cheapest worse-condition listing');
-
-  const [alone] = run([
-    lot('Saw new', { ...cond(1, 'New'), current_price: 10, groupId: 7 }),
-    lot('Saw used', { ...cond(3, 'Used'), current_price: 15, groupId: 7 }),
-  ]).rows;
-  assert.equal(alone.lot.title, 'Saw new');
-  assert.equal(alone.cheaper, null, 'no note when the worse condition costs more');
 });
 
 test('contextual attributes stay hidden when unfiltered and surface with natural sort and disjunctive counts when narrowed', () => {

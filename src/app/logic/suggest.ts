@@ -1,7 +1,6 @@
 // Typeahead for the search box: item types, brands and categories whose names
 // match what's being typed, plus the best-matching lots, like a shop's search
 // dropdown.
-import { isLotItemType } from '../../shared/itemtype';
 import type { CustomCategory, HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
@@ -124,20 +123,7 @@ export function suggest(
     top.push({ lot, s });
   }
   top.sort((a, b) => b.s - a.s || endsAtMs(a.lot) - endsAtMs(b.lot) || a.lot.id - b.lot.id);
-  // One card per duplicate group.
-  const seen = new Set<number>();
-  const best: Lot[] = [];
-  for (const { lot } of top) {
-    const group = isLotItemType(lot.itemType) ? lot.id : (lot.groupId ?? lot.id);
-    if (seen.has(group)) {
-      continue;
-    }
-    seen.add(group);
-    best.push(lot);
-    if (best.length === MAX_LOTS) {
-      break;
-    }
-  }
+  const best = top.slice(0, MAX_LOTS).map(({ lot }) => lot);
 
   return {
     query,
