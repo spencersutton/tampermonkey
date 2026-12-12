@@ -65,9 +65,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+.modal-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
 .modal-close {
   margin-left: auto;
   background: var(--paper);
+}
+
+.modal-bar-actions + .modal-close {
+  margin-left: 0;
 }
 
 .modal-grid {
@@ -148,7 +159,7 @@
   margin-bottom: 6px;
 }
 
-.modal-info .btn-text[aria-pressed='true'] svg {
+.modal .btn-text[aria-pressed='true'] svg {
   color: #d49a00;
 }
 

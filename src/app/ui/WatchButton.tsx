@@ -12,11 +12,13 @@ export function WatchButton({ lot, onToggle }: { lot: Lot; onToggle?: (() => voi
       type="button"
       class="btn btn-text"
       aria-pressed={lot.is_watchlisted}
+      title={lot.is_watchlisted ? 'Remove from watchlist (w)' : 'Add to watchlist (w)'}
+      aria-keyshortcuts="w"
       disabled={pending}
       onClick={() => (onToggle ? onToggle() : void toggleWatch(lot.id))}
     >
       <Icon name={lot.is_watchlisted ? 'star' : 'starBorder'} />{' '}
-      {lot.is_watchlisted ? 'On watchlist' : 'Add to watchlist'}
+      {lot.is_watchlisted ? 'Watchlisted' : 'Watch'}
     </button>
   );
 }

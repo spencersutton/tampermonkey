@@ -265,6 +265,21 @@ function LotContent({
       ignoreRepeat
       siteHref={lotHref(lot.auction_period, lot.id)}
       onKey={onKey}
+      barActions={
+        <>
+          <WatchButton lot={lot} onToggle={handleToggleWatch} />
+          <button
+            type="button"
+            class="btn btn-text"
+            title={row.hidden ? 'Unhide lot (h)' : 'Hide lot (h)'}
+            aria-keyshortcuts="h"
+            onClick={handleToggleHide}
+          >
+            <Icon name={row.hidden ? 'visibility' : 'visibilityOff'} />{' '}
+            {row.hidden ? 'Unhide' : 'Hide'}
+          </button>
+        </>
+      }
     >
       <div class="modal-grid">
         <Gallery
@@ -369,17 +384,6 @@ function LotContent({
             >
               Open on Triangle Liquidators <Icon name="open" size={16} />
             </a>
-            <WatchButton lot={lot} onToggle={handleToggleWatch} />
-            <button
-              type="button"
-              class="btn btn-text"
-              title={row.hidden ? 'Unhide lot (h)' : 'Hide lot (h)'}
-              aria-keyshortcuts="h"
-              onClick={handleToggleHide}
-            >
-              <Icon name={row.hidden ? 'visibility' : 'visibilityOff'} />{' '}
-              {row.hidden ? 'Unhide' : 'Hide'}
-            </button>
           </div>
 
           {group && group.length > 1 && (

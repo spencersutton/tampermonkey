@@ -33,6 +33,8 @@ interface ShellProps {
   siteHref?: string | null | undefined;
   /** Further letter shortcuts, after the shared ones. */
   onKey?: ((e: KeyboardEvent) => void) | undefined;
+  /** Extra action controls rendered in the sticky top bar before the close button. */
+  barActions?: ComponentChildren;
   children: ComponentChildren;
 }
 
@@ -62,6 +64,7 @@ export function LotDialogShell({
   ignoreRepeat = false,
   siteHref,
   onKey,
+  barActions,
   children,
 }: ShellProps) {
   const onKeyDown = (e: KeyboardEvent) => {
@@ -128,6 +131,7 @@ export function LotDialogShell({
             </button>
           </div>
         )}
+        {barActions && <div class="modal-bar-actions">{barActions}</div>}
         <button type="button" class="icon-btn modal-close" aria-label="Close" onClick={onClose}>
           <Icon name="close" size={22} />
         </button>
