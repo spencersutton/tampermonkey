@@ -43,7 +43,11 @@ function setup(categories, selected) {
     },
   ]);
   const saves = [];
-  setSaveHook((key, value) => saves.push([key, value]));
+  saves.calls = 0;
+  setSaveHook(entries => {
+    saves.calls++;
+    saves.push(...entries);
+  });
   return saves;
 }
 
@@ -70,6 +74,7 @@ test('renames and deletions update current and saved filters without changing ot
     saves.map(([key]) => key),
     [KEYS.customCategories, KEYS.view, KEYS.savedSearches],
   );
+  assert.equal(saves.calls, 1); // one request, so other devices get every change together
   assert.equal(storage.has(`tlx:${KEYS.savedSearches}`), false);
 });
 

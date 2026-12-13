@@ -420,6 +420,38 @@ describe('settings and sessions', () => {
     expect(await store.setting(KEYS.words)).toBeUndefined();
   });
 
+  test('a batch of patches saves every key under one revision, or none', async () => {
+    const store = await db.openStore();
+    await store.putSetting('a', 1);
+    const res = await store.patchSettings([
+      [KEYS.words, { value: ['saw'] }],
+      [KEYS.hiddenCategories, { put: [['tools', 'tools']], remove: [] }],
+      ['view', { value: { search: 'x' } }],
+    ]);
+    expect(res).toEqual({
+      rev: 2,
+      values: { [KEYS.words]: ['saw'], [KEYS.hiddenCategories]: ['tools'], view: { search: 'x' } },
+    });
+    expect(Object.keys((await store.settings(1)).values).toSorted()).toEqual(
+      [KEYS.hiddenCategories, KEYS.words, 'view'].toSorted(),
+    );
+    await expect(
+      store.patchSettings(
+        [
+          ['b', { value: 2 }],
+          [KEYS.words, { value: 'bad' }],
+        ],
+        (key, v) => {
+          if (key === KEYS.words && !Array.isArray(v)) {
+            throw new Error('rejected');
+          }
+        },
+      ),
+    ).rejects.toThrow('rejected');
+    expect(await store.setting('b')).toBeUndefined();
+    expect(await store.settingsRev()).toBe(2);
+  });
+
   test('filterWords is stored in its own filter_words table with revision tracking', async () => {
     const store = await db.openStore();
     expect(await store.setting(KEYS.words)).toBeUndefined();

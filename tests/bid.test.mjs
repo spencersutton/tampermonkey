@@ -11,7 +11,7 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { maxBidError, overRetail } = await vite.ssrLoadModule('/src/app/logic/bid.ts');
+const { maxBidError, newlyOutbid, overRetail } = await vite.ssrLoadModule('/src/app/logic/bid.ts');
 const { parseNum } = await vite.ssrLoadModule('/src/app/logic/util.ts');
 
 test('amounts parse only when typed exactly, so typos are refused rather than misread', () => {
@@ -88,4 +88,27 @@ test('the confirm dialog focuses Cancel and refuses amounts over retail', async 
   const placeOver = over.buttons.find(b => String(b.props.children).startsWith('Place'));
   assert.equal(placeOver.props['aria-disabled'], 'true');
   assert.ok(over.all.some(n => n.props?.class === 'error'));
+});
+
+test('a catalog update alerts only for lots that went from winning to outbid', () => {
+  const lot = (id, standing) => rawLot({ id, has_bid: standing != null, your_standing: standing });
+  const winning = { is_leading: true, your_max_bid: 10 };
+  const losing = { is_leading: false, your_max_bid: 10 };
+  const before = new Map([
+    [1, lot(1, winning)],
+    [2, lot(2, losing)],
+    [3, lot(3, winning)],
+    [4, lot(4, winning)],
+  ]);
+  const after = new Map([
+    [1, lot(1, losing)], // outbid
+    [2, lot(2, losing)], // already outbid
+    [3, lot(3, winning)], // still winning
+    [4, lot(4, null)], // logged out
+    [5, lot(5, losing)], // new to this tab
+  ]);
+  assert.deepEqual(
+    newlyOutbid(before, after, [1, 2, 3, 4, 5]).map(l => l.id),
+    [1],
+  );
 });

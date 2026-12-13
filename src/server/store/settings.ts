@@ -373,7 +373,13 @@ export class SettingsStore extends SessionStore {
 
   /** Replace a setting's whole value and return the new settings revision. */
   async putSetting(key: string, value: unknown): Promise<number> {
-    return this.serializeSettings(() => this.tx(tx => this.writeSetting(key, value, tx)));
+    return this.serializeSettings(() =>
+      this.tx(async tx => {
+        const rev = await this.nextCounter('settingsRev', tx);
+        await this.writeSetting(key, value, rev, tx);
+        return rev;
+      }),
+    );
   }
 
   /**
@@ -385,18 +391,40 @@ export class SettingsStore extends SessionStore {
     patch: SettingPatch,
     check: (value: unknown) => void = () => {},
   ): Promise<{ rev: number; value: unknown }> {
+    const { rev, values } = await this.patchSettings([[key, patch]], (_, value) => check(value));
+    return { rev, value: values[key] };
+  }
+
+  /**
+   * Apply changes to several settings in one transaction under a single new revision, so another
+   * device syncs all of them or none. `check` sees each merged value and may throw to reject the
+   * whole batch. Returns the revision and the values as saved.
+   */
+  async patchSettings(
+    patches: readonly (readonly [string, SettingPatch])[],
+    check: (key: string, value: unknown) => void = () => {},
+  ): Promise<{ rev: number; values: Record<string, unknown> }> {
     return this.serializeSettings(() =>
       this.tx(async tx => {
-        const value = applySettingPatch(key, await this.setting(key, tx), patch);
-        check(value);
-        const rev = await this.writeSetting(key, value, tx);
-        return { rev, value: await this.setting(key, tx) };
+        const merged = new Map<string, unknown>();
+        for (const [key, patch] of patches) {
+          const base = merged.has(key) ? merged.get(key) : await this.setting(key, tx);
+          const value = applySettingPatch(key, base, patch);
+          check(key, value);
+          merged.set(key, value);
+        }
+        const rev = await this.nextCounter('settingsRev', tx);
+        const values: Record<string, unknown> = {};
+        for (const [key, value] of merged) {
+          await this.writeSetting(key, value, rev, tx);
+          values[key] = await this.setting(key, tx);
+        }
+        return { rev, values };
       }),
     );
   }
 
-  private async writeSetting(key: string, value: unknown, q: Queryable): Promise<number> {
-    const rev = await this.nextCounter('settingsRev', q);
+  private async writeSetting(key: string, value: unknown, rev: number, q: Queryable) {
     const table = this.tableSettings()[key];
     if (table) {
       await table.write(value, q);
@@ -409,6 +437,5 @@ export class SettingsStore extends SessionStore {
         q,
       );
     }
-    return rev;
   }
 }

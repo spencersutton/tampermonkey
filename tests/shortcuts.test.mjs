@@ -42,7 +42,7 @@ const nodes = v => {
 function attachShortcuts(t, view = DEFAULT_VIEW) {
   applySetting(KEYS.view, view);
   const saves = [];
-  setSaveHook((key, value) => saves.push([key, value]));
+  setSaveHook(entries => saves.push(...entries));
   let listener = null;
   let searchEl = null;
   const ownerDocument = {

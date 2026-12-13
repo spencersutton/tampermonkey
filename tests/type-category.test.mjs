@@ -120,7 +120,7 @@ function dialog(t, categories, item = lot(), lots = [item]) {
   applySetting(KEYS.view, null);
   applySetting(KEYS.savedSearches, []);
   const saves = [];
-  setSaveHook((key, value) => saves.push([key, value]));
+  setSaveHook(entries => saves.push(...entries));
   let closed = false;
   const vnode = h(TypeCategory, {
     lot: item,

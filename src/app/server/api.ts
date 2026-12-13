@@ -16,11 +16,12 @@ const API_TIMEOUT = 30_000;
 
 const LOGGED_OUT = 'You’re logged out. Log in, then try again.';
 
-/** GET a JSON endpoint through authedFetch. */
+/** GET a JSON endpoint through authedFetch, giving up after API_TIMEOUT. */
 async function get<T>(path: string, signal?: AbortSignal, prefix = BASE): Promise<T> {
+  const timeoutSignal = AbortSignal.timeout(API_TIMEOUT);
   const res = await authedFetch(prefix + path, {
     headers: { Accept: 'application/json' },
-    ...(signal === undefined ? {} : { signal }),
+    signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
   });
   if (!res.ok) {
     throw new Error(`${res.status} ${res.statusText || 'error'} for ${path}`);
@@ -173,10 +174,13 @@ export const fetchServerSettings = (since = 0) =>
     since > 0 ? `/api/settings?since=${since}` : '/api/settings',
   );
 
-/** Merge a change into a shared setting; replies with the value the server now holds. */
-export const patchServerSetting = (key: string, patch: SettingPatch) =>
-  callServer<{ rev?: number; value?: unknown }>('PUT', `/api/settings/${encodeURIComponent(key)}`, {
-    patch,
+/**
+ * Merge changes into shared settings in one transaction (one revision); replies with the values the
+ * server now holds.
+ */
+export const patchServerSettings = (patches: Record<string, SettingPatch>) =>
+  callServer<{ rev?: number; values?: Record<string, unknown> }>('PUT', '/api/settings', {
+    patches,
   });
 
 /** Read persisted item metadata without asking the site or returning stale auction state. */

@@ -2,7 +2,7 @@ import { KEYS, type CustomCategory } from '../../shared/keys';
 import { computeCategoryUpdates } from '../logic/categoryUpdates';
 import { computeFacets } from '../logic/facets';
 import { lots } from './catalog';
-import { getSetting, setSetting } from './settings';
+import { getSetting, setSettings, type Key } from './settings';
 
 /** Save categories and update filters for renamed or removed categories. */
 export function saveCustomCategories(
@@ -26,17 +26,19 @@ export function saveCustomCategories(
     facets,
   );
 
-  setSetting(KEYS.customCategories, categories);
+  const entries: [Key, unknown][] = [[KEYS.customCategories, categories]];
   if (updates.lastCategory !== undefined) {
-    setSetting(KEYS.lastCategory, updates.lastCategory);
+    entries.push([KEYS.lastCategory, updates.lastCategory]);
   }
   if (updates.view !== undefined) {
-    setSetting(KEYS.view, updates.view);
+    entries.push([KEYS.view, updates.view]);
   }
   if (updates.savedSearches !== undefined) {
-    setSetting(KEYS.savedSearches, updates.savedSearches);
+    entries.push([KEYS.savedSearches, updates.savedSearches]);
   }
   if (updates.hiddenCategories !== undefined) {
-    setSetting(KEYS.hiddenCategories, updates.hiddenCategories);
+    entries.push([KEYS.hiddenCategories, updates.hiddenCategories]);
   }
+  // One request, so another device never sees the categories without the filters that follow them.
+  setSettings(entries);
 }

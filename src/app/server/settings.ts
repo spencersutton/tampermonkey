@@ -1,6 +1,6 @@
 // Reactive access to settings. Shared settings live only on the server;
 // browser-only UI settings use localStorage.
-import { signal, type Signal } from '@preact/signals';
+import { batch, signal, type Signal } from '@preact/signals';
 
 import { DEFAULT_SYNC_MINUTES, DEFAULT_TITLE_LINES } from '../../shared/constants';
 import { KEYS, SERVER_KEYS, type CustomCategory, type HiddenLot } from '../../shared/keys';
@@ -75,9 +75,13 @@ export function getSetting<K extends Key>(key: K): Value<K> {
   return setting(key).value as Value<K>;
 }
 
-/** Called with every setting saved here (source.ts persists shared ones to the server). */
-let onSave: (key: Key, value: unknown) => void = () => {};
-export const setSaveHook = (fn: (key: Key, value: unknown) => void) => void (onSave = fn);
+type SaveHook = (entries: readonly (readonly [Key, unknown])[]) => void;
+/**
+ * Called with the settings each save changes here (source.ts persists shared ones to the server,
+ * one request per call).
+ */
+let onSave: SaveHook = () => {};
+export const setSaveHook = (fn: SaveHook) => void (onSave = fn);
 
 /** Store a setting without calling the save hook (for values from the server). */
 export function applySetting<K extends Key>(key: K, value: Value<K>) {
@@ -88,7 +92,18 @@ export function applySetting<K extends Key>(key: K, value: Value<K>) {
 /** Save a setting. */
 export function setSetting<K extends Key>(key: K, value: Value<K>) {
   applySetting(key, value);
-  onSave(key, value);
+  onSave([[key, value]]);
+}
+
+/** Save several settings together, so shared ones reach the server (and other devices) at once. */
+export function setSettings(entries: readonly (readonly [Key, unknown])[]) {
+  batch(() => {
+    for (const [key, value] of entries) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      applySetting(key, value as never);
+    }
+  });
+  onSave(entries);
 }
 
 /** Read a setting and a typed setter for it. */

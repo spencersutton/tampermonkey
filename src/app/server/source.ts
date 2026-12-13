@@ -5,10 +5,12 @@ import { batch, signal } from '@preact/signals';
 import { dequal } from 'dequal';
 
 import { SERVER_KEYS } from '../../shared/keys';
-import { diffSetting } from '../../shared/settingPatch';
+import { diffSetting, type SettingPatch } from '../../shared/settingPatch';
 import { ms } from '../../shared/time';
+import { newlyOutbid } from '../logic/bid';
 import { mergeCatalogLots, mergeLotDetails, type PendingTypeEdit } from '../logic/catalog';
 import { errorMessage } from '../logic/util';
+import { notifyOutbid } from './alerts';
 import {
   fetchCatalog,
   fetchPastCloses,
@@ -18,7 +20,7 @@ import {
   requestPull,
   saveItemType,
   saveManualAttr,
-  patchServerSetting,
+  patchServerSettings,
   type CatalogReply,
   type PullStatus,
 } from './api';
@@ -70,8 +72,9 @@ function applyStatus(s: PullStatus) {
   });
 }
 
-/** Merge a catalog reply into memory. */
+/** Merge a catalog reply into memory, alerting for lots it shows you were outbid on. */
 export function applyCatalog(r: CatalogReply) {
+  const before = lots.peek();
   batch(() => {
     applyStatus(r);
     if (r.lots.length) {
@@ -100,6 +103,14 @@ export function applyCatalog(r: CatalogReply) {
     seq = r.seq;
     loaded.value = true;
   });
+  // The websocket reports outbids only while connected (iOS suspends background tabs).
+  for (const lot of newlyOutbid(
+    before,
+    lots.peek(),
+    r.lots.map(l => l.id),
+  )) {
+    notifyOutbid(lot);
+  }
 }
 
 /** Report a failed request in the status bar. Signals ignore unchanged values. */
@@ -218,45 +229,68 @@ const pendingSaves = new Map<Key, { count: number; tail: Promise<void> }>();
 const synced = new Map<Key, unknown>();
 
 /**
- * Persist a shared setting (serialized per key) without keeping a browser copy or retry queue. Only
- * the change since the last synced value is sent, and the server merges it into what it holds, so
- * edits made meanwhile on another device survive.
+ * Persist shared settings in one request (serialized per key, so a batch waits for earlier saves of
+ * any of its keys) without keeping a browser copy or retry queue. Only the change since the last
+ * synced value is sent, and the server merges it into what it holds, so edits made meanwhile on
+ * another device survive.
  */
-function sendSetting(key: Key, value: unknown): Promise<void> {
-  const entry = pendingSaves.getOrInsertComputed(key, () => ({
-    count: 0,
-    tail: Promise.resolve(),
-  }));
-  entry.count += 1;
+function sendSettings(values: readonly (readonly [Key, unknown])[]): Promise<void> {
+  const keys = values.map(([key]) => key);
+  const entries = keys.map(key =>
+    pendingSaves.getOrInsertComputed(key, () => ({ count: 0, tail: Promise.resolve() })),
+  );
+  for (const entry of entries) {
+    entry.count += 1;
+  }
   const run = async () => {
     try {
-      const patch = diffSetting(key, synced.has(key) ? synced.get(key) : DEFAULTS[key], value);
-      if (!patch) {
+      const patches: Record<string, SettingPatch> = {};
+      for (const [key, value] of values) {
+        const patch = diffSetting(key, synced.has(key) ? synced.get(key) : DEFAULTS[key], value);
+        if (patch) {
+          patches[key] = patch;
+        }
+      }
+      if (!Object.keys(patches).length) {
         return;
       }
-      const res = await patchServerSetting(key, patch);
+      const res = await patchServerSettings(patches);
       if (typeof res.rev === 'number' && res.rev === settingsRev + 1) {
         settingsRev = res.rev;
       }
-      if ('value' in res) {
-        synced.set(key, res.value);
-        // Show what the merge kept from other devices, unless this tab has changed it again since.
-        if (dequal(getSetting(key), value) && !dequal(res.value, value)) {
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          applySetting(key, res.value as never);
+      batch(() => {
+        for (const [key, value] of values) {
+          if (!res.values || !Object.hasOwn(res.values, key)) {
+            continue;
+          }
+          const saved = res.values[key];
+          synced.set(key, saved);
+          // Show what the merge kept from other devices, unless this tab has changed it again since.
+          if (dequal(getSetting(key), value) && !dequal(saved, value)) {
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            applySetting(key, saved as never);
+          }
         }
-      }
+      });
     } catch (err) {
-      toast('bad', `Couldn’t save ${key}: ${errorMessage(err)}. This change has not been saved.`);
+      toast(
+        'bad',
+        `Couldn’t save ${keys.join(', ')}: ${errorMessage(err)}. This change has not been saved.`,
+      );
     } finally {
-      entry.count -= 1;
-      if (entry.count === 0) {
-        pendingSaves.delete(key);
+      for (const [i, key] of keys.entries()) {
+        entries[i]!.count -= 1;
+        if (entries[i]!.count === 0) {
+          pendingSaves.delete(key);
+        }
       }
     }
   };
-  const next = entry.tail.then(run, run);
-  entry.tail = next;
+  const prior = Promise.all(entries.map(entry => entry.tail));
+  const next = prior.then(run, run);
+  for (const entry of entries) {
+    entry.tail = next;
+  }
   return next;
 }
 
@@ -302,7 +336,12 @@ async function loadSettings(targetRev?: number) {
 
 /** Start catalog polling and server-backed setting saves. */
 export function startCatalog() {
-  setSaveHook((key, value) => serverKeys.has(key) && void sendSetting(key, value));
+  setSaveHook(entries => {
+    const shared = entries.filter(([key]) => serverKeys.has(key));
+    if (shared.length) {
+      void sendSettings(shared);
+    }
+  });
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {

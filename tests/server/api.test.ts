@@ -75,6 +75,32 @@ describe('/api/settings', () => {
     );
   });
 
+  test('several settings save together under one revision, validated as a whole', async () => {
+    const { request, send } = await setup();
+    const res = await send('PUT', '/api/settings', {
+      patches: { filterWords: { value: ['saw'] }, tlxSyncMinutes: { value: 3 } },
+    });
+    expect(await res.json()).toEqual({
+      rev: 1,
+      values: { filterWords: ['saw'], tlxSyncMinutes: 3 },
+    });
+    expect(
+      (
+        await send('PUT', '/api/settings', {
+          patches: { tlxSyncMinutes: { value: 4 }, filterWords: { value: 'bad' } },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await send('PUT', '/api/settings', { patches: { 'bad-key': { value: 1 } } })).status,
+    ).toBe(400);
+    expect((await send('PUT', '/api/settings', { value: 1 })).status).toBe(400);
+    expect(await (await request('/api/settings')).json()).toEqual({
+      rev: 1,
+      values: { filterWords: ['saw'], tlxSyncMinutes: 3 },
+    });
+  });
+
   test('filterWords validates an array of strings and persists to filter_words', async () => {
     const { request, send, store } = await setup();
     expect(

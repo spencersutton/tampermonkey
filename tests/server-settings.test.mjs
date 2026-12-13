@@ -59,12 +59,14 @@ async function setup(t, values = {}) {
     requests.push({ path, method: init.method, body: init.body && JSON.parse(init.body) });
     if (path.startsWith('/api/catalog?'))
       return Response.json({ ...status, seq: 1, full: true, ids: null, lots: [] });
-    if (path === '/api/settings') return Response.json({ values });
-    if (path.startsWith('/api/settings/')) {
-      const key = decodeURIComponent(path.slice('/api/settings/'.length));
-      values[key] = applySettingPatch(key, values[key], JSON.parse(init.body).patch);
-      return Response.json({ rev: 1, value: values[key] });
+    if (path === '/api/settings' && init.method === 'PUT') {
+      const saved = {};
+      for (const [key, patch] of Object.entries(JSON.parse(init.body).patches)) {
+        saved[key] = values[key] = applySettingPatch(key, values[key], patch);
+      }
+      return Response.json({ rev: 1, values: saved });
     }
+    if (path === '/api/settings') return Response.json({ values });
     throw new Error(`Unexpected request: ${path}`);
   });
   const vite = await createTestServer();
@@ -129,6 +131,21 @@ test('edits save directly to the server with timestamps encoded and no local cop
   assert.equal(values.tlxSyncMinutes, 15);
   assert.equal(values.tlxSavedSearches[0].lastViewedAt, 456);
   assert.equal(requests.filter(({ method }) => method === 'PUT').length, 3);
+  // Settings saved together go in one request.
+  settings.setSettings([
+    [KEYS.words, ['saw']],
+    [KEYS.syncMinutes, 30],
+  ]);
+  await settle();
+  assert.deepEqual(values.filterWords, ['saw']);
+  assert.equal(values.tlxSyncMinutes, 30);
+  assert.deepEqual(requests.filter(({ method }) => method === 'PUT').at(-1).body, {
+    patches: {
+      filterWords: { put: [['saw', 'saw']], remove: ['drill'] },
+      tlxSyncMinutes: { value: 30 },
+    },
+  });
+  assert.equal(requests.filter(({ method }) => method === 'PUT').length, 4);
   assert.deepEqual(writes, []);
 });
 
@@ -149,8 +166,8 @@ test('saves send only the change, so edits made meanwhile on another device surv
   assert.deepEqual(settings.getSetting(KEYS.hidden), { 2: { ts: 2 } });
   const bodies = requests.filter(({ method }) => method === 'PUT').map(({ body }) => body);
   assert.deepEqual(bodies, [
-    { patch: { put: [['c', 'c']], remove: [] } },
-    { patch: { put: [], remove: ['1'] } },
+    { patches: { filterWords: { put: [['c', 'c']], remove: [] } } },
+    { patches: { hiddenLots: { put: [], remove: ['1'] } } },
   ]);
 });
 
@@ -160,8 +177,8 @@ test('failed saves show an explicit error and are not silently queued or persist
   await source.settingsReady;
   await settle();
   let saves = 0;
-  t.mock.method(globalThis, 'fetch', async path => {
-    if (path === '/api/settings/filterWords') {
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    if (path === '/api/settings' && init.method === 'PUT') {
       saves++;
       return Response.json({ error: 'Database unavailable' }, { status: 500 });
     }
@@ -256,12 +273,9 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
         lots: [],
       });
     }
-    if (path === '/api/settings' || path.startsWith('/api/settings?')) {
-      settingsCalls.push(path);
-      return Response.json({ rev: serverRev, values: { filterWords: remoteWords } });
-    }
-    if (path === '/api/settings/filterWords' && init.method === 'PUT') {
-      const value = applySettingPatch('filterWords', remoteWords, JSON.parse(init.body).patch);
+    if (path === '/api/settings' && init.method === 'PUT') {
+      const { filterWords: patch } = JSON.parse(init.body).patches;
+      const value = applySettingPatch('filterWords', remoteWords, patch);
       putOrder.push(['start', value]);
       if (putOrder.length === 1) {
         await new Promise(r => (releaseFirstPut = r));
@@ -269,7 +283,11 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
       serverRev += 1;
       remoteWords = value;
       putOrder.push(['end', value]);
-      return Response.json({ rev: serverRev, value });
+      return Response.json({ rev: serverRev, values: { filterWords: value } });
+    }
+    if (path === '/api/settings' || path.startsWith('/api/settings?')) {
+      settingsCalls.push(path);
+      return Response.json({ rev: serverRev, values: { filterWords: remoteWords } });
     }
     throw new Error(`Unexpected request: ${path}`);
   });

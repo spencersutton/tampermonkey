@@ -100,7 +100,11 @@ committing.
   in `localStorage`. Saves send a patch (`src/shared/settingPatch.ts`: diff
   from the last server-confirmed value, merged by id/key on the server by
   `Store.patchSetting`) so concurrent edits from two devices both survive; a
-  new collection-shaped server key needs an entry in its `KINDS`.
+  new collection-shaped server key needs an entry in its `KINDS`. All saves go
+  through `PUT /api/settings` (`{patches}`, one transaction and one revision);
+  change related keys together with `setSettings([...])` so other devices never
+  sync half of an edit. The save hook (`setSaveHook`) receives `[key, value]`
+  entries, so tests collect saves with `entries => saves.push(...entries)`.
 - Meta counters (`seq`, `settingsRev`, `closedRev`) must be bumped with
   `nextCounter()` in `src/server/store/db.ts` (atomic `UPDATE ... RETURNING`),
   never read-then-set.

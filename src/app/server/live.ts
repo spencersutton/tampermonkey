@@ -9,7 +9,7 @@ import { ms } from '../../shared/time';
 import { notifyOutbid } from './alerts';
 import { fetchWsToken } from './api';
 import { isAuthenticated, onAuthChange } from './auth';
-import { getLot, loadDetail, loaded, updateLot } from './catalog';
+import { getLot, invalidateDetail, loadDetail, loaded, updateLot } from './catalog';
 
 /**
  * The tlx server's relay to the site's Centrifugo websocket, which only accepts the site's own
@@ -98,8 +98,24 @@ function onUserPublication(d: {
     const wasLeading = Boolean(lot.your_standing?.is_leading);
     updateLot(lotId, { your_standing: standing, has_bid: true }, { force: true });
     if (!standing.is_leading && (wasLeading || d.type === 'outbid')) {
-      notifyOutbid(getLot(lotId) ?? lot);
+      void alertOutbid(lotId);
     }
+  }
+}
+
+/**
+ * Alert an outbid with the lot's current price: lots off screen get no price updates, so refetch
+ * them first (falling back to the price we have).
+ */
+async function alertOutbid(id: number) {
+  const lot = getLot(id);
+  if (lot && !subs.has(id)) {
+    invalidateDetail(id);
+    await loadDetail(lot).catch(() => {});
+  }
+  const now = getLot(id) ?? lot;
+  if (now && !now.your_standing?.is_leading) {
+    notifyOutbid(now);
   }
 }
 

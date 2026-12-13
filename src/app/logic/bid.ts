@@ -18,6 +18,27 @@ export const isLeading = (lot: Lot) =>
   lot.your_standing?.is_leading &&
   lot.current_price <= (lot.your_standing.your_max_bid ?? Infinity);
 
+/** The `changed` lots that were winning in `before` and are now outbid in `after`. */
+export function newlyOutbid(
+  before: ReadonlyMap<number, Lot>,
+  after: ReadonlyMap<number, Lot>,
+  changed: Iterable<number>,
+): Lot[] {
+  const out: Lot[] = [];
+  for (const id of changed) {
+    const lot = after.get(id);
+    if (
+      before.get(id)?.your_standing?.is_leading &&
+      lot &&
+      hasBidOn(lot) &&
+      !lot.your_standing?.is_leading
+    ) {
+      out.push(lot);
+    }
+  }
+  return out;
+}
+
 /** Amount of a straight bid at the next increment (the API's next minimum bid). */
 export const quickBidAmount = (lot: Lot) => Math.max(lot.next_min_increment, lot.current_price);
 
