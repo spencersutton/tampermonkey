@@ -158,28 +158,6 @@ describe('/api/settings', () => {
     );
   });
 
-  test('hiddenCategories validates an array of strings and persists to hidden_categories', async () => {
-    const { request, send, store } = await setup();
-    expect(
-      await (
-        await send('PUT', '/api/settings/tlxHiddenCategories', {
-          value: ['Pets', 'custom:abc'],
-        })
-      ).json(),
-    ).toEqual({ rev: 1 });
-    expect(await (await request('/api/settings')).json()).toEqual({
-      rev: 1,
-      values: { tlxHiddenCategories: ['custom:abc', 'Pets'] },
-    });
-    expect(await store.hiddenCategories()).toEqual(['custom:abc', 'Pets']);
-    expect((await send('PUT', '/api/settings/tlxHiddenCategories', { value: 'Pets' })).status).toBe(
-      400,
-    );
-    expect((await send('PUT', '/api/settings/tlxHiddenCategories', { value: [123] })).status).toBe(
-      400,
-    );
-  });
-
   test('customCategories validates its shape and persists to custom_categories tables', async () => {
     const { request, send, store } = await setup();
     const sample = [

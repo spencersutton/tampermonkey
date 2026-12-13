@@ -1,8 +1,8 @@
-// Category filter tree: nesting category facets under their parents, hidden
-// subtrees, selecting a branch, and the tree's collapse state.
+// Category filter tree: nesting category facets under their parents, selecting
+// a branch, and the tree's collapse state.
 
 import { collator } from '../../shared/sortKey';
-import { CATEGORY_PATH_SEP, isAncestorOrSelf, isCustomCategory } from './categoryTree';
+import { isAncestorOrSelf, isCustomCategory } from './categoryTree';
 import type { Facet, Facets } from './facets';
 
 /** Unique site categories present in `lots`, sorted A–Z by label. */
@@ -71,42 +71,8 @@ export const groupFacets = (g: CategoryGroup): Facet<string>[] => [
   ...g.subs.flatMap(groupFacets),
 ];
 
-/**
- * Split the category tree into visible groups (hidden subtrees pruned at any level) and hidden
- * groups (each pruned of hidden descendants, which are listed on their own). A nested hidden
- * group's label is its full path, e.g. "Tools › Drills".
- */
-export function splitHiddenCategories(
-  groups: readonly CategoryGroup[],
-  hidden: ReadonlySet<string>,
-): { visible: CategoryGroup[]; hidden: CategoryGroup[] } {
-  const hiddenGroups: CategoryGroup[] = [];
-  const prune = (list: readonly CategoryGroup[], path: readonly string[]): CategoryGroup[] =>
-    list.flatMap(g => {
-      const here = [...path, g.facet.label];
-      const subs = prune(g.subs, here);
-      if (hidden.has(g.facet.value)) {
-        hiddenGroups.push({
-          facet: { ...g.facet, label: here.join(CATEGORY_PATH_SEP) },
-          subs,
-        });
-        return [];
-      }
-      return [{ ...g, subs }];
-    });
-  return { visible: prune(groups, []), hidden: hiddenGroups };
-}
-
-/**
- * Filter values for selecting a category: itself plus any nested subcategories. When
- * `hiddenCategories` is provided, hidden subtrees are excluded so the selection matches the
- * sidebar's visible branch.
- */
-export function categorySelection(
-  value: string,
-  facets: Facets,
-  hiddenCategories?: readonly string[],
-): string[] {
+/** Filter values for selecting a category: itself plus any nested subcategories. */
+export function categorySelection(value: string, facets: Facets): string[] {
   const find = (groups: readonly CategoryGroup[]): CategoryGroup | null => {
     for (const g of groups) {
       if (g.facet.value === value) {
@@ -119,19 +85,12 @@ export function categorySelection(
     }
     return null;
   };
-  const groups = groupCategories(facets);
-  if (hiddenCategories?.length) {
-    const { visible, hidden } = splitHiddenCategories(groups, hiddenCategories.toSet());
-    const group = find(visible) ?? find(hidden);
-    return group ? groupFacets(group).map(f => f.value) : [value];
-  }
-  const group = find(groups);
+  const group = find(groupCategories(facets));
   return group ? groupFacets(group).map(f => f.value) : [value];
 }
 
 const CATEGORY_COLLAPSE_PREFIX = 'cat:';
 export const CATEGORY_MENU_COLLAPSE_ID = 'f-category';
-export const HIDDEN_CATEGORIES_COLLAPSE_ID = 'f-hidden-cats';
 
 export const categoryCollapseId = (value: string) => `${CATEGORY_COLLAPSE_PREFIX}${value}`;
 
@@ -186,15 +145,13 @@ export function focusedCategoryCollapseIds(
 
 /**
  * Sync category tree collapse state with the current selection: collapse unfocused categories and
- * expand focused ones (plus the Hidden section when a hidden category is selected) so the active
- * filter is visible. Leaves state untouched while the Category menu itself is collapsed, and
- * returns `collapsed` itself if nothing changed.
+ * expand focused ones so the active filter is visible. Leaves state untouched while the Category
+ * menu itself is collapsed, and returns `collapsed` itself if nothing changed.
  */
 export function syncCategoryCollapse(
   collapsed: Record<string, boolean>,
   groups: readonly CategoryGroup[],
   selected: readonly string[],
-  hiddenCategories: readonly string[] = [],
 ): Record<string, boolean> {
   if (collapsed[CATEGORY_MENU_COLLAPSE_ID]) {
     return collapsed;
@@ -214,18 +171,6 @@ export function syncCategoryCollapse(
   for (const id of focused) {
     if (next[id] !== false) {
       next[id] = false;
-      changed = true;
-    }
-  }
-  if (selected.length > 0 && hiddenCategories.length > 0 && next[HIDDEN_CATEGORIES_COLLAPSE_ID]) {
-    const selectedSet = selected.toSet();
-    const hasSelectedHidden =
-      hiddenCategories.some(v => selectedSet.has(v)) ||
-      splitHiddenCategories(groups, hiddenCategories.toSet()).hidden.some(g =>
-        groupFacets(g).some(f => selectedSet.has(f.value)),
-      );
-    if (hasSelectedHidden) {
-      next[HIDDEN_CATEGORIES_COLLAPSE_ID] = false;
       changed = true;
     }
   }

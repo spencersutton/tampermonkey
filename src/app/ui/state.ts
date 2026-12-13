@@ -13,8 +13,6 @@ import {
   toggleHiddenLot,
   unhideItemTypeView,
 } from '../logic/catalog';
-import { categorySelection } from '../logic/categories';
-import { categoryParent } from '../logic/categoryTree';
 import { pinnedAttrsForCategories } from '../logic/categoryTree';
 import { computeFacets, contextualFacets } from '../logic/facets';
 import type { ClosedSection } from '../logic/history';
@@ -275,49 +273,6 @@ export function hideItemType(type: string, from?: EventTarget | null, temporary 
   }
 }
 
-/**
- * Hide a category (at any level) from "All categories"; if currently viewing it, moves to its
- * parent category (or "All categories" if top-level).
- */
-export function hideCategory(value: string, groupValues: string[] = [value]) {
-  const cur = getSetting(KEYS.hiddenCategories);
-  const next = cur.includes(value) ? cur : [...cur, value];
-  batch(() => {
-    if (next !== cur) {
-      setSetting(KEYS.hiddenCategories, next);
-    }
-    const selected = storedView.value.categories;
-    if (selected.some(v => groupValues.includes(v))) {
-      const remaining = selected.filter(v => !groupValues.includes(v));
-      if (remaining.length) {
-        setView({ categories: remaining });
-      } else {
-        const parent = categoryParent(value, getSetting(KEYS.customCategories));
-        setView({
-          categories: parent ? categorySelection(parent, filterFacets.value, next) : [],
-        });
-      }
-    }
-  });
-}
-
-/** Unhide a previously hidden category. */
-export function unhideCategory(value: string) {
-  const cur = getSetting(KEYS.hiddenCategories);
-  if (cur.includes(value)) {
-    setSetting(
-      KEYS.hiddenCategories,
-      cur.filter(v => v !== value),
-    );
-  }
-}
-
-export function unhideAllCategories() {
-  if (getSetting(KEYS.hiddenCategories).length) {
-    setSetting(KEYS.hiddenCategories, []);
-  }
-}
-
 export const exclusionRules = computed(() => ({
   words: getSetting(KEYS.words),
   filterTypes: getSetting(KEYS.filterTypes),
@@ -326,7 +281,6 @@ export const exclusionRules = computed(() => ({
   hidden: getSetting(KEYS.hidden),
   showHidden: getSetting(KEYS.showHidden),
   customCategories: getSetting(KEYS.customCategories),
-  hiddenCategories: getSetting(KEYS.hiddenCategories),
 }));
 
 // Catalog rows, facets and pagination
@@ -391,8 +345,6 @@ export const suggestions = computed(() =>
     exclusionRules.value.hidden,
     searchDetails.value,
     storedView.value.searchDescriptions,
-    exclusionRules.value.hiddenCategories,
-    exclusionRules.value.customCategories,
   ),
 );
 

@@ -97,24 +97,6 @@ export function categoryParent(
   return parent;
 }
 
-/** Whether category `value` or any of its ancestor categories is in `hidden`. */
-export function inHiddenCategory(
-  value: string,
-  byValue: ReadonlyMap<string, CustomCategory>,
-  hidden: ReadonlySet<string>,
-): boolean {
-  let cur: string | undefined = value;
-  const seen = new Set<string>();
-  while (cur && !seen.has(cur)) {
-    if (hidden.has(cur)) {
-      return true;
-    }
-    seen.add(cur);
-    cur = isCustomCategory(cur) ? byValue.get(cur)?.parent : undefined;
-  }
-  return false;
-}
-
 export interface CompiledCategories {
   byType: Map<string, number>; // item type -> original index of the alphabetically first matching category
   byValue: Map<string, CustomCategory>;

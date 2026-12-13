@@ -463,7 +463,6 @@
   color: var(--bad);
 }
 
-.cat-unhide:hover,
 .cat-edit:hover {
   color: var(--primary);
 }

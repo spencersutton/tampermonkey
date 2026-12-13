@@ -16,7 +16,6 @@ const KINDS: Readonly<Record<string, Kind>> = {
   [KEYS.hidden]: 'record',
   [KEYS.words]: 'set',
   [KEYS.filterTypes]: 'set',
-  [KEYS.hiddenCategories]: 'set',
   [KEYS.savedSearches]: 'list',
   [KEYS.customCategories]: 'list',
 };

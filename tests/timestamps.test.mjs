@@ -80,7 +80,6 @@ test('newSince "12h" keeps only lots first seen within the last 12 hours', () =>
     hidden: {},
     showHidden: false,
     customCategories: [],
-    hiddenCategories: [],
   };
   const result = computeView(lots, { ...DEFAULT_VIEW, newSince: '12h' }, 'Raleigh', ex, now);
   assert.deepEqual(

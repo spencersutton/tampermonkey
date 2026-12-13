@@ -2,12 +2,10 @@
 // filters and per-facet filters (kept apart so facet counts can ignore their own).
 
 import { AttrKey } from '../../shared/attrs';
-import type { CustomCategory } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { compileQuery } from '../../shared/search';
 import { ms } from '../../shared/time';
-import { compiledCategories, inHiddenCategory } from './categoryTree';
 import { brandKey, brandOf, docOf, itemDescription, itemIdentity, lotAttrs } from './lotDetails';
 import type { Row } from './rows';
 import { ENDING, MINE, NEW_WINDOW, type ViewState } from './viewState';
@@ -79,13 +77,7 @@ export interface Predicates {
 }
 
 /** The view's filters split into search, plain filters and facet filters. */
-export function makePredicates(
-  v: ViewState,
-  now: number,
-  details?: ItemDetails,
-  hiddenCategories?: string[],
-  customCategories?: CustomCategory[],
-): Predicates {
+export function makePredicates(v: ViewState, now: number, details?: ItemDetails): Predicates {
   const win = ENDING[v.ending].window?.(now);
   const newSince = v.newSince === '12h' ? now - ms(NEW_WINDOW) : v.newSince;
   const mine: (lot: Lot) => boolean = MINE[v.mine].test;
@@ -94,10 +86,6 @@ export function makePredicates(
   if (v.categories.length) {
     const category = oneOf(v.categories);
     dims.push(['category', r => category(r.category.value)]);
-  } else if (!v.mine && hiddenCategories?.length) {
-    const hiddenSet = hiddenCategories.toSet();
-    const { byValue } = compiledCategories(customCategories ?? []);
-    dims.push(['category', r => !inHiddenCategory(r.category.value, byValue, hiddenSet)]);
   }
   if (v.conditions.length) {
     const condition = oneOf(v.conditions);
@@ -180,9 +168,7 @@ export function makeMatcher(
   v: ViewState,
   now: number,
   details?: ItemDetails,
-  hiddenCategories?: string[],
-  customCategories?: CustomCategory[],
 ): (row: Row) => boolean {
-  const p = makePredicates(v, now, details, hiddenCategories, customCategories);
+  const p = makePredicates(v, now, details);
   return row => p.search(row.lot) != null && p.base(row) && p.dims.every(([, test]) => test(row));
 }

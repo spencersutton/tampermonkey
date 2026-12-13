@@ -27,7 +27,7 @@ test('hidden lots merge by lot id', () => {
 });
 
 test('string sets keep additions and removals from both sides', () => {
-  for (const key of [KEYS.words, KEYS.filterTypes, KEYS.hiddenCategories]) {
+  for (const key of [KEYS.words, KEYS.filterTypes]) {
     assert.deepEqual(
       merge(key, ['a', 'b'], ['a', 'c'], ['a', 'b', 'd']).toSorted(),
       ['a', 'c', 'd'],

@@ -119,7 +119,7 @@ function isValidCustomCategories(value: unknown): boolean {
 /** Reject a merged setting value that has the wrong shape for its key. */
 function checkSetting(key: string, value: unknown) {
   if (
-    (key === KEYS.words || key === KEYS.filterTypes || key === KEYS.hiddenCategories) &&
+    (key === KEYS.words || key === KEYS.filterTypes) &&
     (!Array.isArray(value) || !value.every(v => typeof v === 'string'))
   ) {
     throw new BadRequest(`Expected an array of strings for ${key}`);

@@ -1,5 +1,5 @@
 // Propagating custom category renames, deletes and reparenting across saved
-// settings (last category, current view, saved searches, hidden categories).
+// settings (last category, current view, saved searches).
 
 import type { CustomCategory } from '../../shared/keys';
 import { categorySelection } from './categories';
@@ -18,14 +18,12 @@ export interface CategorySettingsSnapshot {
   lastCategory: string | null;
   view: unknown;
   savedSearches: SavedSearch[];
-  hiddenCategories?: string[];
 }
 
 export interface CategorySettingsUpdates {
   lastCategory?: string | null;
   view?: ViewState;
   savedSearches?: SavedSearch[];
-  hiddenCategories?: string[];
 }
 
 const toFilterValue = (v: string) => (isCustomCategory(v) ? v : customCategoryValue(v));
@@ -62,18 +60,6 @@ export function computeCategoryUpdates(
     });
 
   const updates: CategorySettingsUpdates = {};
-  let nextHidden = snapshot.hiddenCategories;
-  if (snapshot.hiddenCategories?.length) {
-    const cleaned = fix(snapshot.hiddenCategories).toUnique();
-    if (
-      cleaned.length !== snapshot.hiddenCategories.length ||
-      cleaned.some((v, i) => v !== snapshot.hiddenCategories![i])
-    ) {
-      updates.hiddenCategories = cleaned;
-      nextHidden = cleaned;
-    }
-  }
-
   if (byValue.size) {
     if (snapshot.lastCategory != null) {
       const lastVal = toFilterValue(snapshot.lastCategory);
@@ -124,7 +110,7 @@ export function computeCategoryUpdates(
             .toUnique();
           if (parents.length) {
             nextCategories = parents
-              .flatMap(p => (facets ? categorySelection(p, facets, nextHidden) : [p]))
+              .flatMap(p => (facets ? categorySelection(p, facets) : [p]))
               .toUnique();
           }
         }

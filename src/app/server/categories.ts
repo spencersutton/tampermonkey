@@ -21,7 +21,6 @@ export function saveCustomCategories(
       lastCategory: getSetting(KEYS.lastCategory),
       view: getSetting(KEYS.view),
       savedSearches: getSetting(KEYS.savedSearches),
-      hiddenCategories: getSetting(KEYS.hiddenCategories),
     },
     facets,
   );
@@ -35,9 +34,6 @@ export function saveCustomCategories(
   }
   if (updates.savedSearches !== undefined) {
     entries.push([KEYS.savedSearches, updates.savedSearches]);
-  }
-  if (updates.hiddenCategories !== undefined) {
-    entries.push([KEYS.hiddenCategories, updates.hiddenCategories]);
   }
   // One request, so another device never sees the categories without the filters that follow them.
   setSettings(entries);

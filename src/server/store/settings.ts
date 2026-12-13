@@ -128,11 +128,6 @@ export class SettingsStore extends SessionStore {
     return this.readColumn('filter_types', 'type', q);
   }
 
-  /** All hidden category values, sorted. */
-  async hiddenCategories(q: Queryable = this.sql): Promise<string[]> {
-    return this.readColumn('hidden_categories', 'category', q);
-  }
-
   /** All hidden lots, keyed by lot id string. */
   async hiddenLots(q: Queryable = this.sql): Promise<Record<string, HiddenLot>> {
     const rows = await this.all<{
@@ -311,17 +306,6 @@ export class SettingsStore extends SessionStore {
         rev: 'hiddenLotsRev',
         read: q => this.hiddenLots(q),
         write: (v, q) => this.writeHiddenLots(parseHiddenLots(v), q),
-      },
-      [KEYS.hiddenCategories]: {
-        rev: 'hiddenCategoriesRev',
-        read: q => this.hiddenCategories(q),
-        write: (v, q) =>
-          this.writeColumn(
-            'hidden_categories',
-            'category',
-            distinct(strings(v).map(s => s.trim())),
-            q,
-          ),
       },
       [KEYS.customCategories]: {
         rev: 'customCategoriesRev',

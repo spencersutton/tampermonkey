@@ -87,13 +87,7 @@ export function savedSearchStats(
   const matchers = searches.map(s => ({
     s,
     since: s.lastViewedAt,
-    matches: makeMatcher(
-      normalizeView(s.view),
-      now,
-      details,
-      ex.hiddenCategories,
-      ex.customCategories,
-    ),
+    matches: makeMatcher(normalizeView(s.view), now, details),
     stats: { total: 0, fresh: 0 },
   }));
   for (const lot of lots) {

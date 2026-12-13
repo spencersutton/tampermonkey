@@ -70,10 +70,6 @@ committing.
   in the title or the entire brand (`^(?:pattern)$`); their helpers take
   `FilterTarget` (`{ title, brand }`) lots, not title strings, and the app's
   `lotMatcher` uses `lot.brand`.
-- `KEYS.hiddenCategories` may hold category values at any depth; a lot is
-  hidden when its category or any ancestor is (`inHiddenCategory()` in
-  `categoryTree.ts`; tree split by `splitHiddenCategories()` in
-  `categories.ts`).
 
 ## Architecture & conventions
 

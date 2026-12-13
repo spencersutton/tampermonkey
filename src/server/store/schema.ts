@@ -43,7 +43,6 @@ export const SCHEMA_STATEMENTS = [
   'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS filter_words (word TEXT PRIMARY KEY)',
   'CREATE TABLE IF NOT EXISTS filter_types (type TEXT PRIMARY KEY)',
-  'CREATE TABLE IF NOT EXISTS hidden_categories (category TEXT PRIMARY KEY)',
   `CREATE TABLE IF NOT EXISTS custom_categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, parent TEXT
   )`,

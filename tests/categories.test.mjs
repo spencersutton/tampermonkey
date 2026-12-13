@@ -19,7 +19,7 @@ const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/facets.ts');
 const { suggestName } = await vite.ssrLoadModule('/src/app/logic/savedSearches.ts');
-const { groupCategories, splitHiddenCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
+const { groupCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
   '/src/app/logic/categories.ts',
 );
 const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
@@ -168,10 +168,8 @@ test('deleting a selected category moves the view to its parent if it has one', 
     assert.deepEqual(getSetting(KEYS.view).categories, ['custom:drills']);
     assert.deepEqual(getSetting(KEYS.savedSearches)[0].view.categories, []);
 
-    // Deleting a selected branch with children moves to its parent (not down to its promoted child),
-    // excluding any hidden siblings.
+    // Deleting a selected branch with children moves to its parent (not down to its promoted child).
     setup(initial, ['custom:drills', 'custom:cordless']);
-    applySetting(KEYS.hiddenCategories, ['custom:saws']);
     saveCustomCategories(
       [
         { id: 'cordless', name: 'Cordless', parent: 'tools', types: ['cordless drill'] },
@@ -179,8 +177,7 @@ test('deleting a selected category moves the view to its parent if it has one', 
       ],
       new Map([['custom:drills', null]]),
     );
-    assert.deepEqual(getSetting(KEYS.view).categories, ['tools', 'custom:cordless']);
-    applySetting(KEYS.hiddenCategories, []);
+    assert.deepEqual(getSetting(KEYS.view).categories, ['tools', 'custom:cordless', 'custom:saws']);
 
     // Deleting both a selected category and its parent walks up to the nearest surviving ancestor.
     setup(initial, ['custom:cordless']);
@@ -353,48 +350,6 @@ test('chips and saved-search names collapse a full parent branch and format subc
   );
 });
 
-test('saveCustomCategories updates hiddenCategories on rename, deletion, and reparenting', () => {
-  setup([{ name: 'A' }, { name: 'B' }, { name: 'C' }], []);
-  applySetting(KEYS.hiddenCategories, ['pets', 'custom:A', 'custom:B', 'custom:C']);
-  saveCustomCategories(
-    [{ name: 'A2' }, { name: 'C', parent: 'tools' }],
-    new Map([
-      ['A', 'A2'],
-      ['B', null],
-    ]),
-  );
-  assert.deepEqual(getSetting(KEYS.hiddenCategories), ['pets', 'custom:A2', 'custom:C']);
-});
-
-test('splitHiddenCategories prunes hidden subcategories at any level and labels them by path', () => {
-  const groups = groupCategories(
-    facetsFor(
-      [
-        facet('Tools', 1, 'tools'),
-        facet('Drills', 1, 'custom:drills', 'tools'),
-        facet('Cordless', 1, 'custom:cordless', 'custom:drills'),
-        facet('Saws', 1, 'custom:saws', 'tools'),
-      ],
-      [facet('Tools', 0, 'tools')],
-    ),
-  );
-  const { visible, hidden } = splitHiddenCategories(
-    groups,
-    new Set(['custom:drills', 'custom:cordless']),
-  );
-  assert.deepEqual(
-    visible.map(g => [g.facet.value, g.subs.map(s => s.facet.value)]),
-    [['tools', ['custom:saws']]],
-  );
-  assert.deepEqual(
-    hidden.map(g => [g.facet.label, g.subs.length]),
-    [
-      ['Tools › Drills › Cordless', 0],
-      ['Tools › Drills', 0],
-    ],
-  );
-});
-
 test('syncCategoryCollapse expands focused categories, collapses unfocused ones, and respects a collapsed Category menu', () => {
   const groups = groupCategories(
     facetsFor(
@@ -455,27 +410,9 @@ test('syncCategoryCollapse expands focused categories, collapses unfocused ones,
     'cat:tools': false,
   });
 
-  // Selecting a hidden category (or its subcategory) expands the Hidden section too.
-  assert.deepEqual(
-    syncCategoryCollapse(
-      { words: false, 'f-hidden-cats': true },
-      groups,
-      ['custom:mowers'],
-      ['garden'],
-    ),
-    {
-      words: false,
-      'f-hidden-cats': false,
-      'cat:garden': false,
-    },
-  );
-
   // When the Category menu itself is collapsed, nothing is expanded or modified.
-  const menuCollapsed = { words: false, 'f-category': true, 'f-hidden-cats': true };
-  assert.equal(
-    syncCategoryCollapse(menuCollapsed, groups, ['custom:cordless'], ['garden']),
-    menuCollapsed,
-  );
+  const menuCollapsed = { words: false, 'f-category': true };
+  assert.equal(syncCategoryCollapse(menuCollapsed, groups, ['custom:cordless']), menuCollapsed);
 
   // Returns the same object reference when focused categories are already open and none unfocused.
   const stable = { words: false, 'cat:garden': false };

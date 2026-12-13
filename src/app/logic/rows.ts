@@ -31,7 +31,6 @@ export interface Exclusions {
   hidden: Record<string, HiddenLot>;
   showHidden: boolean;
   customCategories: CustomCategory[];
-  hiddenCategories?: string[];
 }
 
 /**

@@ -7,16 +7,14 @@ import {
   focusedCategoryCollapseIds,
   groupCategories,
   groupFacets,
-  HIDDEN_CATEGORIES_COLLAPSE_ID,
-  splitHiddenCategories,
   syncCategoryCollapse,
   type CategoryGroup,
 } from '../../logic/categories';
-import { customCategoryValue, isCustomCategory } from '../../logic/categoryTree';
+import { isCustomCategory } from '../../logic/categoryTree';
 import type { Facets } from '../../logic/facets';
 import { getSetting, useSetting } from '../../server/settings';
 import { Icon } from '../icons';
-import { hideCategory, modalActions, unhideAllCategories, unhideCategory } from '../state';
+import { modalActions } from '../state';
 import { CollapseRail } from './Collapsible';
 
 /** Recursive collapsible category menu: clicking a category shows only that category. */
@@ -26,12 +24,8 @@ function CategoryTreeNode(props: {
   onChange: (next: string[]) => void;
   collapsed: Record<string, boolean>;
   setCollapsed: (next: Record<string, boolean>) => void;
-  hidden?: boolean;
-  onToggleHide?: (() => void) | undefined;
-  onHideSub?: ((sub: CategoryGroup) => void) | undefined;
 }) {
-  const { group, selected, onChange, collapsed, setCollapsed, hidden, onToggleHide, onHideSub } =
-    props;
+  const { group, selected, onChange, collapsed, setCollapsed } = props;
   const isExact = (values: string[]) =>
     values.length > 0 &&
     selected.length === values.length &&
@@ -46,36 +40,17 @@ function CategoryTreeNode(props: {
   const hasActive =
     !active && values.some(v => selected.includes(v)) && !values.every(v => selected.includes(v));
 
-  const editButton = isCustomCategory(group.facet.value) && (
-    <button
-      type="button"
-      class="icon-btn facet-hide cat-edit"
-      title={`Edit custom category: ${group.facet.label}`}
-      aria-label={`Edit custom category: ${group.facet.label}`}
-      onClick={() => modalActions.editCategories(group.facet.value)}
-    >
-      <Icon name="edit" size={14} />
-    </button>
-  );
-
-  const hideButton = onToggleHide && (
-    <button
-      type="button"
-      class={`icon-btn facet-hide ${hidden ? 'cat-unhide' : ''}`}
-      title={hidden ? `Show category: ${group.facet.label}` : `Hide category: ${group.facet.label}`}
-      aria-label={
-        hidden ? `Show category: ${group.facet.label}` : `Hide category: ${group.facet.label}`
-      }
-      onClick={onToggleHide}
-    >
-      <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={14} />
-    </button>
-  );
-
-  const actions = (editButton || hideButton) && (
+  const actions = isCustomCategory(group.facet.value) && (
     <span class="cat-actions">
-      {editButton}
-      {hideButton}
+      <button
+        type="button"
+        class="icon-btn facet-hide cat-edit"
+        title={`Edit custom category: ${group.facet.label}`}
+        aria-label={`Edit custom category: ${group.facet.label}`}
+        onClick={() => modalActions.editCategories(group.facet.value)}
+      >
+        <Icon name="edit" size={14} />
+      </button>
     </span>
   );
 
@@ -155,8 +130,6 @@ function CategoryTreeNode(props: {
               onChange={onChange}
               collapsed={collapsed}
               setCollapsed={setCollapsed}
-              onToggleHide={onHideSub && (() => onHideSub(sub))}
-              onHideSub={onHideSub}
             />
           ))}
           {showOwn && (
@@ -184,48 +157,21 @@ export function CategoryTree(props: {
 }) {
   const { facets, selected, onChange } = props;
   const [collapsed, setCollapsed] = useSetting(KEYS.collapsed);
-  const [hiddenCategories] = useSetting(KEYS.hiddenCategories);
-  const hiddenSet = hiddenCategories.toSet();
   const groups = groupCategories(facets);
   const selectedKey = selected.join('\0');
   const focusedKey = [...focusedCategoryCollapseIds(groups, selected)].toSorted().join('\0');
-  const hiddenKey = hiddenCategories.join('\0');
   const hasGroups = groups.length > 0;
   useLayoutEffect(() => {
     if (!hasGroups) {
       return;
     }
     const cur = getSetting(KEYS.collapsed);
-    const next = syncCategoryCollapse(cur, groups, selected, hiddenCategories);
+    const next = syncCategoryCollapse(cur, groups, selected);
     if (next !== cur) {
       setCollapsed(next);
     }
-  }, [selectedKey, focusedKey, hiddenKey, hasGroups]);
-  const { visible: visibleGroups, hidden: presentHidden } = splitHiddenCategories(
-    groups,
-    hiddenSet,
-  );
-  const presentHiddenValues = presentHidden.map(g => g.facet.value).toSet();
-  const customByValue = new Map(
-    getSetting(KEYS.customCategories).map(c => [customCategoryValue(c), c.name]),
-  );
-  const missingHidden: CategoryGroup[] = hiddenCategories
-    .filter(v => !presentHiddenValues.has(v))
-    .map(value => ({
-      facet: { value, label: customByValue.get(value) ?? value, count: 0 },
-      subs: [],
-    }));
-  const hiddenGroups = [...presentHidden, ...missingHidden];
-  const total = visibleGroups.reduce(
-    (sum, g) => sum + groupFacets(g).reduce((s, f) => s + f.count, 0),
-    0,
-  );
-  const hiddenOpen = !collapsed[HIDDEN_CATEGORIES_COLLAPSE_ID];
-  const hideGroup = (g: CategoryGroup) =>
-    hideCategory(
-      g.facet.value,
-      groupFacets(g).map(f => f.value),
-    );
+  }, [selectedKey, focusedKey, hasGroups]);
+  const total = groups.reduce((sum, g) => sum + groupFacets(g).reduce((s, f) => s + f.count, 0), 0);
 
   return (
     <div class="cat-tree" role="navigation" aria-label="Categories">
@@ -238,7 +184,7 @@ export function CategoryTree(props: {
         <span class="cat-label">All categories</span>
         <span class="count">{format.num(total)}</span>
       </button>
-      {visibleGroups.map(g => (
+      {groups.map(g => (
         <CategoryTreeNode
           key={g.facet.value}
           group={g}
@@ -246,53 +192,8 @@ export function CategoryTree(props: {
           onChange={onChange}
           collapsed={collapsed}
           setCollapsed={setCollapsed}
-          onToggleHide={() => hideGroup(g)}
-          onHideSub={hideGroup}
         />
       ))}
-      {hiddenGroups.length > 0 && (
-        <div class="excluded-types">
-          <div class="excluded-types-head">
-            <button
-              type="button"
-              class="excluded-types-toggle"
-              aria-expanded={hiddenOpen}
-              onClick={() =>
-                setCollapsed({ ...collapsed, [HIDDEN_CATEGORIES_COLLAPSE_ID]: hiddenOpen })
-              }
-            >
-              <Icon name="expandMore" size={16} />
-              <span class="muted small">Hidden ({hiddenGroups.length})</span>
-            </button>
-            <button type="button" class="btn-text" onClick={unhideAllCategories}>
-              Show all
-            </button>
-          </div>
-          {hiddenOpen && (
-            <CollapseRail
-              label="hidden categories"
-              onCollapse={() =>
-                setCollapsed({ ...collapsed, [HIDDEN_CATEGORIES_COLLAPSE_ID]: true })
-              }
-              bodyClass="cat-tree"
-            >
-              {hiddenGroups.map(g => (
-                <CategoryTreeNode
-                  key={g.facet.value}
-                  group={g}
-                  selected={selected}
-                  onChange={onChange}
-                  collapsed={collapsed}
-                  setCollapsed={setCollapsed}
-                  hidden
-                  onToggleHide={() => unhideCategory(g.facet.value)}
-                  onHideSub={hideGroup}
-                />
-              ))}
-            </CollapseRail>
-          )}
-        </div>
-      )}
     </div>
   );
 }

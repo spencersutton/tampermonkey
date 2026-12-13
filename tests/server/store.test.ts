@@ -381,7 +381,7 @@ describe('settings and sessions', () => {
     const revs = await Promise.all([
       store.putSetting('a', 1),
       store.putSetting(KEYS.words, ['saw']),
-      store.patchSetting(KEYS.hiddenCategories, { put: [['tools', 'tools']], remove: [] }),
+      store.patchSetting(KEYS.filterTypes, { put: [['drill', 'drill']], remove: [] }),
       store.putSetting('b', 2),
     ]);
     const numbers = revs.map(r => (typeof r === 'number' ? r : r.rev));
@@ -425,15 +425,15 @@ describe('settings and sessions', () => {
     await store.putSetting('a', 1);
     const res = await store.patchSettings([
       [KEYS.words, { value: ['saw'] }],
-      [KEYS.hiddenCategories, { put: [['tools', 'tools']], remove: [] }],
+      [KEYS.filterTypes, { put: [['drill', 'drill']], remove: [] }],
       ['view', { value: { search: 'x' } }],
     ]);
     expect(res).toEqual({
       rev: 2,
-      values: { [KEYS.words]: ['saw'], [KEYS.hiddenCategories]: ['tools'], view: { search: 'x' } },
+      values: { [KEYS.words]: ['saw'], [KEYS.filterTypes]: ['drill'], view: { search: 'x' } },
     });
     expect(Object.keys((await store.settings(1)).values).toSorted()).toEqual(
-      [KEYS.hiddenCategories, KEYS.words, 'view'].toSorted(),
+      [KEYS.filterTypes, KEYS.words, 'view'].toSorted(),
     );
     await expect(
       store.patchSettings(
@@ -509,17 +509,6 @@ describe('settings and sessions', () => {
     ]).toEqual([
       { type: 'drill', note: 'kept' },
       { type: 'lamp', note: null },
-    ]);
-
-    await store.putSetting(KEYS.hiddenCategories, ['cat-a', 'cat-b']);
-    await store.sql.unsafe('ALTER TABLE hidden_categories ADD COLUMN note TEXT');
-    await store.sql.unsafe("UPDATE hidden_categories SET note = 'kept' WHERE category = 'cat-a'");
-    await store.putSetting(KEYS.hiddenCategories, ['cat-a', 'cat-c']);
-    expect([
-      ...(await store.sql.unsafe('SELECT category, note FROM hidden_categories ORDER BY category')),
-    ]).toEqual([
-      { category: 'cat-a', note: 'kept' },
-      { category: 'cat-c', note: null },
     ]);
 
     await store.replaceAll([10, 20, 30].map(id => rawLot({ id })));
@@ -616,48 +605,6 @@ describe('settings and sessions', () => {
     expect(await store.putSetting(KEYS.hidden, {})).toBe(2);
     expect(await store.setting(KEYS.hidden)).toEqual({});
     expect(await store.settings(1)).toEqual({ rev: 2, values: { hiddenLots: {} } });
-  });
-
-  test('hiddenCategories is stored in its own hidden_categories table with revision tracking', async () => {
-    const store = await db.openStore();
-    expect(await store.setting(KEYS.hiddenCategories)).toBeUndefined();
-    expect(await store.settings()).toEqual({ rev: 0, values: {} });
-    expect(await store.hiddenCategories()).toEqual([]);
-
-    expect(
-      await store.putSetting(KEYS.hiddenCategories, [
-        ' Pets ',
-        'baby-kids',
-        'custom:mx86',
-        'Pets',
-        '',
-      ]),
-    ).toBe(1);
-    expect(await store.hiddenCategories()).toEqual(['baby-kids', 'custom:mx86', 'Pets']);
-    expect(await store.setting(KEYS.hiddenCategories)).toEqual([
-      'baby-kids',
-      'custom:mx86',
-      'Pets',
-    ]);
-    expect(await store.settings(0)).toEqual({
-      rev: 1,
-      values: { tlxHiddenCategories: ['baby-kids', 'custom:mx86', 'Pets'] },
-    });
-    expect(await store.settings(1)).toEqual({ rev: 1, values: {} });
-    expect(await store.settings(99)).toEqual({
-      rev: 1,
-      values: { tlxHiddenCategories: ['baby-kids', 'custom:mx86', 'Pets'] },
-    });
-    expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.hiddenCategories]),
-    ).toHaveLength(0);
-    expect([
-      ...(await store.sql.unsafe('SELECT category FROM hidden_categories ORDER BY category')),
-    ]).toEqual([{ category: 'baby-kids' }, { category: 'custom:mx86' }, { category: 'Pets' }]);
-
-    expect(await store.putSetting(KEYS.hiddenCategories, [])).toBe(2);
-    expect(await store.setting(KEYS.hiddenCategories)).toEqual([]);
-    expect(await store.settings(1)).toEqual({ rev: 2, values: { tlxHiddenCategories: [] } });
   });
 
   test('customCategories is stored in its own normalized tables with revision tracking', async () => {

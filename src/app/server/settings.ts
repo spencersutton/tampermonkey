@@ -20,7 +20,6 @@ export const DEFAULTS = {
   [KEYS.savedSearches]: [] as SavedSearch[],
   [KEYS.accountPickup]: null as { id: number | null; name: string | null; at: number } | null,
   [KEYS.customCategories]: [] as CustomCategory[],
-  [KEYS.hiddenCategories]: [] as string[],
   [KEYS.lastCategory]: null as string | null,
   [KEYS.titleLines]: DEFAULT_TITLE_LINES,
   [KEYS.recentSearches]: [] as string[],

@@ -99,9 +99,8 @@ export function computeView(
     }
   }
 
-  const hiddenCats = filteredOnly ? undefined : ex.hiddenCategories;
   const run = (v: ViewState) => {
-    const p = makePredicates(v, now, details, hiddenCats, ex.customCategories);
+    const p = makePredicates(v, now, details);
     const counts = emptyCounts();
     const rows: Row[] = [];
     let excludedTotal = 0;

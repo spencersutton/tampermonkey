@@ -14,7 +14,6 @@ export const KEYS = {
   savedSearches: 'tlxSavedSearches', // SavedSearch[] (see app/logic/savedSearches.ts)
   accountPickup: 'tlxAccountPickup', // { id, name, at } – pickup location from the account, cached a day
   customCategories: 'tlxCustomCategories', // CustomCategory[] – item types that move lots into a category of their own
-  hiddenCategories: 'tlxHiddenCategories', // string[] – category values (any level) hidden, with their subcategories, from "All categories"
   lastCategory: 'tlxLastCategory', // last category used or created in this browser
   titleLines: 'tlxTitleLines', // number – lines of a lot title shown in the grid before it's cut off; 0 = no limit
   recentSearches: 'tlxRecentSearches', // string[] – searches typed in this browser, most recent first
@@ -35,7 +34,6 @@ export const SERVER_KEYS = [
   KEYS.syncMinutes, // the server's own pull interval
   KEYS.savedSearches,
   KEYS.customCategories,
-  KEYS.hiddenCategories,
 ] as const;
 
 export interface HiddenLot {
