@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'preact/hooks';
 
-import { compileFilter, countFilterMatches, pruneRedundantFilters } from '../../../shared/filters';
+import { compileFilter, countFilterMatches } from '../../../shared/filters';
 import * as format from '../../../shared/format';
 import { KEYS, lotHref } from '../../../shared/keys';
 import { endsAtMs } from '../../../shared/lot';
 import { lots } from '../../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../../server/reactive';
 import { useSetting } from '../../server/settings';
-import { toast } from '../../server/toast';
 import { openHandler } from '../dom';
 import { Icon } from '../icons';
 import {
@@ -207,30 +206,6 @@ export function HideFilterSection({
     () => (input.trim() ? countFilterMatches(input, openLots) : undefined),
     [input, openLots],
   );
-  const prunePlan = useMemo(
-    () => (openLots.length && words.length ? pruneRedundantFilters(words, openLots) : null),
-    [words, openLots],
-  );
-  const redundantCount = prunePlan?.removed.length ?? 0;
-
-  const pruneRedundant = () => {
-    if (!prunePlan || !prunePlan.removed.length) {
-      return;
-    }
-    if (
-      !confirm(
-        `Remove ${format.plural(prunePlan.removed.length, 'redundant filter')}? Coverage of open lots stays identical.`,
-      )
-    ) {
-      return;
-    }
-    console.log(
-      `Pruning ${format.plural(prunePlan.removed.length, 'redundant filter')}:`,
-      prunePlan.removed,
-    );
-    setWords(prunePlan.kept);
-    toast('good', `Removed ${format.plural(prunePlan.removed.length, 'redundant filter')}`);
-  };
 
   let patternHelp =
     'Case-insensitive, whole words in the title (\\b(?:pattern)\\b) or the whole brand.';
@@ -282,16 +257,6 @@ export function HideFilterSection({
         <p class={patternHelpBad ? 'error small' : 'muted small'}>{patternHelp}</p>
       </div>
       <Collapsible id="words" title={`Filter patterns (${words.length})`}>
-        {redundantCount > 0 && (
-          <button
-            type="button"
-            class="btn-text small"
-            title="Remove patterns fully covered by other filters"
-            onClick={pruneRedundant}
-          >
-            Prune {format.num(redundantCount)} redundant
-          </button>
-        )}
         <ul class="filter-list filter-list-scroll">
           {words.toSorted().map(w => (
             <FilterRow
