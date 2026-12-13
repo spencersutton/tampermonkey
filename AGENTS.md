@@ -159,8 +159,8 @@ committing.
   `/opt/homebrew/opt/postgresql@19/bin`, managed with `brew services`). Back up
   and restore with `npm run db:backup` / `npm run db:restore` (`scripts/db.ts`,
   writes gitignored `*.dump` files in the repo root).
-- Editable combined views (`all_lots_view` across open `lots` + `closed_lots` +
-  `lot_details` + `item_types`, and `lots_view` for open lots) plus their
+- Editable combined views (`all_lots_view` across all `lots` + `lot_details` +
+  `item_types`, and `lots_view` for open lots where `is_open`) plus their
   `INSTEAD OF UPDATE OR DELETE` triggers live in `src/server/views.ts` and are
   created or replaced (never dropped) by `Store.open()`, so views built on them
   in DBeaver survive restarts. Changing an existing view column needs a manual
@@ -188,16 +188,21 @@ committing.
   that is dropped in `afterAll`. `tests/server/app.test.ts` deletes the shared
   `staticRoot` temp directory in `afterAll`, so static page route tests belong
   in `app.test.ts`, not other server test files.
-- `hidden_lots` has an FK to open `lots` (`ON DELETE CASCADE`), so closing a
-  lot unhides it. Clients sync their whole hidden set, which may still name
-  closed lots, so `writeHiddenLots` only inserts ids still in `lots`; tests
-  that hide lots must create them first.
-- `closed_lots.final`: 0 pending, 1 final, -1 gone from the site, 2 dubious
-  sold price (`dubiousPrice()` in `history.ts`) re-fetched a day after the end,
-  because the site sometimes briefly charges a max bid and corrects it later;
-  2 counts as unconfirmed everywhere (`final === 1` checks, view status
-  `pending`). The site's lot detail keeps the voided bids in `bid_history`
-  after it corrects `current_price`.
+- Open and closed lots share the `lots` table, distinguished by `is_open`
+  (enforced by `lots_open_state_check`: open rows have `seq IS NOT NULL`,
+  `final IS NULL`, `sold IS NULL`; closed rows have `final` and `sold` set).
+  `ends_at` holds the site's ISO text and `ends_at_ms` holds epoch ms.
+- `hidden_lots` has an FK to `lots` (`ON DELETE CASCADE`) and only applies to
+  open lots (`replaceAll` deletes closing lots from `hidden_lots`). Clients
+  sync their whole hidden set, which may still name closed lots, so
+  `writeHiddenLots` only inserts ids where `lots.is_open`; tests that hide
+  lots must create them first.
+- `lots.final` (on closed rows where `NOT is_open`): 0 pending, 1 final, -1
+  gone from the site, 2 dubious sold price (`dubiousPrice()` in `history.ts`)
+  re-fetched a day after the end, because the site sometimes briefly charges a
+  max bid and corrects it later; 2 counts as unconfirmed everywhere
+  (`final === 1` checks, view status `pending`). The site's lot detail keeps
+  the voided bids in `bid_history` after it corrects `current_price`.
 - `Bun.SQL` Postgres gotchas: `BIGINT` columns are returned as JS strings (cast
   with `Number(...)`), unquoted `SELECT` aliases are lowercased (double-quote
   camelCase aliases), and every query inside `sql.begin(async tx => ...)` must

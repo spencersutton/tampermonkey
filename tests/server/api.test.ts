@@ -563,7 +563,7 @@ describe('/api/closed-lots', () => {
       [{ title: 'Area Rug 8x10', category: { value: 'home' } }, 'area rug'],
     ]);
 
-    // Move all 4 into closed_lots: 101, 103, 104 confirmed final (1); 102 removed (-1).
+    // Close all 4 lots: 101, 103, 104 confirmed final (1); 102 removed (-1).
     await store.replaceAll([]);
     await store.finishClose(101, closedInput[0]!);
     await store.finishClose(102, null);

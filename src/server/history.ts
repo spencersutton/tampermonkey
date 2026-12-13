@@ -1,8 +1,8 @@
 // Past closing prices: what earlier matching items closed at (the matching
 // itself is src/shared/identity.ts).
 //
-// When a lot leaves the catalog, the store keeps a slim row of it in
-// `closed_lots` with the last price a pull saw. Lots get most of their bids in
+// When a lot leaves the catalog, the store keeps it in `lots` with
+// `is_open = FALSE` and the last price a pull saw. Lots get most of their bids in
 // the last minutes, so after each pull the closer loop asks the site for each
 // newly closed lot once (one request at a time, a short pause between), and
 // records its final price and whether it sold. Closed lots are kept for good;

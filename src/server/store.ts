@@ -4,12 +4,13 @@
 // the last detail fetched for each lot (description, quantity, brand/model),
 // kept after the lot closes.
 //
-// A lot is a row of `lots` with its site category, condition and location in
-// lookup tables, its images in `lot_images`, its item type joined from
-// `item_types` (by brand/model when known, or by title when identity is
-// missing), and its most recent past closes in `lot_past_closes`, pointing at
-// `closed_lots`. The store hands lots out, and takes them in, as one object
-// each, in the shape the app gets them (ServerLot in src/app/server/api.ts).
+// A lot is a row of `lots` (open when `is_open = TRUE`, closed when `FALSE`)
+// with its site category, condition and location in lookup tables, its images
+// in `lot_images`, its item type joined from `item_types` (by brand/model when
+// known, or by title when identity is missing), and its most recent past closes
+// in `lot_past_closes`, pointing at closed rows of `lots`. The store hands lots
+// out, and takes them in, as one object each, in the shape the app gets them
+// (ServerLot in src/app/server/api.ts).
 //
 // Every full pull that changes anything gets a new sequence number, and each
 // lot row records the sequence of its last change, so a client that has seen

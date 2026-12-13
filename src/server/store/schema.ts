@@ -14,14 +14,22 @@ export const SCHEMA_STATEMENTS = [
   'CREATE TABLE IF NOT EXISTS conditions (value INTEGER PRIMARY KEY, label TEXT)',
   'CREATE TABLE IF NOT EXISTS locations (id INTEGER PRIMARY KEY, name TEXT)',
   `CREATE TABLE IF NOT EXISTS lots (
-    id BIGINT PRIMARY KEY, seq BIGINT NOT NULL, auction_period TEXT, title TEXT NOT NULL, lot_number TEXT NOT NULL,
+    id BIGINT PRIMARY KEY, is_open BOOLEAN NOT NULL DEFAULT TRUE, seq BIGINT, auction_period TEXT, title TEXT NOT NULL, lot_number TEXT,
     category TEXT REFERENCES categories(value), condition INTEGER REFERENCES conditions(value), location INTEGER REFERENCES locations(id),
-    is_transferable BOOLEAN NOT NULL, transfer_fee DOUBLE PRECISION, current_price DOUBLE PRECISION, estimated_retail_price DOUBLE PRECISION,
-    ends_at TEXT, status TEXT, version INTEGER, bid_count INTEGER, next_min_increment DOUBLE PRECISION,
-    is_leading BOOLEAN, your_max_bid DOUBLE PRECISION, is_watchlisted BOOLEAN NOT NULL, has_bid BOOLEAN NOT NULL,
-    first_seen_at BIGINT, past_close_count INTEGER NOT NULL DEFAULT 0, group_id BIGINT
+    is_transferable BOOLEAN, transfer_fee DOUBLE PRECISION, current_price DOUBLE PRECISION, estimated_retail_price DOUBLE PRECISION,
+    ends_at TEXT, ends_at_ms BIGINT, status TEXT, version INTEGER, bid_count INTEGER, next_min_increment DOUBLE PRECISION,
+    is_leading BOOLEAN, your_max_bid DOUBLE PRECISION, is_watchlisted BOOLEAN, has_bid BOOLEAN,
+    first_seen_at BIGINT, past_close_count INTEGER NOT NULL DEFAULT 0, group_id BIGINT,
+    sold BOOLEAN, final INTEGER, thumb TEXT,
+    CONSTRAINT lots_open_state_check CHECK (
+      (is_open AND seq IS NOT NULL AND final IS NULL AND sold IS NULL)
+      OR
+      (NOT is_open AND final IS NOT NULL AND sold IS NOT NULL)
+    )
   )`,
-  'CREATE INDEX IF NOT EXISTS lots_seq ON lots (seq)',
+  'CREATE INDEX IF NOT EXISTS lots_open_seq ON lots (seq) WHERE is_open',
+  'CREATE INDEX IF NOT EXISTS lots_closed_pending ON lots (final, ends_at_ms) WHERE NOT is_open',
+  'CREATE INDEX IF NOT EXISTS lots_closed_ends_at ON lots (ends_at_ms DESC NULLS LAST, id DESC) WHERE NOT is_open',
   `CREATE TABLE IF NOT EXISTS lot_images (
     lot_id BIGINT NOT NULL REFERENCES lots(id), position INTEGER NOT NULL, thumb TEXT, card TEXT, large TEXT,
     PRIMARY KEY (lot_id, position)
@@ -69,14 +77,6 @@ export const SCHEMA_STATEMENTS = [
   'CREATE UNIQUE INDEX IF NOT EXISTS item_types_bm_uidx ON item_types (brand, model) WHERE brand IS NOT NULL AND model IS NOT NULL',
   'CREATE UNIQUE INDEX IF NOT EXISTS item_types_title_uidx ON item_types (title) WHERE title IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS item_types_category ON item_types (category)',
-  `CREATE TABLE IF NOT EXISTS closed_lots (
-    id BIGINT PRIMARY KEY, title TEXT NOT NULL, auction_period TEXT, ends_at BIGINT, price DOUBLE PRECISION, bid_count INTEGER,
-    sold BOOLEAN NOT NULL, final INTEGER NOT NULL,
-    condition INTEGER REFERENCES conditions(value), location INTEGER REFERENCES locations(id),
-    category TEXT REFERENCES categories(value), retail DOUBLE PRECISION, thumb TEXT
-  )`,
-  'CREATE INDEX IF NOT EXISTS closed_lots_pending ON closed_lots (final, ends_at)',
-  'CREATE INDEX IF NOT EXISTS closed_lots_ends_at ON closed_lots (ends_at DESC NULLS LAST, id DESC)',
   `CREATE TABLE IF NOT EXISTS lot_details (
     lot_id BIGINT PRIMARY KEY, description TEXT, quantity INTEGER, brand TEXT, model TEXT, lot_fee DOUBLE PRECISION
   )`,
@@ -107,16 +107,19 @@ export const SCHEMA_STATEMENTS = [
   'CREATE UNIQUE INDEX IF NOT EXISTS manual_attrs_title_uidx ON manual_attrs (title, lower(btrim(name)), lower(btrim(value))) WHERE title IS NOT NULL',
 ];
 
-// lots: ends_at is the site's ISO 8601 text; is_leading and your_max_bid are
-// null without a standing; past_close_count counts every matching closed lot,
-// lot_past_closes holds the most recent few; group_id is the smallest id of
-// the open lots listing the same item (null when no other does; see groupLots
-// in src/shared/identity.ts).
+// lots: holds both open catalog lots (is_open = TRUE) and closed lots
+// (is_open = FALSE). ends_at is the site's ISO 8601 text and ends_at_ms is
+// epoch ms; is_leading and your_max_bid are null without a standing;
+// past_close_count counts every matching closed lot, lot_past_closes holds the
+// most recent few; group_id is the smallest id of the open lots listing the
+// same item (null when no other does; see groupLots in src/shared/identity.ts).
 export const LOT_COLUMNS =
-  'id, seq, auction_period, title, lot_number, category, condition, location, is_transferable, transfer_fee, current_price, ' +
-  'estimated_retail_price, ends_at, status, version, bid_count, next_min_increment, is_leading, your_max_bid, is_watchlisted, ' +
+  'id, is_open, seq, auction_period, title, lot_number, category, condition, location, is_transferable, transfer_fee, current_price, ' +
+  'estimated_retail_price, ends_at, ends_at_ms, status, version, bid_count, next_min_increment, is_leading, your_max_bid, is_watchlisted, ' +
   'has_bid, first_seen_at, past_close_count, group_id';
+export const LOT_COLUMN_COUNT = 26;
 export const LOT_UPDATE_SET = [
+  'is_open',
   'seq',
   'auction_period',
   'title',
@@ -129,6 +132,7 @@ export const LOT_UPDATE_SET = [
   'current_price',
   'estimated_retail_price',
   'ends_at',
+  'ends_at_ms',
   'status',
   'version',
   'bid_count',
@@ -142,27 +146,46 @@ export const LOT_UPDATE_SET = [
   'group_id',
 ]
   .map(col => `${col} = EXCLUDED.${col}`)
+  .concat('sold = NULL', 'final = NULL')
   .join(', ');
 
-// closed_lots.final: the price is the site's final one (1), the last one a pull saw
-// and the site no longer has the lot (-1), the last one seen, to be asked for (0), or
-// the site's final one but dubious, to be asked for again later (2).
+// lots.final (when is_open = FALSE): the price is the site's final one (1), the
+// last one a pull saw and the site no longer has the lot (-1), the last one
+// seen, to be asked for (0), or the site's final one but dubious, to be asked
+// for again later (2).
 const CLOSED_COLUMNS =
-  'id, title, auction_period, ends_at, price, bid_count, sold, final, condition, location, category, retail, thumb';
-const CLOSED_UPDATE_SET = ['ends_at', 'price', 'bid_count', 'sold', 'final']
-  .map(col => `${col} = EXCLUDED.${col}`)
-  .concat('thumb = COALESCE(closed_lots.thumb, EXCLUDED.thumb)')
-  .join(', ');
+  'id, is_open, title, auction_period, ends_at, ends_at_ms, current_price, bid_count, status, sold, final, condition, location, category, estimated_retail_price, thumb';
+const CLOSED_UPDATE_SET = [
+  'is_open = FALSE',
+  'seq = NULL',
+  'group_id = NULL',
+  'past_close_count = 0',
+  'ends_at = COALESCE(EXCLUDED.ends_at, lots.ends_at)',
+  'ends_at_ms = EXCLUDED.ends_at_ms',
+  'current_price = EXCLUDED.current_price',
+  'bid_count = EXCLUDED.bid_count',
+  'status = EXCLUDED.status',
+  'sold = EXCLUDED.sold',
+  'final = EXCLUDED.final',
+  'thumb = COALESCE(lots.thumb, EXCLUDED.thumb)',
+].join(', ');
 
-/** Upsert `rows` closed_lots rows (closedRow), keeping a thumbnail already saved. */
+/** Upsert `rows` closed rows into `lots` (closedRow), keeping static fields and any saved thumb. */
 export const upsertClosedSql = (rows: number) =>
-  `INSERT INTO closed_lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(rows, 13)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`;
+  `INSERT INTO lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(rows, 16)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`;
 
-/** A lot as a lots row (LOT_COLUMNS order). */
+/** Ends at, as epoch ms (or null if unparseable). */
+export const endsAtColumn = (lot: Pick<Lot, 'ends_at'>) => {
+  const ms = endsAtMs(lot);
+  return Number.isNaN(ms) ? null : ms;
+};
+
+/** A lot as an open `lots` row (LOT_COLUMNS order). */
 export function lotRow(lot: Lot, seq: number): Param[] {
   const s = lot.your_standing;
   return [
     lot.id,
+    true,
     seq,
     lot.auction_period,
     lot.title,
@@ -175,6 +198,7 @@ export function lotRow(lot: Lot, seq: number): Param[] {
     lot.current_price,
     lot.estimated_retail_price,
     lot.ends_at,
+    endsAtColumn(lot),
     lot.status,
     lot.version,
     lot.bid_count,
@@ -189,14 +213,8 @@ export function lotRow(lot: Lot, seq: number): Param[] {
   ];
 }
 
-/** Ends at, as the epoch ms closed_lots keeps. */
-const endsAtColumn = (lot: Lot) => {
-  const ms = endsAtMs(lot);
-  return Number.isNaN(ms) ? null : ms;
-};
-
 /**
- * A lot as a closed_lots row (CLOSED_COLUMNS order). Until the site's final state is known, a lot
+ * A lot as a closed `lots` row (CLOSED_COLUMNS order). Until the site's final state is known, a lot
  * with bids counts as sold, unless it left the catalog before its end (withdrawn).
  */
 export function closedRow(lot: Lot, final: number): Param[] {
@@ -204,11 +222,14 @@ export function closedRow(lot: Lot, final: number): Param[] {
     final === 0 ? lot.bid_count > 0 && !(endsAtMs(lot) > Date.now()) : lot.status === 'sold';
   return [
     lot.id,
+    false,
     lot.title,
     lot.auction_period,
+    lot.ends_at,
     endsAtColumn(lot),
     lot.current_price,
     lot.bid_count,
+    lot.status,
     sold,
     final,
     lot.condition.value,

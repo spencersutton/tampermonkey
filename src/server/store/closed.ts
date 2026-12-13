@@ -57,26 +57,26 @@ export interface ClosedBrowseQuery {
 const RECHECK_AFTER = Duration.from({ days: 1 }); // after the end, to ask for a dubious price again
 
 const CLOSED_ORDER: Record<ClosedSort, string> = {
-  ended_desc: 'c.ends_at DESC NULLS LAST, c.id DESC',
-  ended_asc: 'c.ends_at ASC NULLS LAST, c.id ASC',
-  price_asc: 'c.price ASC NULLS LAST, c.id DESC',
-  price_desc: 'c.price DESC NULLS LAST, c.id DESC',
-  retail_desc: 'c.retail DESC NULLS LAST, c.id DESC',
+  ended_desc: 'c.ends_at_ms DESC NULLS LAST, c.id DESC',
+  ended_asc: 'c.ends_at_ms ASC NULLS LAST, c.id ASC',
+  price_asc: 'c.current_price ASC NULLS LAST, c.id DESC',
+  price_desc: 'c.current_price DESC NULLS LAST, c.id DESC',
+  retail_desc: 'c.estimated_retail_price DESC NULLS LAST, c.id DESC',
   pct_asc:
-    'CASE WHEN c.retail > 0 AND c.price IS NOT NULL THEN c.price / c.retail ELSE NULL END ASC NULLS LAST, c.retail DESC, c.id DESC',
+    'CASE WHEN c.estimated_retail_price > 0 AND c.current_price IS NOT NULL THEN c.current_price / c.estimated_retail_price ELSE NULL END ASC NULLS LAST, c.estimated_retail_price DESC, c.id DESC',
   bids_desc: 'c.bid_count DESC NULLS LAST, c.id DESC',
   brand_model_asc:
     `CASE WHEN NULLIF(btrim(d.brand), '') IS NOT NULL AND NULLIF(btrim(d.model), '') IS NOT NULL THEN ${keySql('d.brand')} ELSE lower(btrim(c.title)) END ASC, ` +
     `CASE WHEN NULLIF(btrim(d.brand), '') IS NOT NULL AND NULLIF(btrim(d.model), '') IS NOT NULL THEN ${keySql('d.model')} ELSE '' END ASC, ` +
-    'c.ends_at DESC NULLS LAST, c.id DESC',
+    'c.ends_at_ms DESC NULLS LAST, c.id DESC',
 };
 
-const CLOSED_BROWSE_SELECT = `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at AS "endsAt",
-  c.price, c.bid_count AS "bidCount", c.sold, c.final,
+const CLOSED_BROWSE_SELECT = `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at_ms AS "endsAt",
+  c.current_price AS price, c.bid_count AS "bidCount", c.sold, c.final,
   k.label AS condition, p.name AS location, c.category,
-  cat.label AS "categoryLabel", c.retail, c.thumb, d.brand, d.model, d.quantity, d.description,
+  cat.label AS "categoryLabel", c.estimated_retail_price AS retail, c.thumb, d.brand, d.model, d.quantity, d.description,
   d.lot_fee AS "lotFee"
-  FROM closed_lots c
+  FROM lots c
   LEFT JOIN lot_details d ON d.lot_id = c.id
   LEFT JOIN categories cat ON cat.value = c.category
   LEFT JOIN conditions k ON k.value = c.condition
@@ -146,7 +146,7 @@ function buildClosedWhere(
   terms: SearchTerm[],
   omit?: ClosedFacetDim,
 ): ClosedWhere {
-  const parts: string[] = [];
+  const parts: string[] = ['NOT c.is_open'];
   const params: Param[] = [];
   let needsDetails = false;
   const push = (v: Param) => {
@@ -215,28 +215,28 @@ function buildClosedWhere(
     parts.push('c.final = 1');
   }
   if (query.priceMin != null) {
-    parts.push(`c.price >= ${push(query.priceMin)}`);
+    parts.push(`c.current_price >= ${push(query.priceMin)}`);
   }
   if (query.priceMax != null) {
-    parts.push(`c.price <= ${push(query.priceMax)}`);
+    parts.push(`c.current_price <= ${push(query.priceMax)}`);
   }
   if (query.retailMin != null) {
-    parts.push(`c.retail >= ${push(query.retailMin)}`);
+    parts.push(`c.estimated_retail_price >= ${push(query.retailMin)}`);
   }
   if (query.retailPctMax != null) {
     parts.push(
-      `(c.retail > 0 AND c.price IS NOT NULL AND (c.price / c.retail) * 100 <= ${push(query.retailPctMax)})`,
+      `(c.estimated_retail_price > 0 AND c.current_price IS NOT NULL AND (c.current_price / c.estimated_retail_price) * 100 <= ${push(query.retailPctMax)})`,
     );
   }
   if (query.minBids != null) {
     parts.push(`c.bid_count >= ${push(query.minBids)}`);
   }
   if (query.sinceMs != null) {
-    parts.push(`c.ends_at >= ${push(query.sinceMs)}`);
+    parts.push(`c.ends_at_ms >= ${push(query.sinceMs)}`);
   }
 
   return {
-    where: parts.length ? `WHERE ${parts.join(' AND ')}` : '',
+    where: `WHERE ${parts.join(' AND ')}`,
     params,
     needsDetails,
   };
@@ -253,14 +253,14 @@ const appendCond = (where: string, extra: string) =>
 /** Brand facet counts over closed lots matching `where` (which may filter on lot_details d). */
 const brandFacetsSql = (where: string, limit = '') =>
   `SELECT ${BRAND_KEY_SQL} AS value, MIN(btrim(d.brand)) AS label, count(*)::int AS count
-  FROM closed_lots c
+  FROM lots c
   JOIN lot_details d ON d.lot_id = c.id
   ${where}
   GROUP BY ${BRAND_KEY_SQL}
   ORDER BY count DESC, label ${limit}`;
 
 export class ClosedStore extends LotStore {
-  /** Goes up whenever closed_lots changes. */
+  /** Goes up whenever closed lots change. */
   async closedRev(): Promise<number> {
     return this.int('closedRev');
   }
@@ -284,12 +284,14 @@ export class ClosedStore extends LotStore {
         brand: string | null;
         model: string | null;
       }>(
-        `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at AS "endsAt", c.price, c.bid_count AS "bidCount",
-          c.sold, c.final, k.label AS condition, p.name AS location, c.category, c.retail, d.brand, d.model
-        FROM closed_lots c
+        `SELECT c.id, c.title, c.auction_period AS "auctionPeriod", c.ends_at_ms AS "endsAt", c.current_price AS price,
+          c.bid_count AS "bidCount", c.sold, c.final, k.label AS condition, p.name AS location, c.category,
+          c.estimated_retail_price AS retail, d.brand, d.model
+        FROM lots c
         LEFT JOIN conditions k ON k.value = c.condition
         LEFT JOIN locations p ON p.id = c.location
-        LEFT JOIN lot_details d ON d.lot_id = c.id`,
+        LEFT JOIN lot_details d ON d.lot_id = c.id
+        WHERE NOT c.is_open`,
       )
     ).map(r => ({
       ...r,
@@ -341,7 +343,10 @@ export class ClosedStore extends LotStore {
 
   /** One archived closed lot with saved details, category label and item type. */
   async closedLot(id: number): Promise<ClosedBrowseItem | null> {
-    const rows = await this.all<ClosedBrowseRow>(`${CLOSED_BROWSE_SELECT} WHERE c.id = $1`, [id]);
+    const rows = await this.all<ClosedBrowseRow>(
+      `${CLOSED_BROWSE_SELECT} WHERE NOT c.is_open AND c.id = $1`,
+      [id],
+    );
     const [item] = await this.toClosedBrowseItems(rows);
     return item ?? null;
   }
@@ -352,7 +357,7 @@ export class ClosedStore extends LotStore {
       return [];
     }
     const rows = await this.all<ClosedBrowseRow>(
-      `${CLOSED_BROWSE_SELECT} WHERE c.id = ANY($1::bigint[])`,
+      `${CLOSED_BROWSE_SELECT} WHERE NOT c.is_open AND c.id = ANY($1::bigint[])`,
       [ids],
     );
     const items = await this.toClosedBrowseItems(rows);
@@ -360,7 +365,7 @@ export class ClosedStore extends LotStore {
     return ids.map(id => byId.get(id)).filter((i): i is ClosedBrowseItem => i !== undefined);
   }
 
-  /** Paginated, filtered, sorted view of `closed_lots` with summary stats and contextual facets. */
+  /** Paginated, filtered, sorted view of closed lots with summary stats and contextual facets. */
   async browseClosedLots(query: ClosedBrowseQuery = {}): Promise<ClosedBrowseResult> {
     const perPage = Math.max(1, Math.min(200, Math.trunc(query.perPage ?? 60)));
     const requestedPage = Math.max(1, Math.trunc(query.page ?? 1));
@@ -395,11 +400,11 @@ export class ClosedStore extends LotStore {
       `SELECT
         count(*)::int AS total,
         count(*) FILTER (WHERE c.sold)::int AS "soldCount",
-        avg(c.price) FILTER (WHERE c.sold AND c.price IS NOT NULL) AS "avgPrice",
-        percentile_cont(0.5) WITHIN GROUP (ORDER BY c.price) FILTER (WHERE c.sold AND c.price IS NOT NULL) AS "medianPrice",
-        min(c.price) FILTER (WHERE c.sold AND c.price IS NOT NULL) AS "minPrice",
-        max(c.price) FILTER (WHERE c.sold AND c.price IS NOT NULL) AS "maxPrice"
-      FROM closed_lots c ${detailsJoin(main)} ${main.where}`,
+        avg(c.current_price) FILTER (WHERE c.sold AND c.current_price IS NOT NULL) AS "avgPrice",
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY c.current_price) FILTER (WHERE c.sold AND c.current_price IS NOT NULL) AS "medianPrice",
+        min(c.current_price) FILTER (WHERE c.sold AND c.current_price IS NOT NULL) AS "minPrice",
+        max(c.current_price) FILTER (WHERE c.sold AND c.current_price IS NOT NULL) AS "maxPrice"
+      FROM lots c ${detailsJoin(main)} ${main.where}`,
       main.params,
     );
 
@@ -438,7 +443,7 @@ export class ClosedStore extends LotStore {
 
       const categories = await this.all<ClosedFacet>(
         `SELECT c.category AS value, COALESCE(cat.label, c.category) AS label, count(*)::int AS count
-        FROM closed_lots c
+        FROM lots c
         ${detailsJoin(catF)}
         LEFT JOIN categories cat ON cat.value = c.category
         ${appendCond(catF.where, 'c.category IS NOT NULL')}
@@ -449,7 +454,7 @@ export class ClosedStore extends LotStore {
 
       const conditions = await this.all<ClosedFacet>(
         `SELECT k.label AS value, k.label AS label, count(*)::int AS count
-        FROM closed_lots c
+        FROM lots c
         ${detailsJoin(condF)}
         JOIN conditions k ON k.value = c.condition
         ${condF.where}
@@ -460,7 +465,7 @@ export class ClosedStore extends LotStore {
 
       const locations = await this.all<ClosedFacet>(
         `SELECT p.name AS value, p.name AS label, count(*)::int AS count
-        FROM closed_lots c
+        FROM lots c
         ${detailsJoin(locF)}
         JOIN locations p ON p.id = c.location
         ${locF.where}
@@ -523,8 +528,9 @@ export class ClosedStore extends LotStore {
   ): Promise<{ id: number; auctionPeriod: string | null; recheck: boolean }[]> {
     return (
       await this.all<{ id: string | number; auctionPeriod: string | null; recheck: boolean }>(
-        `SELECT id, auction_period AS "auctionPeriod", final = 2 AS recheck FROM closed_lots
-        WHERE (final = 0 AND ends_at <= $1) OR (final = 2 AND ends_at <= $2) ORDER BY ends_at`,
+        `SELECT id, auction_period AS "auctionPeriod", final = 2 AS recheck FROM lots
+        WHERE NOT is_open AND ((final = 0 AND ends_at_ms <= $1) OR (final = 2 AND ends_at_ms <= $2))
+        ORDER BY ends_at_ms`,
         [nowMs, nowMs - ms(RECHECK_AFTER)],
       )
     ).map(r => ({ id: toInt(r.id), auctionPeriod: r.auctionPeriod, recheck: r.recheck }));
@@ -542,7 +548,7 @@ export class ClosedStore extends LotStore {
           await this.run(upsertClosedSql(1), closedRow(lot, recheck ? 2 : 1), tx);
           await this.touchCloses([id], tx);
         } else {
-          await this.run('UPDATE closed_lots SET final = -1 WHERE id = $1', [id], tx);
+          await this.run('UPDATE lots SET final = -1 WHERE id = $1 AND NOT is_open', [id], tx);
         }
         await this.bumpClosedRev(tx);
       }),
@@ -553,7 +559,7 @@ export class ClosedStore extends LotStore {
   async dropClose(id: number): Promise<void> {
     await this.serializeCatalog(() =>
       this.tx(async tx => {
-        await this.run('DELETE FROM closed_lots WHERE id = $1', [id], tx);
+        await this.run('DELETE FROM lots WHERE id = $1 AND NOT is_open', [id], tx);
         await this.touchCloses([id], tx);
         await this.bumpClosedRev(tx);
       }),

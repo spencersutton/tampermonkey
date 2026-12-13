@@ -941,7 +941,7 @@ describe('settings and sessions', () => {
   });
 });
 
-describe('normalized closed_lots and editable views', () => {
+describe('combined lots table and editable views', () => {
   test('all_lots_view and lots_view combine tables and support UPDATE and DELETE via INSTEAD OF triggers', async () => {
     const store = await db.openStore();
     const openLot = rawLot({

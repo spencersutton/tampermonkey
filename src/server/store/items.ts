@@ -57,7 +57,7 @@ export class ItemStore extends SettingsStore {
       brand: string | null;
       model: string | null;
     }>(
-      'SELECT c.id, c.title, d.brand, d.model FROM closed_lots c LEFT JOIN lot_details d ON d.lot_id = c.id',
+      'SELECT c.id, c.title, d.brand, d.model FROM lots c LEFT JOIN lot_details d ON d.lot_id = c.id WHERE NOT c.is_open',
       [],
       q,
     );
@@ -101,9 +101,7 @@ export class ItemStore extends SettingsStore {
         q,
       ),
       this.all<{ id: string | number; title: string }>(
-        `SELECT id, title FROM lots WHERE id = ANY($1::bigint[])
-         UNION ALL
-         SELECT id, title FROM closed_lots WHERE id = ANY($1::bigint[])`,
+        'SELECT id, title FROM lots WHERE id = ANY($1::bigint[])',
         [ids],
         q,
       ),

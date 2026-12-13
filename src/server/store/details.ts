@@ -21,7 +21,7 @@ export class DetailStore extends ClosedStore {
         `SELECT l.id, l.auction_period AS "auctionPeriod"
          FROM lots l
          LEFT JOIN lot_details d ON d.lot_id = l.id
-         WHERE d.lot_id IS NULL AND l.auction_period IS NOT NULL AND l.auction_period != ''
+         WHERE l.is_open AND d.lot_id IS NULL AND l.auction_period IS NOT NULL AND l.auction_period != ''
          ORDER BY l.ends_at, l.id`,
       )
     ).map(r => ({ id: toInt(r.id), auctionPeriod: r.auctionPeriod }));
@@ -29,9 +29,9 @@ export class DetailStore extends ClosedStore {
 
   /** Mark an open lot changed so clients re-fetch it. */
   private async bumpLotSeq(id: number, q: Queryable): Promise<void> {
-    if (await this.get('SELECT 1 FROM lots WHERE id = $1', [id], q)) {
+    if (await this.get('SELECT 1 FROM lots WHERE id = $1 AND is_open', [id], q)) {
       await this.run(
-        'UPDATE lots SET seq = $1 WHERE id = $2',
+        'UPDATE lots SET seq = $1 WHERE id = $2 AND is_open',
         [await this.nextCounter('seq', q), id],
         q,
       );
@@ -96,7 +96,7 @@ export class DetailStore extends ClosedStore {
           [d.id, description, quantity, brand, model, lotFee],
           tx,
         );
-        if (await this.get('SELECT 1 FROM closed_lots WHERE id = $1', [d.id], tx)) {
+        if (await this.get('SELECT 1 FROM lots WHERE id = $1 AND NOT is_open', [d.id], tx)) {
           await this.bumpClosedRev(tx);
         }
         await this.bumpLotSeq(d.id, tx);

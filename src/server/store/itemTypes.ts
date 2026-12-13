@@ -127,17 +127,19 @@ export class ItemTypeStore extends DetailStore {
       `SELECT l.id
        FROM lots l
        LEFT JOIN lot_details d ON d.lot_id = l.id
-       WHERE l.id = $1
+       WHERE l.is_open AND (
+          l.id = $1
           OR ($2::text IS NOT NULL AND $3::text IS NOT NULL
               AND ${keySql("COALESCE(d.brand, '')")} = $2
               AND ${keySql("COALESCE(d.model, '')")} = $3)
-          OR l.title = $4`,
+          OR l.title = $4
+       )`,
       [lot.id, normBrand, normModel, lot.title],
       tx,
     );
     const ids = idRows.map(r => toInt(r.id));
     const loaded = ids.length
-      ? await this.load('WHERE l.id = ANY($1::bigint[])', [ids], tx)
+      ? await this.load('l.id = ANY($1::bigint[])', [ids], tx)
       : new Map<number, Lot>();
     return {
       lots: [...loaded.values()]
@@ -150,7 +152,11 @@ export class ItemTypeStore extends DetailStore {
   /** The item type of every open lot (null without one), by lot id. */
   private async typeAssignments(q: Queryable = this.sql): Promise<Map<number, string | null>> {
     const items = (
-      await this.all<{ id: string | number; title: string }>('SELECT id, title FROM lots', [], q)
+      await this.all<{ id: string | number; title: string }>(
+        'SELECT id, title FROM lots WHERE is_open',
+        [],
+        q,
+      )
     ).map((r): Item => ({ id: toInt(r.id), title: r.title }));
     await this.annotateItems(items, q);
     return new Map(items.map(lot => [lot.id!, lot.itemType ?? null]));
@@ -167,7 +173,7 @@ export class ItemTypeStore extends DetailStore {
     );
     if (changed.size) {
       await this.run(
-        'UPDATE lots SET seq = $1 WHERE id = ANY($2::bigint[])',
+        'UPDATE lots SET seq = $1 WHERE is_open AND id = ANY($2::bigint[])',
         [await this.nextCounter('seq', q), [...changed.keys()]],
         q,
       );

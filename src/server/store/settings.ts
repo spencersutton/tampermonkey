@@ -155,7 +155,7 @@ export class SettingsStore extends SessionStore {
     await this.run(
       `INSERT INTO hidden_lots (lot_id, ts)
        SELECT u.id, u.ts FROM unnest($1::bigint[], $2::bigint[]) AS u(id, ts)
-       JOIN lots l ON l.id = u.id
+       JOIN lots l ON l.id = u.id AND l.is_open
        FOR KEY SHARE OF l
        ON CONFLICT (lot_id) DO UPDATE SET ts = EXCLUDED.ts`,
       [ids, entries.map(([, h]) => h.ts)],

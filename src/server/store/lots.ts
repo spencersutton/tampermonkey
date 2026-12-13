@@ -1,5 +1,5 @@
 // The open-lot catalog: reading lots back whole, writing full pulls and
-// partial updates, and moving lots that left the catalog to closed_lots.
+// partial updates, and marking lots that left the catalog as closed.
 import { dequal } from 'dequal';
 
 import type { LotImage, Standing } from '../../shared/lot';
@@ -13,7 +13,15 @@ import {
   valuePlaceholders,
 } from './db';
 import { ItemStore } from './items';
-import { closedRow, LOT_COLUMNS, LOT_UPDATE_SET, lotRow, upsertClosedSql } from './schema';
+import {
+  closedRow,
+  endsAtColumn,
+  LOT_COLUMN_COUNT,
+  LOT_COLUMNS,
+  LOT_UPDATE_SET,
+  lotRow,
+  upsertClosedSql,
+} from './schema';
 
 /**
  * Keep static DB-owned fields from `existing`, taking only live, account, and computed fields from
@@ -78,9 +86,9 @@ export class LotStore extends ItemStore {
   private readonly accountPatchedAt = new Map<number, number>();
 
   // -- reading lots -------------------------------------------------------------
-  /** The lots matching `where` (on lots as l), assembled from their rows. */
+  /** The open lots matching `condition` (on lots as l), assembled from their rows. */
   protected async load(
-    where = '',
+    condition = '',
     params: Param[] = [],
     q: Queryable = this.sql,
   ): Promise<Map<number, Lot>> {
@@ -88,14 +96,14 @@ export class LotStore extends ItemStore {
       id: string | number;
       period: string | null;
       title: string;
-      number: string;
+      number: string | null;
       cat: string | null;
       catLabel: string | null;
       cond: number | null;
       condLabel: string | null;
       loc: number | null;
       locName: string | null;
-      transferable: boolean;
+      transferable: boolean | null;
       fee: number | null;
       price: number | null;
       retail: number | null;
@@ -106,12 +114,13 @@ export class LotStore extends ItemStore {
       increment: number | null;
       leading: boolean | null;
       maxBid: number | null;
-      watched: boolean;
-      hasBid: boolean;
+      watched: boolean | null;
+      hasBid: boolean | null;
       firstSeen: string | number | null;
       n: number;
       groupId: string | number | null;
     }
+    const where = condition ? `WHERE l.is_open AND (${condition})` : 'WHERE l.is_open';
     const lots = new Map<number, Lot>();
     const rows = await this.all<Row>(
       `SELECT l.id, l.auction_period AS period, l.title, l.lot_number AS number, l.category AS cat, c.label AS "catLabel",
@@ -121,22 +130,22 @@ export class LotStore extends ItemStore {
         l.is_watchlisted AS watched, l.has_bid AS "hasBid", l.first_seen_at AS "firstSeen", l.past_close_count AS n,
         l.group_id AS "groupId"
       FROM lots l LEFT JOIN categories c ON c.value = l.category LEFT JOIN conditions k ON k.value = l.condition
-        LEFT JOIN locations p ON p.id = l.location ${where}`,
+        LEFT JOIN locations p ON p.id = l.location ${where} ORDER BY l.id`,
       params,
       q,
     );
     for (const r of rows) {
       const id = toInt(r.id);
-      // The columns are nullable, but every row was written (lotRow) from a complete site lot.
+      // The columns are nullable (closed rows omit open-only fields), but every open row was written (lotRow) from a complete site lot.
       const lot: Lot = {
         id,
         auction_period: r.period!,
         title: r.title,
-        lot_number: r.number,
+        lot_number: r.number!,
         category: { value: r.cat!, label: r.catLabel! },
         condition: { value: r.cond!, display_name: r.condLabel! },
         location: { id: r.loc!, name: r.locName! },
-        is_transferable: r.transferable,
+        is_transferable: r.transferable!,
         transfer_fee: r.fee!,
         current_price: r.price!,
         estimated_retail_price: r.retail!,
@@ -147,8 +156,8 @@ export class LotStore extends ItemStore {
         next_min_increment: r.increment!,
         your_standing:
           r.leading === null ? null : { is_leading: r.leading, your_max_bid: r.maxBid },
-        is_watchlisted: r.watched,
-        has_bid: r.hasBid,
+        is_watchlisted: r.watched!,
+        has_bid: r.hasBid!,
         images: [],
       };
       if (r.firstSeen !== null) {
@@ -183,9 +192,9 @@ export class LotStore extends ItemStore {
       sold: boolean;
       final: number;
     }>(
-      `SELECT r.lot_id AS "lotId", c.id, c.price, c.ends_at AS "endsAt", k.label AS condition, c.sold, c.final
+      `SELECT r.lot_id AS "lotId", c.id, c.current_price AS price, c.ends_at_ms AS "endsAt", k.label AS condition, c.sold, c.final
         FROM lot_past_closes r
-        JOIN closed_lots c ON c.id = r.closed_id
+        JOIN lots c ON c.id = r.closed_id AND NOT c.is_open
         LEFT JOIN conditions k ON k.value = c.condition
         WHERE r.lot_id = ANY($1::bigint[]) ORDER BY r.lot_id, r.rank`,
       [lotIds],
@@ -205,13 +214,13 @@ export class LotStore extends ItemStore {
     return lots;
   }
 
-  /** Every stored lot (used by a pull to merge with what it fetched). */
+  /** Every stored open lot (used by a pull to merge with what it fetched). */
   async allLots(): Promise<Map<number, Lot>> {
     return this.load();
   }
 
   async lot(id: number): Promise<Lot | null> {
-    return (await this.load('WHERE l.id = $1', [id])).get(id) ?? null;
+    return (await this.load('l.id = $1', [id])).get(id) ?? null;
   }
 
   // -- writing lots ----------------------------------------------------------------
@@ -255,7 +264,7 @@ export class LotStore extends ItemStore {
     for (const chunk of batches(lots)) {
       const params: Param[] = chunk.flatMap(lot => lotRow(lot, seq));
       await this.run(
-        `INSERT INTO lots (${LOT_COLUMNS}) VALUES ${valuePlaceholders(chunk.length, 24)} ON CONFLICT (id) DO UPDATE SET ${LOT_UPDATE_SET}`,
+        `INSERT INTO lots (${LOT_COLUMNS}) VALUES ${valuePlaceholders(chunk.length, LOT_COLUMN_COUNT)} ON CONFLICT (id) DO UPDATE SET ${LOT_UPDATE_SET}`,
         params,
         q,
       );
@@ -285,13 +294,12 @@ export class LotStore extends ItemStore {
     }
   }
 
-  private async deleteLots(ids: number[], q: Queryable): Promise<void> {
+  private async clearOpenChildren(ids: number[], q: Queryable): Promise<void> {
     if (!ids.length) {
       return;
     }
     await this.run('DELETE FROM lot_images WHERE lot_id = ANY($1::bigint[])', [ids], q);
     await this.run('DELETE FROM lot_past_closes WHERE lot_id = ANY($1::bigint[])', [ids], q);
-    await this.run('DELETE FROM lots WHERE id = ANY($1::bigint[])', [ids], q);
   }
 
   /**
@@ -309,7 +317,7 @@ export class LotStore extends ItemStore {
     );
     if (touched.length) {
       await this.run(
-        'UPDATE lots SET seq = $1 WHERE id = ANY($2::bigint[])',
+        'UPDATE lots SET seq = $1 WHERE is_open AND id = ANY($2::bigint[])',
         [await this.nextCounter('seq', q), touched.map(r => toInt(r.lotId))],
         q,
       );
@@ -321,8 +329,8 @@ export class LotStore extends ItemStore {
   }
 
   /**
-   * Store a full pull: changed lots get the next sequence, missing ones move to closed_lots.
-   * Returns the sequence.
+   * Store a full pull: changed lots get the next sequence, missing ones are marked closed. Returns
+   * the sequence.
    */
   async replaceAll(lots: Iterable<Lot>, meta: Partial<CatalogMeta> = {}): Promise<number> {
     const incoming = [...lots];
@@ -358,19 +366,18 @@ export class LotStore extends ItemStore {
       return this.tx(async tx => {
         if (changed.length || gone.length) {
           await this.writeLots(changed, await this.nextCounter('seq', tx), tx);
-          // Closing lots unhides them; delete explicitly (rather than via the
-          // FK cascade) to know whether clients need the new hidden set.
+          // Closing lots unhides them; delete explicitly to know whether
+          // clients need the new hidden set.
           const unhidden = gone.length
             ? await this.run('DELETE FROM hidden_lots WHERE lot_id = ANY($1::bigint[])', [gone], tx)
             : 0;
           if (unhidden > 0) {
             await this.setMeta('hiddenLotsRev', await this.nextCounter('settingsRev', tx), tx);
           }
-          await this.deleteLots(gone, tx);
+          await this.clearOpenChildren(gone, tx);
         }
         if (gone.length || back.length) {
           if (back.length) {
-            await this.run('DELETE FROM closed_lots WHERE id = ANY($1::bigint[])', [back], tx);
             await this.touchCloses(back, tx);
           }
           for (const chunk of batches(gone)) {
@@ -385,14 +392,16 @@ export class LotStore extends ItemStore {
     });
   }
 
-  /** Lots changed after sequence `since` (all of them for 0) and the current id list. */
+  /** Lots changed after sequence `since` (all of them for 0) and the current open id list. */
   async changes(since: number): Promise<CatalogChanges> {
     const seq = await this.int('seq');
     const from = since > seq ? 0 : since; // the client saw a newer (since reset) database: send everything
     return {
       seq,
-      lots: (await this.load('WHERE l.seq > $1', [from])).values().toArray(),
-      ids: (await this.all<{ id: string | number }>('SELECT id FROM lots')).map(r => toInt(r.id)),
+      lots: (await this.load('l.seq > $1', [from])).values().toArray(),
+      ids: (
+        await this.all<{ id: string | number }>('SELECT id FROM lots WHERE is_open ORDER BY id')
+      ).map(r => toInt(r.id)),
     };
   }
 
@@ -439,7 +448,7 @@ export class LotStore extends ItemStore {
         }>(
           `SELECT current_price, ends_at, status, version, bid_count, next_min_increment,
                   is_leading, your_max_bid, is_watchlisted, has_bid
-             FROM lots WHERE id = $1`,
+             FROM lots WHERE id = $1 AND is_open`,
           [id],
           tx,
         );
@@ -502,13 +511,14 @@ export class LotStore extends ItemStore {
         const seq = await this.nextCounter('seq', tx);
         await this.run(
           `UPDATE lots
-              SET current_price = $1, ends_at = $2, status = $3, version = $4, bid_count = $5,
-                  next_min_increment = $6, is_leading = $7, your_max_bid = $8,
-                  is_watchlisted = $9, has_bid = $10, seq = $11
-            WHERE id = $12`,
+              SET current_price = $1, ends_at = $2, ends_at_ms = $3, status = $4, version = $5,
+                  bid_count = $6, next_min_increment = $7, is_leading = $8, your_max_bid = $9,
+                  is_watchlisted = $10, has_bid = $11, seq = $12
+            WHERE id = $13 AND is_open`,
           [
             nextPrice,
             nextEndsAt,
+            endsAtColumn({ ends_at: nextEndsAt }),
             nextStatus,
             nextVersion,
             nextBidCount,

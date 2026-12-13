@@ -1,6 +1,6 @@
 // Database views and INSTEAD OF triggers so combined lot views are directly
-// editable in DBeaver (and psql) while keeping lots, closed_lots, lot_details,
-// item_types, and hidden_lots as the single sources of truth.
+// editable in DBeaver (and psql) while keeping lots, lot_details, item_types,
+// and hidden_lots as the single sources of truth.
 //
 // They are created or replaced in place at startup, never dropped, so views of
 // your own built on them survive restarts. CREATE OR REPLACE VIEW can only add
@@ -8,130 +8,68 @@
 // built on it) by hand first.
 
 const CREATE_ALL_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW all_lots_view AS
-WITH combined AS (
-  SELECT
-    l.id,
-    TRUE AS is_open,
-    l.title,
-    l.category AS category_value,
-    l.condition AS condition_id,
-    l.location AS location_id,
-    l.auction_period,
-    l.current_price,
-    l.estimated_retail_price,
-    l.bid_count,
-    NULLIF(l.ends_at, '')::timestamptz AS ends_at,
-    l.status,
-    NULL::boolean AS sold,
-    NULL::integer AS final,
-    l.lot_number,
-    l.next_min_increment,
-    l.is_transferable,
-    l.transfer_fee,
-    l.has_bid,
-    l.is_leading,
-    l.your_max_bid,
-    l.is_watchlisted,
-    l.group_id,
-    l.past_close_count,
-    CASE
-      WHEN l.first_seen_at IS NOT NULL THEN to_timestamp((l.first_seen_at::numeric / 1000.0)::double precision)
-      ELSE NULL::timestamptz
-    END AS first_seen_at,
-    NULL::text AS thumb,
-    l.seq,
-    l.version
-  FROM lots l
-  UNION ALL
-  SELECT
-    c.id,
-    FALSE AS is_open,
-    c.title,
-    c.category AS category_value,
-    c.condition AS condition_id,
-    c.location AS location_id,
-    c.auction_period,
-    c.price AS current_price,
-    c.retail AS estimated_retail_price,
-    c.bid_count,
-    CASE
-      WHEN c.ends_at IS NOT NULL THEN to_timestamp((c.ends_at::numeric / 1000.0)::double precision)
-      ELSE NULL::timestamptz
-    END AS ends_at,
-    CASE
-      WHEN c.final = -1 THEN 'removed'
-      WHEN c.final IN (0, 2) THEN 'pending'
-      WHEN c.sold THEN 'sold'
-      ELSE 'unsold'
-    END AS status,
-    c.sold,
-    c.final,
-    NULL::text AS lot_number,
-    NULL::double precision AS next_min_increment,
-    NULL::boolean AS is_transferable,
-    NULL::double precision AS transfer_fee,
-    NULL::boolean AS has_bid,
-    NULL::boolean AS is_leading,
-    NULL::double precision AS your_max_bid,
-    NULL::boolean AS is_watchlisted,
-    NULL::bigint AS group_id,
-    NULL::integer AS past_close_count,
-    NULL::timestamptz AS first_seen_at,
-    c.thumb,
-    NULL::bigint AS seq,
-    NULL::integer AS version
-  FROM closed_lots c
-)
 SELECT
-  b.id,
-  b.is_open,
-  b.title,
+  l.id,
+  l.is_open,
+  l.title,
   it.type AS item_type,
   it.manual AS item_type_manual,
   NULLIF(btrim(d.brand), '') AS brand,
   NULLIF(btrim(d.model), '') AS model,
   d.description,
   d.quantity,
-  COALESCE(cat.label, b.category_value) AS category,
-  b.category_value,
+  COALESCE(cat.label, l.category) AS category,
+  l.category AS category_value,
   cond.label AS condition,
   loc.name AS location,
-  b.auction_period,
-  b.current_price,
-  b.estimated_retail_price,
-  b.bid_count,
-  b.ends_at,
-  b.status,
-  b.sold,
-  b.final,
-  b.lot_number,
-  b.next_min_increment,
-  b.is_transferable,
-  b.transfer_fee,
-  b.has_bid,
-  b.is_leading,
-  b.your_max_bid,
-  b.is_watchlisted,
+  l.auction_period,
+  l.current_price,
+  l.estimated_retail_price,
+  l.bid_count,
+  CASE
+    WHEN l.ends_at_ms IS NOT NULL THEN to_timestamp((l.ends_at_ms::numeric / 1000.0)::double precision)
+    ELSE NULLIF(l.ends_at, '')::timestamptz
+  END AS ends_at,
+  CASE
+    WHEN l.is_open THEN l.status
+    WHEN l.final = -1 THEN 'removed'
+    WHEN l.final IN (0, 2) THEN 'pending'
+    WHEN l.sold THEN 'sold'
+    ELSE 'unsold'
+  END AS status,
+  l.sold,
+  l.final,
+  l.lot_number,
+  l.next_min_increment,
+  l.is_transferable,
+  l.transfer_fee,
+  l.has_bid,
+  l.is_leading,
+  l.your_max_bid,
+  l.is_watchlisted,
   h.lot_id IS NOT NULL AS is_hidden,
-  b.group_id,
-  b.past_close_count,
-  b.first_seen_at,
-  b.thumb,
-  b.seq,
-  b.version
-FROM combined b
-LEFT JOIN lot_details d ON d.lot_id = b.id
-LEFT JOIN categories cat ON cat.value = b.category_value
-LEFT JOIN conditions cond ON cond.value = b.condition_id
-LEFT JOIN locations loc ON loc.id = b.location_id
-LEFT JOIN hidden_lots h ON h.lot_id = b.id
+  l.group_id,
+  CASE WHEN l.is_open THEN l.past_close_count ELSE NULL END AS past_close_count,
+  CASE
+    WHEN l.first_seen_at IS NOT NULL THEN to_timestamp((l.first_seen_at::numeric / 1000.0)::double precision)
+    ELSE NULL::timestamptz
+  END AS first_seen_at,
+  l.thumb,
+  l.seq,
+  l.version
+FROM lots l
+LEFT JOIN lot_details d ON d.lot_id = l.id
+LEFT JOIN categories cat ON cat.value = l.category
+LEFT JOIN conditions cond ON cond.value = l.condition
+LEFT JOIN locations loc ON loc.id = l.location
+LEFT JOIN hidden_lots h ON h.lot_id = l.id
 CROSS JOIN LATERAL (
   SELECT
     NULLIF(lower(regexp_replace(btrim(d.brand), '\\s+', ' ', 'g')), '') AS brand,
     NULLIF(lower(regexp_replace(btrim(d.model), '\\s+', ' ', 'g')), '') AS model
 ) norm
 LEFT JOIN item_types it_bm ON it_bm.brand = norm.brand AND it_bm.model = norm.model
-LEFT JOIN item_types it_title ON it_title.title = b.title
+LEFT JOIN item_types it_title ON it_title.title = l.title
 CROSS JOIN LATERAL (
   SELECT
     CASE
@@ -229,23 +167,23 @@ CROSS JOIN LATERAL (
 ) it
 LEFT JOIN LATERAL (
   SELECT
-    array_agg(c.price ORDER BY r.rank) AS past_close_prices,
+    array_agg(c.current_price ORDER BY r.rank) AS past_close_prices,
     jsonb_agg(
       jsonb_build_object(
         'closed_id', c.id,
-        'price', c.price,
+        'price', c.current_price,
         'sold', c.sold,
         'condition', ck.label,
         'ends_at',
         CASE
-          WHEN c.ends_at IS NOT NULL THEN to_timestamp((c.ends_at::numeric / 1000.0)::double precision)
+          WHEN c.ends_at_ms IS NOT NULL THEN to_timestamp((c.ends_at_ms::numeric / 1000.0)::double precision)
           ELSE NULL::timestamptz
         END
       )
       ORDER BY r.rank
     ) AS past_closes
   FROM lot_past_closes r
-  JOIN closed_lots c ON c.id = r.closed_id
+  JOIN lots c ON c.id = r.closed_id AND NOT c.is_open
   LEFT JOIN conditions ck ON ck.value = c.condition
   WHERE r.lot_id = l.id
 ) pc ON TRUE
@@ -255,7 +193,8 @@ LEFT JOIN LATERAL (
     array_agg(COALESCE(i.large, i.card, i.thumb) ORDER BY i."position") AS images
   FROM lot_images i
   WHERE i.lot_id = l.id
-) img ON TRUE`;
+) img ON TRUE
+WHERE l.is_open`;
 
 const CREATE_ALL_LOTS_VIEW_FN_SQL = `CREATE OR REPLACE FUNCTION all_lots_view_dml() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
@@ -278,24 +217,19 @@ DECLARE
   v_type_changed boolean := FALSE;
 BEGIN
   IF TG_OP = 'DELETE' THEN
+    DELETE FROM lot_images WHERE lot_id = OLD.id;
+    DELETE FROM lot_past_closes WHERE lot_id = OLD.id OR closed_id = OLD.id;
+    DELETE FROM lots WHERE id = OLD.id;
+    DELETE FROM lot_details WHERE lot_id = OLD.id;
     IF OLD.is_open THEN
-      DELETE FROM lot_images WHERE lot_id = OLD.id;
-      DELETE FROM lot_past_closes WHERE lot_id = OLD.id;
-      DELETE FROM lots WHERE id = OLD.id;
       INSERT INTO meta (key, value) VALUES ('seq', '1')
         ON CONFLICT (key) DO UPDATE
         SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text;
     ELSE
-      DELETE FROM lot_past_closes WHERE closed_id = OLD.id;
-      DELETE FROM closed_lots WHERE id = OLD.id;
       INSERT INTO meta (key, value) VALUES ('closedRev', '1')
         ON CONFLICT (key) DO UPDATE
         SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text;
     END IF;
-    DELETE FROM lot_details
-      WHERE lot_id = OLD.id
-        AND NOT EXISTS (SELECT 1 FROM lots WHERE id = OLD.id)
-        AND NOT EXISTS (SELECT 1 FROM closed_lots WHERE id = OLD.id);
     RETURN OLD;
   END IF;
 
@@ -333,10 +267,8 @@ BEGIN
         RAISE EXCEPTION 'Unknown condition: %', NEW.condition;
       END IF;
     END IF;
-  ELSIF OLD.is_open THEN
-    SELECT condition INTO v_cond FROM lots WHERE id = OLD.id;
   ELSE
-    SELECT condition INTO v_cond FROM closed_lots WHERE id = OLD.id;
+    SELECT condition INTO v_cond FROM lots WHERE id = OLD.id;
   END IF;
 
   IF NEW.location IS DISTINCT FROM OLD.location THEN
@@ -348,10 +280,8 @@ BEGIN
         RAISE EXCEPTION 'Unknown location: %', NEW.location;
       END IF;
     END IF;
-  ELSIF OLD.is_open THEN
-    SELECT location INTO v_loc FROM lots WHERE id = OLD.id;
   ELSE
-    SELECT location INTO v_loc FROM closed_lots WHERE id = OLD.id;
+    SELECT location INTO v_loc FROM lots WHERE id = OLD.id;
   END IF;
 
   -- 1. lot_details
@@ -375,7 +305,7 @@ BEGIN
     END IF;
   END IF;
 
-  -- 2. lots or closed_lots
+  -- 2. lots
   IF OLD.is_open THEN
     IF NEW.title IS DISTINCT FROM OLD.title
        OR v_cat IS DISTINCT FROM OLD.category_value
@@ -412,6 +342,11 @@ BEGIN
           WHEN NEW.ends_at IS DISTINCT FROM OLD.ends_at THEN
             CASE WHEN NEW.ends_at IS NULL THEN NULL ELSE to_char(NEW.ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END
           ELSE ends_at
+        END,
+        ends_at_ms = CASE
+          WHEN NEW.ends_at IS DISTINCT FROM OLD.ends_at THEN
+            CASE WHEN NEW.ends_at IS NULL THEN NULL ELSE (extract(epoch FROM NEW.ends_at) * 1000)::bigint END
+          ELSE ends_at_ms
         END,
         status = NEW.status,
         lot_number = COALESCE(NEW.lot_number, lot_number),
@@ -464,19 +399,24 @@ BEGIN
        OR v_sold IS DISTINCT FROM OLD.sold
        OR v_final IS DISTINCT FROM OLD.final
        OR NEW.thumb IS DISTINCT FROM OLD.thumb THEN
-      UPDATE closed_lots SET
+      UPDATE lots SET
         title = NEW.title,
         category = v_cat,
         condition = v_cond,
         location = v_loc,
         auction_period = NEW.auction_period,
-        price = NEW.current_price,
-        retail = NEW.estimated_retail_price,
+        current_price = NEW.current_price,
+        estimated_retail_price = NEW.estimated_retail_price,
         bid_count = NEW.bid_count,
         ends_at = CASE
           WHEN NEW.ends_at IS DISTINCT FROM OLD.ends_at THEN
-            CASE WHEN NEW.ends_at IS NULL THEN NULL ELSE (extract(epoch FROM NEW.ends_at) * 1000)::bigint END
+            CASE WHEN NEW.ends_at IS NULL THEN NULL ELSE to_char(NEW.ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END
           ELSE ends_at
+        END,
+        ends_at_ms = CASE
+          WHEN NEW.ends_at IS DISTINCT FROM OLD.ends_at THEN
+            CASE WHEN NEW.ends_at IS NULL THEN NULL ELSE (extract(epoch FROM NEW.ends_at) * 1000)::bigint END
+          ELSE ends_at_ms
         END,
         sold = v_sold,
         final = v_final,
@@ -542,11 +482,11 @@ BEGIN
       IF v_norm_brand IS NOT NULL AND v_norm_model IS NOT NULL THEN
         UPDATE lots l SET seq = v_seq
         FROM lot_details d
-        WHERE d.lot_id = l.id
+        WHERE l.is_open AND d.lot_id = l.id
           AND lower(regexp_replace(btrim(COALESCE(d.brand, '')), '\\s+', ' ', 'g')) = v_norm_brand
           AND lower(regexp_replace(btrim(COALESCE(d.model, '')), '\\s+', ' ', 'g')) = v_norm_model;
       ELSE
-        UPDATE lots SET seq = v_seq WHERE title = NEW.title;
+        UPDATE lots SET seq = v_seq WHERE is_open AND title = NEW.title;
       END IF;
     END IF;
   END IF;
@@ -560,6 +500,9 @@ BEGIN
   -- 4. hidden_lots
   IF NEW.is_hidden IS DISTINCT FROM OLD.is_hidden THEN
     IF NEW.is_hidden THEN
+      IF NOT OLD.is_open THEN
+        RAISE EXCEPTION 'Cannot hide a closed lot';
+      END IF;
       INSERT INTO hidden_lots (lot_id, ts)
       VALUES (OLD.id, (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
       ON CONFLICT (lot_id) DO NOTHING;
@@ -638,11 +581,13 @@ BEGIN
     SELECT COALESCE(array_agg(l.id), ARRAY[]::bigint[]) INTO v_more
     FROM lots l
     LEFT JOIN lot_details d ON d.lot_id = l.id
-    WHERE (NEW.lot_id IS NOT NULL AND l.id = NEW.lot_id)
+    WHERE l.is_open AND (
+       (NEW.lot_id IS NOT NULL AND l.id = NEW.lot_id)
        OR (NEW.brand IS NOT NULL AND NEW.model IS NOT NULL
            AND lower(regexp_replace(btrim(COALESCE(d.brand, '')), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(NEW.brand), '\\s+', ' ', 'g'))
            AND lower(regexp_replace(btrim(COALESCE(d.model, '')), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(NEW.model), '\\s+', ' ', 'g')))
-       OR (NEW.title IS NOT NULL AND l.title = NEW.title);
+       OR (NEW.title IS NOT NULL AND l.title = NEW.title)
+    );
     v_ids := v_ids || v_more;
   END IF;
 
@@ -650,11 +595,13 @@ BEGIN
     SELECT COALESCE(array_agg(l.id), ARRAY[]::bigint[]) INTO v_more
     FROM lots l
     LEFT JOIN lot_details d ON d.lot_id = l.id
-    WHERE (OLD.lot_id IS NOT NULL AND l.id = OLD.lot_id)
+    WHERE l.is_open AND (
+       (OLD.lot_id IS NOT NULL AND l.id = OLD.lot_id)
        OR (OLD.brand IS NOT NULL AND OLD.model IS NOT NULL
            AND lower(regexp_replace(btrim(COALESCE(d.brand, '')), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(OLD.brand), '\\s+', ' ', 'g'))
            AND lower(regexp_replace(btrim(COALESCE(d.model, '')), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(OLD.model), '\\s+', ' ', 'g')))
-       OR (OLD.title IS NOT NULL AND l.title = OLD.title);
+       OR (OLD.title IS NOT NULL AND l.title = OLD.title)
+    );
     v_ids := v_ids || v_more;
   END IF;
 
@@ -663,7 +610,7 @@ BEGIN
       ON CONFLICT (key) DO UPDATE
       SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
       RETURNING value::bigint INTO v_seq;
-    UPDATE lots SET seq = v_seq WHERE id = ANY(v_ids);
+    UPDATE lots SET seq = v_seq WHERE is_open AND id = ANY(v_ids);
   END IF;
 
   RETURN NULL;
@@ -680,14 +627,13 @@ SELECT
   END AS scope,
   m.lot_id,
   l.lot_number,
-  COALESCE(m.title, l.title, c.title) AS title,
+  COALESCE(m.title, l.title) AS title,
   COALESCE(m.brand, NULLIF(btrim(d.brand), '')) AS brand,
   COALESCE(m.model, NULLIF(btrim(d.model), '')) AS model,
   m.name,
   m.value
 FROM manual_attrs m
 LEFT JOIN lots l ON l.id = m.lot_id
-LEFT JOIN closed_lots c ON c.id = m.lot_id
 LEFT JOIN lot_details d ON d.lot_id = m.lot_id`;
 
 const CREATE_MANUAL_ATTRS_VIEW_FN_SQL = `CREATE OR REPLACE FUNCTION manual_attrs_view_dml() RETURNS trigger
@@ -720,7 +666,7 @@ BEGIN
 
   IF (TG_OP = 'INSERT' AND NEW.lot_id IS NULL AND NULLIF(btrim(COALESCE(NEW.lot_number, '')), '') IS NOT NULL)
      OR (TG_OP = 'UPDATE' AND NEW.lot_number IS DISTINCT FROM OLD.lot_number AND NULLIF(btrim(COALESCE(NEW.lot_number, '')), '') IS NOT NULL) THEN
-    SELECT id INTO v_lot_id FROM lots WHERE lot_number = btrim(NEW.lot_number) ORDER BY id DESC LIMIT 1;
+    SELECT id INTO v_lot_id FROM lots WHERE is_open AND lot_number = btrim(NEW.lot_number) ORDER BY id DESC LIMIT 1;
     IF v_lot_id IS NULL THEN
       RAISE EXCEPTION 'No open lot found with lot_number: %', NEW.lot_number;
     END IF;
@@ -759,10 +705,7 @@ BEGIN
       t_brand := NULL;
       t_model := NULL;
       IF v_lot_id IS NOT NULL THEN
-        SELECT COALESCE(l.title, c.title) INTO t_title
-        FROM (SELECT v_lot_id AS id) x
-        LEFT JOIN lots l ON l.id = x.id
-        LEFT JOIN closed_lots c ON c.id = x.id;
+        SELECT title INTO t_title FROM lots WHERE id = v_lot_id;
       ELSE
         t_title := NULLIF(btrim(COALESCE(NEW.title, '')), '');
       END IF;
@@ -773,10 +716,7 @@ BEGIN
   ELSE
     t_title := NULLIF(btrim(COALESCE(NEW.title, '')), '');
     IF t_title IS NULL AND v_lot_id IS NOT NULL THEN
-      SELECT COALESCE(l.title, c.title) INTO t_title
-      FROM (SELECT v_lot_id AS id) x
-      LEFT JOIN lots l ON l.id = x.id
-      LEFT JOIN closed_lots c ON c.id = x.id;
+      SELECT title INTO t_title FROM lots WHERE id = v_lot_id;
     END IF;
     IF t_title IS NULL THEN
       RAISE EXCEPTION 'scope=title requires title (or lot_id/lot_number)';

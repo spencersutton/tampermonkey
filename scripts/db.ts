@@ -2,7 +2,7 @@
 //
 //   npm run db:backup
 //   npm run db:backup -- my-backup.dump
-//   npm run db:backup -- --table closed_lots
+//   npm run db:backup -- --table lots
 //   npm run db:restore                          # restores latest <db>-*.dump after confirmation
 //   npm run db:restore -- tlx-2026-12-08.dump --yes
 //   bun scripts/db.ts list
