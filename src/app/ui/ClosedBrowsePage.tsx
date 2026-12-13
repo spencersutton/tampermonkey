@@ -16,8 +16,9 @@ import {
   type ClosedBrowseNav,
 } from '../logic/closedBrowse';
 import { errorMessage } from '../logic/util';
+import { DEFAULT_VIEW } from '../logic/viewState';
 import { fetchClosedBrowse } from '../server/api';
-import { getSetting } from '../server/settings';
+import { getSetting, setSetting } from '../server/settings';
 import { ActiveFilterBar } from './ClosedBrowse/ActiveFilterBar';
 import { ClosedLotModal } from './ClosedBrowse/ClosedLotModal';
 import { ClosedBrowseRow, ClosedSummary, Pagination } from './ClosedBrowse/Results';
@@ -235,7 +236,17 @@ export function ClosedBrowsePage() {
   return (
     <div class="app">
       <header class="topbar">
-        <a class="brand" href="/" title="Open catalog">
+        <a
+          class="brand"
+          href="/"
+          title="TL Catalog home"
+          onClick={e => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+              return;
+            }
+            setSetting(KEYS.view, DEFAULT_VIEW);
+          }}
+        >
           TL <span>Catalog</span>
         </a>
         <nav class="topbar-nav" aria-label="Pages">

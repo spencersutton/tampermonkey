@@ -37,6 +37,7 @@ import {
   closed,
   filteredOnly,
   filteredPattern,
+  goHome,
   includeExcluded,
   openFiltered,
   modalActions,
@@ -179,7 +180,18 @@ function AppHeader() {
   const nFilters = activeFilterCount(view);
   return (
     <header class="topbar">
-      <a class="brand" href="/" title="TL Catalog home">
+      <a
+        class="brand"
+        href="/"
+        title="TL Catalog home"
+        onClick={e => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+            return;
+          }
+          e.preventDefault();
+          goHome();
+        }}
+      >
         TL <span>Catalog</span>
       </a>
       <nav class="topbar-nav" aria-label="Pages">

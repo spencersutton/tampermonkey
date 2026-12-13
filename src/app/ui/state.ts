@@ -57,6 +57,21 @@ export function openClosed(section: ClosedSection | null) {
   window.scrollTo(0, 0);
 }
 
+/** Clear all filters and special views, returning to the main catalog home. */
+export function goHome() {
+  batch(() => {
+    setView(DEFAULT_VIEW);
+    filteredOnly.value = false;
+    filteredPattern.value = null;
+    includeExcluded.value = false;
+    highlight.value = null;
+    openId.value = null;
+    modal.value = null;
+    sidebarOpen.value = false;
+  });
+  window.scrollTo(0, 0);
+}
+
 export function openFiltered(show = true) {
   batch(() => {
     filteredOnly.value = show;

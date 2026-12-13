@@ -974,3 +974,32 @@ test('setSearchDraft debounces both typeahead suggestions and committed grid sea
   assert.equal(suggestions.value.query, 'rake');
   assert.ok(pending.every(p => p.cleared || p === active[0] || p === active[1]));
 });
+
+test('goHome clears all filters, search draft, special views, and open overlays', async () => {
+  const { goHome, highlight, modal, openId, searchDraft, storedView } =
+    await vite.ssrLoadModule('/src/app/ui/state.ts');
+
+  setView({ search: 'drill', categories: ['tools'], priceMax: 50, sort: 'price-asc' });
+  filteredOnly.value = true;
+  filteredPattern.value = 'saw';
+  includeExcluded.value = true;
+  closed.value = 'won';
+  highlight.value = { id: 'saved-1', since: 123 };
+  openId.value = 1;
+  modal.value = { kind: 'shortcuts' };
+  sidebarOpen.value = true;
+
+  goHome();
+
+  assert.deepEqual(storedView.value, DEFAULT_VIEW);
+  assert.equal(searchDraft.value, '');
+  assert.equal(filteredOnly.value, false);
+  assert.equal(filteredPattern.value, null);
+  assert.equal(includeExcluded.value, false);
+  assert.equal(closed.value, null);
+  assert.equal(highlight.value, null);
+  assert.equal(openId.value, null);
+  assert.equal(modal.value, null);
+  assert.equal(sidebarOpen.value, false);
+  assert.equal(page.value, 1);
+});
