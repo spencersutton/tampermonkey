@@ -59,7 +59,7 @@ export function BidPanel({ row }: { row: Row }) {
       ? maxBidForTotal(targetNum, row.transferFee, row.lotFee)
       : null;
 
-  let hint = 'A max bid bids for you automatically, only as much as needed to keep you winning.';
+  let hint = '';
   if (pending) {
     hint = 'Placing bid…';
   } else if (error) {
@@ -139,7 +139,7 @@ export function BidPanel({ row }: { row: Row }) {
           </span>
         )}
       </div>
-      <div class={`small ${error ? 'error' : 'muted'}`}>{hint}</div>
+      {hint && <div class={`small ${error ? 'error' : 'muted'}`}>{hint}</div>}
     </form>
   );
 }
