@@ -49,6 +49,8 @@ committing.
   history follows item details. `LotSection` disclosures start closed per lot.
 - Catalog lot shortcuts live in `LotModal.tsx`; update the guide in `AppDialogs.tsx`
   and its ordered key list in `tests/shortcuts.test.mjs` together.
+- When filtering from a catalog lot popup, batch `setView(...)` with
+  `openId.value = null`; normal `closeLot()` can navigate back to the old view.
 - Past-sale comparisons belong in the catalog popup (`PastCloses.tsx`), not on
   cards. `row.pastPct` compares the bid alone to the prior median, whereas
   `row.retailPct` includes pre-tax fees.

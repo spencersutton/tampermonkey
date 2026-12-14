@@ -1,3 +1,4 @@
+import { batch } from '@preact/signals';
 import { useMemo, useState } from 'preact/hooks';
 
 import { lotTitle } from '../../shared/format';
@@ -10,7 +11,14 @@ import { toast } from '../server/toast';
 import { Dialog } from './Dialog';
 import { hasModifierKey } from './dom';
 import { Icon } from './icons';
-import { isItemTypeHidden, modalActions, setView, storedView, toggleHideItemType } from './state';
+import {
+  isItemTypeHidden,
+  modalActions,
+  openId,
+  setView,
+  storedView,
+  toggleHideItemType,
+} from './state';
 
 export function ItemTypeActions({
   lot,
@@ -54,9 +62,12 @@ export function ItemTypeActions({
             class="item-type"
             title={`Show only ${type}`}
             onClick={() =>
-              setView({
-                types: [type],
-                excludedTypes: storedView.value.excludedTypes.filter(t => t !== type),
+              batch(() => {
+                setView({
+                  types: [type],
+                  excludedTypes: storedView.value.excludedTypes.filter(t => t !== type),
+                });
+                openId.value = null;
               })
             }
           >

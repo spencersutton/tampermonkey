@@ -465,6 +465,17 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   const itemTypeActionsVnode = nodes(typedTree).find(n => n.type?.name === 'ItemTypeActions');
   assert.ok(itemTypeActionsVnode);
   const itemTypeTree = itemTypeActionsVnode.type(itemTypeActionsVnode.props);
+  const previousView = getSetting(KEYS.view);
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, search: 'tools', excludedTypes: ['drill', 'saw'] });
+  openId.value = typedLot1.id;
+  nodes(itemTypeTree)
+    .find(node => node.props?.class === 'item-type')
+    .props.onClick();
+  assert.equal(openId.value, null);
+  assert.deepEqual(getSetting(KEYS.view).types, ['drill']);
+  assert.deepEqual(getSetting(KEYS.view).excludedTypes, ['saw']);
+  assert.equal(getSetting(KEYS.view).search, 'tools');
+  applySetting(KEYS.view, previousView);
   const hideTypeBtn = nodes(itemTypeTree).find(
     n => n.type === 'button' && n.props?.['aria-label'] === 'Hide item type: drill',
   );
