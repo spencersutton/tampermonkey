@@ -57,6 +57,8 @@ committing.
 - Item attributes come only from description spec blocks and `manual_attrs`
   (title-based extraction and the Wire Gauge → Gauge alias were removed); tests
   that need attributes give lots `manualAttrs` or a spec-block `description`.
+  In `splitDescValues`, check thousands grouping across the entire numeric run:
+  `1100,1300,800` is a list, but `1,250,000` is one value.
 - If `$USER` is unset in the shell, Bun.SQL connects as role `postgres` and
   every server test fails with `role "postgres" does not exist`; set
   `TLX_TEST_DB=postgres://$(whoami)@localhost:5432/tlx_test` (scripts likewise

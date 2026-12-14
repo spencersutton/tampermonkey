@@ -85,6 +85,16 @@ describe('extractAttrs', () => {
     });
   });
 
+  it('splits numeric lists from lot 265495 but preserves correctly grouped numbers', () => {
+    const desc =
+      'Actual Color Temperature (K): 2700,3000,3500,4000,5000. Lumens: 1100,1300,800. Capacity: 1,250,000 lb.';
+    assert.deepEqual(extractDescriptionAttrs(desc), {
+      'Actual Color Temperature (K)': ['2700', '3000', '3500', '4000', '5000'],
+      Lumens: ['1100', '1300', '800'],
+      Capacity: ['1,250,000 lb'],
+    });
+  });
+
   it('splits comma lists without spaces and merges repeated keys', () => {
     const desc =
       'Pipe Features: Corrosion Resistant,Flexible. Location: Indoor,Outdoor. Pipe Features: Flexible.';

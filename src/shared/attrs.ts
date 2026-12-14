@@ -147,18 +147,18 @@ function splitDescValues(raw: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
+  const tokens = /(?<!\d|\d,)\d{1,3}(?:,\d{3})+(?!\d|,\d)|[(),]/g;
+  for (const { 0: ch, index } of raw.matchAll(tokens)) {
     if (ch === '(') {
       depth++;
     } else if (ch === ')' && depth > 0) {
       depth--;
-    } else if (ch === ',' && depth === 0 && !/\d,\d/.test(raw.slice(i - 1, i + 2))) {
-      const part = raw.slice(start, i).trim();
+    } else if (ch === ',' && depth === 0) {
+      const part = raw.slice(start, index).trim();
       if (part) {
         parts.push(part);
       }
-      start = i + 1;
+      start = index + 1;
     }
   }
   const tail = raw.slice(start).trim();
