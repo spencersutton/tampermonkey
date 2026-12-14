@@ -27,13 +27,22 @@ LANGUAGE plperl IMMUTABLE ROWS 2 AS $fn$
 $fn$`;
 
 const CREATE_REGEX_FILTER_VIEW_SQL = `CREATE OR REPLACE VIEW regex_filter_view AS
-SELECT matches.*, l.id, l.lot_number, l.title, details.brand, details.model, l.category
-FROM lots l
-LEFT JOIN lot_details details ON details.lot_id = l.id
-CROSS JOIN LATERAL regex_filter_matches(
-  l.title, regexp_replace(details.brand, '^\\s+|\\s+$', '', 'g'), ARRAY(SELECT word FROM filter_words)
+WITH open_lots AS MATERIALIZED (
+  SELECT l.id, l.lot_number, l.title, details.brand, details.model, l.category,
+         regexp_replace(details.brand, '^\\s+|\\s+$', '', 'g') AS clean_brand
+  FROM lots l
+  LEFT JOIN lot_details details ON details.lot_id = l.id
+  WHERE l.is_open
+)
+SELECT filters.word, matches.*
+FROM (SELECT word FROM filter_words ORDER BY word) filters
+CROSS JOIN LATERAL (
+  SELECT result.title_match, result.brand_match, l.id, l.lot_number, l.title, l.brand, l.model, l.category
+  FROM open_lots l
+  CROSS JOIN LATERAL regex_filter_matches(l.title, l.clean_brand, ARRAY[filters.word]) result
+  OFFSET 0
 ) matches
-WHERE l.is_open`;
+ORDER BY filters.word`;
 
 const CREATE_ALL_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW all_lots_view AS
 SELECT
