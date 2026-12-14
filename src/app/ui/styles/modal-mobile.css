@@ -16,7 +16,25 @@
 
   .modal-grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
     padding: 6px 16px 16px;
+  }
+
+  .gallery-main {
+    max-height: 40svh;
+    width: 100%;
+  }
+
+  .modal-info h2 {
+    font-size: 18px;
+  }
+
+  .auction-summary {
+    padding: 10px;
+  }
+
+  .auction-summary .big {
+    font-size: 18px;
   }
 
   .backdrop {

@@ -11,7 +11,7 @@ import { Icon } from './icons';
 import { CollapseRail } from './Sidebar/Collapsible';
 
 /** What earlier matching items closed at, refreshed when the matched listings change. */
-export function PastCloses({ lot }: { lot: Lot }) {
+export function PastCloses({ lot, pastPct }: { lot: Lot; pastPct: number | null }) {
   const [open, setOpen] = useState(false);
   const [closes, setCloses] = useState<PastCloseDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,14 +47,22 @@ export function PastCloses({ lot }: { lot: Lot }) {
           onClick={() => setOpen(o => !o)}
         >
           <span>
-            Closed before ({format.num(lot.pastCloses!.n)})
-            {p && (
-              <span class="muted small">
-                {' '}
-                · usually {format.dollars(p.median)}
-                {range}
-                {p.sameCondition ? ` · ${lot.condition.display_name}` : ''}
-              </span>
+            Past results ({format.num(lot.pastCloses!.n)})
+            {p ? (
+              <>
+                {' · '}Sold before for {format.dollars(p.median)}
+                <span class="past-context muted small">
+                  {p.count > 1 && `Median of ${p.count}${range} · `}
+                  {p.sameCondition ? lot.condition.display_name : 'Other conditions'}
+                  {pastPct != null && (
+                    <span class={pastPct <= 0.6 ? 'past-deal' : ''}>
+                      {' · '}Bid is {Math.round(pastPct * 100)}% of usual
+                    </span>
+                  )}
+                </span>
+              </>
+            ) : (
+              <span class="muted small"> · No recent sales</span>
             )}
           </span>
           <Icon name="expandMore" size={18} />

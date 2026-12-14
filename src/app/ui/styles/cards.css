@@ -197,7 +197,6 @@
   min-width: 0;
 }
 
-/* Condition · location ... lot number, on one line. */
 .card-kicker {
   display: flex;
   flex-wrap: wrap;
@@ -263,9 +262,9 @@
   vertical-align: middle;
 }
 
-.card-identity > .btn-text {
-  font-size: 12px;
-  text-align: left;
+.card-identity .brand-model > div + div a {
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .card-title {
@@ -335,6 +334,11 @@
   overflow-wrap: anywhere;
 }
 
+.card-category .category-only {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .category-only {
   min-width: 0;
   padding: 0;
@@ -393,6 +397,7 @@
 }
 
 .card-summary {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -401,12 +406,19 @@
   border-top: 1px solid var(--line);
 }
 
-/* Bid, estimated total and the bid button on one line. */
 .card-price {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+}
+
+.card-amounts {
+  display: flex;
+  flex: 1 1 min-content;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
 }
 
 .card-price .btn {
@@ -416,13 +428,9 @@
 .card-total {
   color: var(--muted);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.card-retail-pct {
-  color: var(--muted);
 }
 
 .price {
@@ -448,32 +456,36 @@
   flex-wrap: wrap;
   gap: 2px 12px;
   font-size: 12.5px;
-}
-
-.card-past {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--muted);
-  font: inherit;
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
 }
 
-.card-past b {
+.card-sub .time {
+  min-width: 0;
+  text-align: start;
+}
+
+.card-sub .time:not(.soon) {
   color: var(--text);
 }
 
-.past-pct.past-deal {
-  color: var(--good);
-  font-weight: 600;
+.card-retail {
+  margin-left: auto;
 }
 
-.card-past:hover {
-  text-decoration: underline;
+@container (190px <= width < 260px) {
+  .card-amounts {
+    flex-direction: column;
+  }
+}
+
+@container (width < 190px) {
+  .card-price .btn {
+    flex-basis: 100%;
+  }
+
+  .card-retail {
+    margin-left: 0;
+  }
 }
 
 .time {

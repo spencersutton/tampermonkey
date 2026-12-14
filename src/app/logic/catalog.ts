@@ -1,4 +1,3 @@
-import * as format from '../../shared/format';
 import { MAX_TYPE_LENGTH } from '../../shared/itemtype';
 import type { HiddenLot } from '../../shared/keys';
 import { endsAtMs, type PastClose } from '../../shared/lot';
@@ -185,10 +184,6 @@ export function cleanDescription(description: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
-
-/** One past close as a line of text. */
-export const pastCloseText = (c: PastClose) =>
-  `${c.sold ? format.dollars(c.price) : 'no sale'}${c.final ? '' : ' (last seen)'} · ${c.condition ?? 'Unknown'} · ${format.shortDate(c.endsAt)}`;
 
 /** Validate an item type name before saving. */
 export function itemTypeError(name: string): string | null {

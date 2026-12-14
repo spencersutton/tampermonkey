@@ -6,7 +6,6 @@ import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { bidBlocker, hasBidOn, isLeading, overRetail, quickBidAmount } from '../logic/bid';
-import { pastCloseText, pastPrice } from '../logic/catalog';
 import { categorySelection } from '../logic/categories';
 import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
@@ -125,7 +124,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
   let retail = <span class="muted">No retail estimate</span>;
   if (lot.estimated_retail_price) {
     retail = (
-      <span>
+      <span class="card-retail">
         Retail {format.dollars(lot.estimated_retail_price)}
         {row.retailPct != null && (
           <span class="card-retail-pct" title="Bid + fees (before tax) as a share of retail">
@@ -229,16 +228,18 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
         </div>
         <div class="card-summary">
           <div class="card-price">
-            <span class="price" title="Current bid">
-              {format.dollars(lot.current_price)}
-            </span>
-            <CostLine
-              class="card-total"
-              price={lot.current_price}
-              transferFee={row.transferFee}
-              lotFee={row.lotFee}
-              suffix=" total"
-            />
+            <div class="card-amounts">
+              <span class="price" title="Current bid">
+                {format.dollars(lot.current_price)}
+              </span>
+              <CostLine
+                class="card-total"
+                price={lot.current_price}
+                transferFee={row.transferFee}
+                lotFee={row.lotFee}
+                suffix=" total"
+              />
+            </div>
             <CardBidButton row={row} />
           </div>
           <div class="card-sub">
@@ -246,7 +247,6 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
             <span>{format.plural(lot.bid_count, 'bid')}</span>
             {retail}
           </div>
-          {lot.pastCloses && <PastCloses row={row} onOpen={open} />}
         </div>
       </div>
     </article>
@@ -263,36 +263,6 @@ function CardQuantity({ lot }: { lot: Lot }) {
     <span class="pill pill-qty" title={`Quantity: ${format.num(qty)}`}>
       Qty {format.num(qty)}
     </span>
-  );
-}
-
-/**
- * "Sold before for $12 (median of 4) · 35% of usual", with the recent closes on hover; opens the
- * popup, which lists them all.
- */
-function PastCloses({ row, onOpen }: { row: Row; onOpen: (e: MouseEvent) => void }) {
-  const { lot, pastPct } = row;
-  const { n, recent } = lot.pastCloses!;
-  const p = pastPrice(lot);
-  const more = n > recent.length ? `\n…and ${n - recent.length} more` : '';
-  const title = `${format.plural(n, 'earlier matching lot')} closed:\n${recent.map(pastCloseText).join('\n')}${more}`;
-  return (
-    <button type="button" class="card-past" title={title} onClick={onOpen}>
-      {p && (
-        <>
-          Sold before for <b>{format.dollars(p.median)}</b>
-          {p.count > 1 && ` (median of ${p.count})`}
-          {!p.sameCondition && ' in another condition'}
-          {pastPct != null && (
-            <span class={`past-pct ${pastPct <= 0.6 ? 'past-deal' : ''}`}>
-              {' '}
-              · {Math.round(pastPct * 100)}% of usual
-            </span>
-          )}
-        </>
-      )}
-      {!p && `No sale the last ${recent.length === 1 ? 'time' : `${recent.length} times`}`}
-    </button>
   );
 }
 

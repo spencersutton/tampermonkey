@@ -329,6 +329,60 @@ function LotContent({
           {getLot(lot.id) && (
             <ItemTypeActions lot={lot} allowRegenerate onHide={handleHideItemType} />
           )}
+          <section class="auction-summary" aria-label="Bidding">
+            <div class="modal-price">
+              <div>
+                <div class="price big">{format.dollars(lot.current_price)}</div>
+                <div class="muted small">Current bid · {format.plural(lot.bid_count, 'bid')}</div>
+              </div>
+              <EstimatedTotal
+                price={lot.current_price}
+                transferFee={row.transferFee}
+                lotFee={row.lotFee}
+              />
+              <div>
+                <div class="big">
+                  <TimeLeft endsAt={endsAtMs(lot)} />
+                </div>
+                <div class="muted small">{format.shortTime(endsAtMs(lot))}</div>
+              </div>
+            </div>
+            <div class="row-gap">
+              <StandingBadge lot={lot} />
+              {lot.your_standing?.your_max_bid != null && (
+                <span class="muted small">
+                  Your max bid {format.dollars(lot.your_standing.your_max_bid)}
+                </span>
+              )}
+              <span class="muted small">
+                {lot.estimated_retail_price
+                  ? `Retail ${format.dollars(lot.estimated_retail_price)}`
+                  : 'No retail estimate'}
+                {row.retailPct != null && ` (${Math.round(row.retailPct * 100)}%)`}
+              </span>
+              <span class="muted small">Next min bid {format.dollars(lot.next_min_increment)}</span>
+            </div>
+            <BidPanel key={`${lot.id}:${lot.your_standing?.your_max_bid}`} row={row} />
+          </section>
+          {lot.pastCloses && <PastCloses lot={lot} pastPct={row.pastPct} />}
+          {group && group.length > 1 && (
+            <SameListings group={group} current={lot} onOpen={onOpenLot} />
+          )}
+
+          <div class="details-heading">
+            <h3>Item details</h3>
+            <a
+              class="btn btn-text"
+              href={lotHref(lot.auction_period, lot.id)}
+              target="_blank"
+              rel="noopener"
+              title="Open on Triangle Liquidators (o)"
+              aria-keyshortcuts="o"
+            >
+              Triangle Liquidators <Icon name="open" size={16} />
+            </a>
+          </div>
+
           <LotAttrs
             lot={lot}
             description={description || lot.description}
@@ -345,54 +399,6 @@ function LotContent({
               }
             }}
           />
-          <div class="modal-price">
-            <div>
-              <div class="price big">{format.dollars(lot.current_price)}</div>
-              <div class="muted small">Current bid · {format.plural(lot.bid_count, 'bid')}</div>
-            </div>
-            <EstimatedTotal
-              price={lot.current_price}
-              transferFee={row.transferFee}
-              lotFee={row.lotFee}
-            />
-            <div>
-              <div class="big">
-                <TimeLeft endsAt={endsAtMs(lot)} />
-              </div>
-              <div class="muted small">{format.shortTime(endsAtMs(lot))}</div>
-            </div>
-          </div>
-          <div class="row-gap">
-            <StandingBadge lot={lot} />
-            {lot.your_standing?.your_max_bid != null && (
-              <span class="muted small">
-                Your max bid {format.dollars(lot.your_standing.your_max_bid)}
-              </span>
-            )}
-            <span class="muted small">
-              Retail {format.dollars(lot.estimated_retail_price)}
-              {row.retailPct != null && ` (${Math.round(row.retailPct * 100)}%)`}
-            </span>
-            <span class="muted small">Next min bid {format.dollars(lot.next_min_increment)}</span>
-          </div>
-          <BidPanel key={`${lot.id}:${lot.your_standing?.your_max_bid}`} row={row} />
-          <div class="row-gap">
-            <a
-              class="btn btn-text"
-              href={lotHref(lot.auction_period, lot.id)}
-              target="_blank"
-              rel="noopener"
-              title="Open on Triangle Liquidators (o)"
-              aria-keyshortcuts="o"
-            >
-              Open on Triangle Liquidators <Icon name="open" size={16} />
-            </a>
-          </div>
-
-          {group && group.length > 1 && (
-            <SameListings group={group} current={lot} onOpen={onOpenLot} />
-          )}
-
           {metadataError && <p class="error">Couldn’t load saved item details: {metadataError}</p>}
           {error && <p class="error">Couldn’t refresh auction data: {error}</p>}
           {!metadata && !error && !metadataError && <p class="muted">Loading details…</p>}
@@ -402,7 +408,6 @@ function LotContent({
               <Highlight text={description} description />
             </div>
           )}
-          {lot.pastCloses && <PastCloses lot={lot} />}
           {auction && (
             <>
               <BidHistory bids={auction.bid_history} />

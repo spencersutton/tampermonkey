@@ -157,6 +157,7 @@
   font-size: 21px;
   line-height: 1.3;
   margin-bottom: 6px;
+  overflow-wrap: anywhere;
 }
 
 .modal .btn-text[aria-pressed='true'] svg {
@@ -166,6 +167,44 @@
 .modal-info h3 .collapse-head {
   font: inherit;
   color: inherit;
+}
+
+.auction-summary {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.auction-summary .modal-price {
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.auction-summary .time {
+  min-width: 0;
+  text-align: start;
+}
+
+.details-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.details-heading h3 {
+  margin: 0;
+}
+
+.details-heading .btn {
+  font-size: 13px;
 }
 
 .modal-price {
@@ -192,6 +231,7 @@
 
 .brand-model > div {
   display: flex;
+  min-width: 0;
   align-items: baseline;
   gap: 6px;
   padding: 5px 10px;
@@ -427,6 +467,17 @@
 .dupe-title {
   display: block;
   font-weight: 400;
+}
+
+.past-context {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+}
+
+.past-deal {
+  color: var(--good);
+  font-weight: 600;
 }
 
 .past {

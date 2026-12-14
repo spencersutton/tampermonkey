@@ -405,6 +405,32 @@ test('cards show condition, location, lot number, pricing, retail comparison and
   assert.match(text(sparse), /No retail estimate/);
 });
 
+function shallow(vnode) {
+  vnode.__c = new Component(vnode.props);
+  options.__r(vnode);
+  const tree = vnode.type(vnode.props);
+  options.diffed(vnode);
+  options.unmount?.(vnode);
+  return tree;
+}
+
+test('past sales appear below bidding in the popup, not on the card', async () => {
+  const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+  const { PastCloses } = await vite.ssrLoadModule('/src/app/ui/PastCloses.tsx');
+  const recent = [30, 50].map(price => ({ id: price, price, sold: true, condition: 'New' }));
+  const row = rowOf({ ...lot(87), pastCloses: { n: 2, recent } });
+  assert.ok(!nodes(card(row)()).some(node => node.type?.name === 'PastCloses'));
+  const modal = LotModal({ row, onClose() {} });
+  const all = nodes(shallow(modal.props.children));
+  const history = all.find(node => node.type === PastCloses);
+  const bidding = all.find(node => node.props?.class === 'auction-summary');
+  assert.ok(bidding && history && all.indexOf(bidding) < all.indexOf(history));
+  const summary = shallow(history);
+  assert.match(text(summary), /Sold before for \$40/);
+  assert.match(text(summary), /Median of 2.*New.*50% of usual/);
+  assert.equal(nodes(summary).find(node => node.type === 'button').props['aria-expanded'], false);
+});
+
 test('cards show a quantity pill only for multi-unit lots and detail modal always shows quantity when known', async t => {
   const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
   const previous = lotQuantities.peek();
@@ -432,11 +458,7 @@ test('cards show a quantity pill only for multi-unit lots and detail modal alway
 
   const modalMeta = item => {
     const modal = LotModal({ row: rowOf(item), onClose: () => {} });
-    const contentVnode = modal.props.children;
-    contentVnode.__c = new Component(contentVnode.props);
-    options.__r(contentVnode);
-    const tree = contentVnode.type(contentVnode.props);
-    options.diffed(contentVnode);
+    const tree = shallow(modal.props.children);
     return text(nodes(tree).find(n => n.props?.class === 'card-meta'));
   };
 
