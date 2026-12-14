@@ -45,7 +45,8 @@ committing.
   catalog, `ClosedBrowse/useClosedHistory.ts` for /closed) share
   `HistorySync` in `historySync.ts`.
 - In both lot popups, `.modal-grid` places `.modal-details` under the gallery
-  and `.modal-info` in the right column. At 900px and below they stack in DOM order.
+  and `.modal-auction` in the right column. In single-column layouts, bid
+  history follows item details. `LotSection` disclosures start closed per lot.
 - Catalog lot shortcuts live in `LotModal.tsx`; update the guide in `AppDialogs.tsx`
   and its ordered key list in `tests/shortcuts.test.mjs` together.
 - Past-sale comparisons belong in the catalog popup (`PastCloses.tsx`), not on

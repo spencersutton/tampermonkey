@@ -234,6 +234,18 @@ export function Gallery({
   );
 }
 
+export function LotSection({ title, children }: { title: string; children: ComponentChildren }) {
+  return (
+    <details class="lot-section">
+      <summary class="collapse-head">
+        {title}
+        <Icon name="expandMore" size={18} />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 /** The bids on a lot, with yours marked. */
 export function BidHistory({
   bids,
@@ -244,16 +256,17 @@ export function BidHistory({
     return null;
   }
   return (
-    <div>
-      <h3>Bid history</h3>
-      <ol class="bids">
-        {bids.map((b, i) => (
-          <li key={`${b.bidder_label}:${b.amount}:${i}`} class={b.is_you ? 'you' : ''}>
-            <span>{b.is_you ? 'You' : b.bidder_label}</span>
-            <span>{format.dollars(b.amount)}</span>
-          </li>
-        ))}
-      </ol>
+    <div class="bid-history">
+      <LotSection title="Bid history">
+        <ol class="bids">
+          {bids.map((b, i) => (
+            <li key={`${b.bidder_label}:${b.amount}:${i}`} class={b.is_you ? 'you' : ''}>
+              <span>{b.is_you ? 'You' : b.bidder_label}</span>
+              <span>{format.dollars(b.amount)}</span>
+            </li>
+          ))}
+        </ol>
+      </LotSection>
     </div>
   );
 }
