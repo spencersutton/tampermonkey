@@ -37,7 +37,6 @@ import { LotAttrs } from './LotAttrs';
 import { BidHistory, Gallery, LotDialogShell, useImageIndex, type LotPosition } from './LotDialog';
 import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import { PastCloses } from './PastCloses';
-import { Similar } from './Similar';
 import {
   closed,
   filterFacets,
@@ -408,14 +407,7 @@ function LotContent({
               <Highlight text={description} description />
             </div>
           )}
-          {auction && (
-            <>
-              <BidHistory bids={auction.bid_history} />
-              {auction.similar.length > 0 && (
-                <Similar lots={auction.similar} current={lot} onOpen={onOpenLot} />
-              )}
-            </>
-          )}
+          {auction && <BidHistory bids={auction.bid_history} />}
         </div>
       </div>
     </LotDialogShell>

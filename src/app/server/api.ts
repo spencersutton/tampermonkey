@@ -2,7 +2,7 @@
 // site JSON API under /backend (which adds the server's login token).
 import type { Attrs } from '../../shared/attrs';
 import type { ClosedBrowseResult, ClosedLotDetailReply } from '../../shared/closed';
-import type { LotMetadata, RawLotDetail } from '../../shared/lot';
+import type { LotMetadata } from '../../shared/lot';
 import type { SettingPatch } from '../../shared/settingPatch';
 import type { ClosedSection } from '../logic/history';
 import type { ClosedLot, LotDetail, PastCloseDetail } from '../types';
@@ -208,13 +208,13 @@ interface RawBidResponse {
   version?: number | null;
 }
 
-/** Fetch one lot's full detail: description, brand/model, bid history and the site's similar lots. */
+/** Fetch one lot's description, brand/model and bid history. */
 export async function fetchLotDetail(
   auctionPeriod: string,
   id: number,
   signal?: AbortSignal,
 ): Promise<LotDetail> {
-  return await get<RawLotDetail>(`/v1/auctions/lots/${auctionPeriod}/${id}/`, signal);
+  return await get<LotDetail>(`/v1/auctions/lots/${auctionPeriod}/${id}/`, signal);
 }
 
 /**

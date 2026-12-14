@@ -1,6 +1,6 @@
 import { MAX_TYPE_LENGTH } from '../../shared/itemtype';
 import type { HiddenLot } from '../../shared/keys';
-import { endsAtMs, type PastClose } from '../../shared/lot';
+import type { PastClose } from '../../shared/lot';
 import { collator } from '../../shared/sortKey';
 import type { ViewState } from './viewState';
 
@@ -259,17 +259,4 @@ export function rememberSearchList(recent: string[], text: string, limit = 8): s
   }
   const rest = recent.filter(s => s.toLowerCase() !== q.toLowerCase());
   return [q, ...rest].slice(0, limit);
-}
-
-/**
- * Filter similar lots to those still open and different from `currentId`, preferring catalog
- * copies.
- */
-export function openSimilarLots(
-  similar: Lot[],
-  currentId: number,
-  lookup: (id: number) => Lot | undefined,
-  now: number,
-): Lot[] {
-  return similar.map(l => lookup(l.id) ?? l).filter(l => l.id !== currentId && endsAtMs(l) > now);
 }

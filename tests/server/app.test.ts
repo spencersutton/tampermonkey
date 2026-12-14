@@ -175,7 +175,8 @@ describe('/backend proxy', () => {
 
   test('lot details are kept, and the history woken to use them', async () => {
     const { request, store } = await setup();
-    const raw = DETAIL.body as {
+    const { similar, ...raw } = DETAIL.body as {
+      similar: unknown[];
       id: number;
       auction_period: string;
       brand: string;
@@ -186,7 +187,8 @@ describe('/backend proxy', () => {
       .replace(/^Quantity:\s*1,\s*/, '')
       .replace(/\s+Lot Number:[^\n]*\nBrand:[^\n]*$/, '');
     const res = await request(DETAIL.request.path);
-    expect(await res.json()).toEqual({
+    expect(similar.length).toBeGreaterThan(0);
+    expect(await res.json()).toStrictEqual({
       ...raw,
       description: cleanedDesc,
       quantity: 1,

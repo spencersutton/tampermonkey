@@ -10,9 +10,7 @@ export interface PastCloseDetail extends PastClose {
   retail: number | null;
 }
 
-export interface LotDetail extends RawLotDetail, Omit<Lot, keyof RawLotDetail> {
-  similar: Lot[]; // the site's "Similar Auctions" for this lot
-}
+export type LotDetail = Omit<RawLotDetail, 'similar'> & Omit<Lot, keyof RawLotDetail>;
 
 /** A lot you won or lost, as the site's control panel (Closed Auctions) lists it. */
 export interface ClosedLot {

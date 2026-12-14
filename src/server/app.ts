@@ -769,6 +769,7 @@ export function createApp(deps: Deps) {
               }
             }
           }
+          raw['similar'] = undefined;
           return JSON.stringify(raw);
         }
       } else if (CLOSED_PATH.test(path)) {
