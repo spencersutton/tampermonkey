@@ -184,166 +184,159 @@ function ClosedLotModalContent({
             />
           )}
 
-          <div class="modal-auction">
-            <div class="modal-info">
-              {badge === 'removed' && (
-                <p class="notice closed-notice-removed">
-                  Removed from Triangle Liquidators before a final closing result was recorded. The
-                  price shown is the last bid seen before it disappeared.
-                </p>
+          <div class="modal-info">
+            {badge === 'removed' && (
+              <p class="notice closed-notice-removed">
+                Removed from Triangle Liquidators before a final closing result was recorded. The
+                price shown is the last bid seen before it disappeared.
+              </p>
+            )}
+            {badge === 'pending' && (
+              <p class="notice">
+                Final closing result hasn’t been confirmed from Triangle Liquidators yet.
+              </p>
+            )}
+            <BrandModelList
+              brand={lot.brand}
+              model={lot.model}
+              brandLink={brand => (
+                <button type="button" class="link-button" onClick={() => onFilterBrand(brand)}>
+                  {brand}
+                </button>
               )}
-              {badge === 'pending' && (
-                <p class="notice">
-                  Final closing result hasn’t been confirmed from Triangle Liquidators yet.
-                </p>
+              modelLink={model => (
+                <button
+                  type="button"
+                  class="link-button"
+                  onClick={() => onSearchQuery([lot.brand, model].filter(Boolean).join(' '))}
+                >
+                  {model}
+                </button>
               )}
-              <BrandModelList
-                brand={lot.brand}
-                model={lot.model}
-                brandLink={brand => (
-                  <button type="button" class="link-button" onClick={() => onFilterBrand(brand)}>
-                    {brand}
-                  </button>
-                )}
-                modelLink={model => (
+            />
+
+            <div class="card-meta">
+              {lot.location && <span>{lot.location}</span>}
+              {lot.condition && <span>{lot.condition}</span>}
+              {(lot.categoryLabel || lot.category) && (
+                <span>{lot.categoryLabel || lot.category}</span>
+              )}
+              <span>ID #{lot.id}</span>
+              {lot.itemType && (
+                <span>
                   <button
                     type="button"
                     class="link-button"
-                    onClick={() => onSearchQuery([lot.brand, model].filter(Boolean).join(' '))}
+                    onClick={() => onSearchQuery(closedTypeQuery(lot.itemType!))}
                   >
-                    {model}
+                    {lot.itemType}
                   </button>
-                )}
-              />
-
-              <div class="card-meta">
-                {lot.location && <span>{lot.location}</span>}
-                {lot.condition && <span>{lot.condition}</span>}
-                {(lot.categoryLabel || lot.category) && (
-                  <span>{lot.categoryLabel || lot.category}</span>
-                )}
-                <span>ID #{lot.id}</span>
-                {lot.itemType && (
-                  <span>
-                    <button
-                      type="button"
-                      class="link-button"
-                      onClick={() => onSearchQuery(closedTypeQuery(lot.itemType!))}
-                    >
-                      {lot.itemType}
-                    </button>
-                  </span>
-                )}
-              </div>
-
-              <div class="modal-price">
-                <div>
-                  <div class="price big">{lot.price != null ? format.dollars(lot.price) : '—'}</div>
-                  <div class="muted small">
-                    {priceLabel}
-                    {lot.bidCount != null && ` · ${format.plural(lot.bidCount, 'bid')}`}
-                  </div>
-                </div>
-                {lot.price != null && lot.sold && badge !== 'removed' && (
-                  <EstimatedTotal price={lot.price} transferFee={fee} lotFee={lotFee} />
-                )}
-                {lot.endsAt != null && (
-                  <div>
-                    <div class="big">{formatClosedDate(lot.endsAt)}</div>
-                    <div class="muted small">
-                      {badge === 'removed' ? 'Scheduled · ' : ''}
-                      {format.dateTime(lot.endsAt)}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div class="row-gap">
-                {lot.retail != null && lot.retail > 0 && (
-                  <span class="muted small">
-                    Retail {format.dollars(lot.retail)}
-                    {pct != null && ` (${Math.round(pct * 100)}%)`}
-                  </span>
-                )}
-                {lot.auctionPeriod && (
-                  <a
-                    class="btn btn-text"
-                    href={lotHref(lot.auctionPeriod, lot.id)}
-                    target="_blank"
-                    rel="noopener"
-                    title="Open on Triangle Liquidators (o)"
-                  >
-                    Open on Triangle Liquidators <Icon name="open" size={16} />
-                  </a>
-                )}
-              </div>
-
-              {reply && reply.openMatches.length > 0 && (
-                <LotSection
-                  title={`Open listings right now (${format.num(reply.openMatches.length)})`}
-                >
-                  <ol class="dupes">
-                    {reply.openMatches.map(m => (
-                      <li key={m.id} class="closed-open-match">
-                        <a href={`/?lot=${m.id}`} class="closed-open-match-link">
-                          {m.thumb ? (
-                            <img src={`${CDN}/${m.thumb}`} alt="" loading="lazy" />
-                          ) : (
-                            <span class="noimg" />
-                          )}
-                          <span class="closed-open-match-info">
-                            <strong>{format.lotTitle(m.title)}</strong>
-                            <span class="muted small">
-                              {m.condition} · {m.location} · {format.plural(m.bidCount, 'bid')} ·
-                              ends {format.shortTime(m.endsAt)}
-                            </span>
-                          </span>
-                          <span class="price">{format.dollars(m.price)}</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ol>
-                </LotSection>
-              )}
-
-              {reply && reply.otherCloses.length > 0 && (
-                <LotSection
-                  title={`Other closed sales of this item (${format.num(reply.otherCloses.length)})`}
-                >
-                  <ol class="closed-other-list">
-                    {reply.otherCloses.map(c => {
-                      const otherBadge = closedItemBadge(c, now);
-                      let otherPrice = 'Unsold';
-                      if (otherBadge === 'removed') {
-                        otherPrice =
-                          c.price != null ? `${format.dollars(c.price)} (removed)` : 'Removed';
-                      } else if (c.sold && c.price != null) {
-                        otherPrice = format.dollars(c.price);
-                      }
-                      return (
-                        <li key={c.id} class="closed-other-item">
-                          <button
-                            type="button"
-                            class="link-button"
-                            onClick={() => onSelectLot(c.id)}
-                          >
-                            {c.endsAt != null ? formatClosedDate(c.endsAt) : `#${c.id}`}
-                          </button>
-                          <span class="muted small">
-                            {c.condition ?? ''}
-                            {c.location ? ` · ${c.location}` : ''}
-                          </span>
-                          <span class={otherBadge === 'removed' ? 'muted small' : 'price'}>
-                            {otherPrice}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </LotSection>
+                </span>
               )}
             </div>
-            {siteDetail && <BidHistory bids={siteDetail.bid_history} />}
+
+            <div class="modal-price">
+              <div>
+                <div class="price big">{lot.price != null ? format.dollars(lot.price) : '—'}</div>
+                <div class="muted small">
+                  {priceLabel}
+                  {lot.bidCount != null && ` · ${format.plural(lot.bidCount, 'bid')}`}
+                </div>
+              </div>
+              {lot.price != null && lot.sold && badge !== 'removed' && (
+                <EstimatedTotal price={lot.price} transferFee={fee} lotFee={lotFee} />
+              )}
+              {lot.endsAt != null && (
+                <div>
+                  <div class="big">{formatClosedDate(lot.endsAt)}</div>
+                  <div class="muted small">
+                    {badge === 'removed' ? 'Scheduled · ' : ''}
+                    {format.dateTime(lot.endsAt)}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div class="row-gap">
+              {lot.retail != null && lot.retail > 0 && (
+                <span class="muted small">
+                  Retail {format.dollars(lot.retail)}
+                  {pct != null && ` (${Math.round(pct * 100)}%)`}
+                </span>
+              )}
+              {lot.auctionPeriod && (
+                <a
+                  class="btn btn-text"
+                  href={lotHref(lot.auctionPeriod, lot.id)}
+                  target="_blank"
+                  rel="noopener"
+                  title="Open on Triangle Liquidators (o)"
+                >
+                  Open on Triangle Liquidators <Icon name="open" size={16} />
+                </a>
+              )}
+            </div>
+
+            {reply && reply.openMatches.length > 0 && (
+              <LotSection
+                title={`Open listings right now (${format.num(reply.openMatches.length)})`}
+              >
+                <ol class="dupes">
+                  {reply.openMatches.map(m => (
+                    <li key={m.id} class="closed-open-match">
+                      <a href={`/?lot=${m.id}`} class="closed-open-match-link">
+                        {m.thumb ? (
+                          <img src={`${CDN}/${m.thumb}`} alt="" loading="lazy" />
+                        ) : (
+                          <span class="noimg" />
+                        )}
+                        <span class="closed-open-match-info">
+                          <strong>{format.lotTitle(m.title)}</strong>
+                          <span class="muted small">
+                            {m.condition} · {m.location} · {format.plural(m.bidCount, 'bid')} · ends{' '}
+                            {format.shortTime(m.endsAt)}
+                          </span>
+                        </span>
+                        <span class="price">{format.dollars(m.price)}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </LotSection>
+            )}
+
+            {reply && reply.otherCloses.length > 0 && (
+              <LotSection
+                title={`Other closed sales of this item (${format.num(reply.otherCloses.length)})`}
+              >
+                <ol class="closed-other-list">
+                  {reply.otherCloses.map(c => {
+                    const otherBadge = closedItemBadge(c, now);
+                    let otherPrice = 'Unsold';
+                    if (otherBadge === 'removed') {
+                      otherPrice =
+                        c.price != null ? `${format.dollars(c.price)} (removed)` : 'Removed';
+                    } else if (c.sold && c.price != null) {
+                      otherPrice = format.dollars(c.price);
+                    }
+                    return (
+                      <li key={c.id} class="closed-other-item">
+                        <button type="button" class="link-button" onClick={() => onSelectLot(c.id)}>
+                          {c.endsAt != null ? formatClosedDate(c.endsAt) : `#${c.id}`}
+                        </button>
+                        <span class="muted small">
+                          {c.condition ?? ''}
+                          {c.location ? ` · ${c.location}` : ''}
+                        </span>
+                        <span class={otherBadge === 'removed' ? 'muted small' : 'price'}>
+                          {otherPrice}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </LotSection>
+            )}
           </div>
           {description && (
             <div class="modal-details">
@@ -351,6 +344,7 @@ function ClosedLotModalContent({
               <div class="description">{description}</div>
             </div>
           )}
+          {siteDetail && <BidHistory bids={siteDetail.bid_history} />}
         </div>
       )}
     </LotDialogShell>

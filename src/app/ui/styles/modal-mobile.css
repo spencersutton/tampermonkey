@@ -15,6 +15,7 @@
   }
 
   .modal-grid {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     padding: 6px 16px 16px;

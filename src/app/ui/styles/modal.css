@@ -84,26 +84,22 @@
 }
 
 .modal-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  column-gap: 24px;
+  display: flow-root;
   padding: 6px 24px 24px;
 }
 
 @media (width > 900px) {
-  .modal-grid {
-    grid-template-rows: max-content 1fr;
+  .modal-grid > .gallery {
+    float: left;
+    width: calc((100% - 24px) * 1.1 / 2.1);
+    margin-right: 24px;
   }
 
-  .modal-grid > .modal-auction {
-    display: block;
-    grid-column: 2;
-    grid-row: 1 / 3;
+  .modal-grid > .modal-info,
+  .modal-grid .lot-attrs-wrap,
+  .modal-grid > .bid-history {
+    display: flow-root;
   }
-}
-
-.modal-auction {
-  display: contents;
 }
 
 .closed-modal-single {
@@ -125,7 +121,6 @@
 }
 
 .bid-history {
-  order: 1;
   color: var(--muted);
 }
 
