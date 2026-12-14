@@ -137,6 +137,7 @@ function ClosedLotModalContent({
   return (
     <LotDialogShell
       navLabel="Browse closed lots"
+      heading={lot && <LotTitle id="closed-lot-title" title={lot.title} quantity={lot.quantity} />}
       onClose={onClose}
       onPrev={onPrev}
       onNext={onNext}
@@ -185,7 +186,6 @@ function ClosedLotModalContent({
 
           <div class="modal-auction">
             <div class="modal-info">
-              <LotTitle id="closed-lot-title" title={lot.title} quantity={lot.quantity} />
               {badge === 'removed' && (
                 <p class="notice closed-notice-removed">
                   Removed from Triangle Liquidators before a final closing result was recorded. The

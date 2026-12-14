@@ -263,6 +263,7 @@ function LotContent({
   return (
     <LotDialogShell
       navLabel="Browse lots"
+      heading={<LotTitle id="lot-title" title={lot.title} quantity={quantity} />}
       onClose={onClose}
       onPrev={onPrev}
       onNext={onNext}
@@ -302,7 +303,6 @@ function LotContent({
 
         <div class="modal-auction">
           <div class="modal-info">
-            <LotTitle id="lot-title" title={lot.title} quantity={quantity} />
             <BrandModel brand={brand} model={model} />
             <div class="card-meta">
               <LocationText row={row} />

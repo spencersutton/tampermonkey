@@ -44,7 +44,8 @@ committing.
   and `CostLine.tsx`; both history implementations (`history.ts` for the
   catalog, `ClosedBrowse/useClosedHistory.ts` for /closed) share
   `HistorySync` in `historySync.ts`.
-- In both lot popups, `.modal-grid` places `.modal-details` under the gallery
+- Both lot popups pass `LotTitle` to the sticky `LotDialogShell` header.
+  `.modal-grid` places `.modal-details` under the gallery
   and `.modal-auction` in the right column. In single-column layouts, bid
   history follows item details. `LotSection` disclosures start closed per lot.
 - Catalog lot shortcuts live in `LotModal.tsx`; update the guide in `AppDialogs.tsx`

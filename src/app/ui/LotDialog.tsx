@@ -24,7 +24,7 @@ export function LotTitle({
           Qty {format.num(quantity)}
         </span>
       )}
-      {format.lotTitle(title)}
+      <span>{format.lotTitle(title)}</span>
     </h2>
   );
 }
@@ -35,6 +35,7 @@ export interface LotPosition {
 }
 
 interface ShellProps {
+  heading: ComponentChildren;
   /** Accessible label of the prev / next group. */
   navLabel: string;
   onClose: () => void;
@@ -75,6 +76,7 @@ const isTyping = (target: EventTarget | null) =>
  * on the site.
  */
 export function LotDialogShell({
+  heading,
   navLabel,
   onClose,
   onPrev,
@@ -152,6 +154,7 @@ export function LotDialogShell({
             </button>
           </div>
         )}
+        {heading}
         {barActions && <div class="modal-bar-actions">{barActions}</div>}
         <button type="button" class="icon-btn modal-close" aria-label="Close" onClick={onClose}>
           <Icon name="close" size={22} />

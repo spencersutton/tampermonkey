@@ -25,8 +25,8 @@
     width: 100%;
   }
 
-  .modal-info h2 {
-    font-size: 18px;
+  .modal-bar h2 {
+    font-size: 17px;
   }
 
   .auction-summary {
@@ -49,5 +49,16 @@
 
   .backdrop:has(> .confirm) {
     padding: 16px;
+  }
+}
+
+@media (max-width: 700px) {
+  .modal-bar {
+    flex-wrap: wrap;
+  }
+
+  .modal-bar h2 {
+    order: -1;
+    flex-basis: 100%;
   }
 }

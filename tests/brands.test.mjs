@@ -478,8 +478,12 @@ test('cards show a quantity pill only for multi-unit lots and detail modal alway
 
   const modalQuantity = item => {
     const modal = LotModal({ row: rowOf(item), onClose: () => {} });
-    const tree = shallow(modal.props.children);
-    const title = nodes(tree).find(node => node.props?.id === 'lot-title');
+    const shell = shallow(modal.props.children);
+    const tree = shell.type(shell.props);
+    const bar = nodes(tree).find(node => node.props?.class === 'modal-bar');
+    const title = nodes(bar).find(node => node.props?.id === 'lot-title');
+    const actions = nodes(bar).find(node => node.props?.class === 'modal-bar-actions');
+    assert.ok(actions && nodes(bar).indexOf(title) < nodes(bar).indexOf(actions));
     const heading = title.type(title.props);
     assert.equal(heading.type, 'h2');
     assert.ok(text(heading).endsWith(item.title));
