@@ -329,8 +329,8 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
         class={`grid ${titleLines ? '' : 'full-titles'}`}
         style={titleLines ? { '--title-lines': titleLines } : undefined}
       >
-        {visibleRows.map(row => (
-          <LotCard key={row.lot.id} row={row} isNew={isNew(row.lot)} />
+        {visibleRows.map((row, index) => (
+          <LotCard key={row.lot.id} row={row} isNew={isNew(row.lot)} deferred={index >= 24} />
         ))}
       </div>
 

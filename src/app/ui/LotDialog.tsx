@@ -170,7 +170,7 @@ export function Gallery({
   return (
     <div class="gallery">
       <div class="gallery-main">
-        {img ? <img src={`${CDN}/${img.image_large}`} alt="" /> : fallback}
+        {img ? <img fetchPriority="high" src={`${CDN}/${img.image_large}`} alt="" /> : fallback}
         {images.length > 1 && (
           <>
             <button

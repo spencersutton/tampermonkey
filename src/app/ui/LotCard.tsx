@@ -75,18 +75,42 @@ function addConditionFilter(value: number) {
 interface Props {
   row: Row;
   isNew?: boolean;
+  deferred?: boolean;
 }
 
 /** One lot in the grid: image, title, price, total, time left and actions. */
-export const LotCard = memo(function LotCard({ row, isNew }: Props) {
+export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
   const { lot, matched, hidden, category } = row;
+  const [imgIdx, setImgIdx] = useState(0);
+  const [placeholder, setPlaceholder] = useState<number | null>(deferred ? 0 : null);
+  const observe = useCallback(
+    (element: HTMLElement | null) =>
+      observeLot(element, entry => {
+        if (entry.isIntersecting) {
+          setPlaceholder(null);
+        } else if (!entry.target.matches(':focus-within')) {
+          setPlaceholder(previous => previous ?? entry.boundingClientRect.height);
+        }
+      }),
+    [],
+  );
+  if (placeholder != null) {
+    return (
+      <article
+        class="card"
+        aria-hidden="true"
+        data-lot={lot.id}
+        ref={observe}
+        style={{ height: placeholder || '440px' }}
+      />
+    );
+  }
   const href = lotHref(lot.auction_period, lot.id);
   const dim = !filteredOnly.value && Boolean(matched) && !hidden;
   const dimHidden = !filteredOnly.value && hidden;
   const cardClasses = ['card', dim ? 'dim' : '', dimHidden ? 'dim-hidden' : '']
     .filter(Boolean)
     .join(' ');
-  const [imgIdx, setImgIdx] = useState(0);
   const images = lot.images;
   const idx = images.length ? ((imgIdx % images.length) + images.length) % images.length : 0;
   const img = images[idx];
@@ -94,8 +118,6 @@ export const LotCard = memo(function LotCard({ row, isNew }: Props) {
     setImgIdx(i => (i + delta + images.length) % Math.max(images.length, 1));
   const open = openHandler(() => openLot(lot));
   const conditions = siteConditions();
-  // Preact stores ref cleanup on the callback, so each card needs its own.
-  const observe = useCallback((element: HTMLElement | null) => observeLot(element), []);
   let media = <span class="noimg">No image</span>;
   if (img) {
     media = <img src={`${CDN}/${img.image_card}`} alt="" loading="lazy" decoding="async" />;

@@ -49,8 +49,8 @@ function text(node) {
   return typeof node === 'object' ? text(node.props?.children) : String(node);
 }
 
-function card(row) {
-  const vnode = LotCard.call({}, { row });
+function card(row, deferred = false) {
+  const vnode = LotCard.call({}, { row, deferred });
   vnode.__c = new Component(vnode.props);
   return () => {
     options.__r(vnode);
@@ -96,6 +96,9 @@ test('mounted cards retain independent viewport observers without fetching detai
     parentNode = null;
     attributes = [];
     dataset = {};
+    matches() {
+      return false;
+    }
     get firstChild() {
       return this.childNodes[0] ?? null;
     }
@@ -141,7 +144,8 @@ test('mounted cards retain independent viewport observers without fetching detai
     delete globalThis.document;
     delete globalThis.IntersectionObserver;
   });
-  const cards = [20, 21, 22].map(id => card(rowOf(lots.peek().get(id))));
+  const cards = [20, 21, 22].map(id => card(rowOf(lots.peek().get(id)), id !== 20));
+  assert.equal(cards[1]().props.children, undefined);
   const refs = cards.map(draw => draw().ref);
   assert.equal(new Set(refs).size, 3, 'each card owns its ref cleanup');
   const drawArticles = () =>
@@ -156,6 +160,14 @@ test('mounted cards retain independent viewport observers without fetching detai
   t.mock.timers.tick(150);
   await settle();
   assert.deepEqual(onScreen.peek(), [20, 21]);
+  assert.ok(cards[1]().props.children);
+  assert.equal(cards[2]().props.children, undefined);
+  intersect([
+    { target: root.childNodes[0], isIntersecting: false, boundingClientRect: { height: 472 } },
+  ]);
+  await settle();
+  assert.equal(cards[0]().props.children, undefined);
+  assert.equal(cards[0]().props.style.height, 472);
   render(drawArticles(), root);
   assert.equal(observed.size, 3);
   render(drawArticles().slice(1), root);

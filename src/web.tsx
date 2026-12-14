@@ -9,7 +9,7 @@ import { render } from 'preact';
 import './app/ui/app.css';
 import { isClosedBrowsePath } from './app/logic/closedBrowse';
 import { appUnlocked, me, startAuth } from './app/server/auth';
-import { error } from './app/server/catalog';
+import { error, lots } from './app/server/catalog';
 import { startLiveWatch } from './app/server/live';
 import { setSetting } from './app/server/settings';
 import { settingsLoaded, settingsReady, startCatalog } from './app/server/source';
@@ -26,6 +26,7 @@ import {
   page,
   startApp,
 } from './app/ui/state';
+import { CDN } from './shared/constants';
 import { KEYS } from './shared/keys';
 
 const isClosedPage = isClosedBrowsePath(location.pathname);
@@ -49,8 +50,21 @@ if (isClosedPage) {
 
   // The app starts once the server is unlocked, so its first requests aren't refused.
   void appUnlocked.then(async () => {
+    const initialLot = openId.peek();
+    const stop =
+      initialLot == null
+        ? undefined
+        : lots.subscribe(catalog => {
+            const image = catalog.get(initialLot)?.images[0];
+            if (image) {
+              const preview = new Image();
+              preview.fetchPriority = 'high';
+              preview.src = `${CDN}/${image.image_large}`;
+            }
+          });
     startCatalog();
     await settingsReady;
+    stop?.();
     startApp();
     startHistory();
     startLiveWatch(onScreen, openId);

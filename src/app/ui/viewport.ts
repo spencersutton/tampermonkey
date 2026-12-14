@@ -7,19 +7,25 @@ import { gridView, onScreen, page, PAGE_SIZE } from './state';
 const PUBLISH_DEBOUNCE = Duration.from({ milliseconds: 150 });
 
 const nearby = new Set<number>();
+const visibility = new WeakMap<Element, (entry: IntersectionObserverEntry) => void>();
 let cards: IntersectionObserver | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-export function observeLot(element: HTMLElement | null) {
+export function observeLot(
+  element: HTMLElement | null,
+  onChange: (entry: IntersectionObserverEntry) => void,
+) {
   if (!element) {
     return;
   }
   cards ??= new IntersectionObserver(
     entries => {
       for (const entry of entries) {
-        if (!entry.target.isConnected) {
+        const notify = visibility.get(entry.target);
+        if (!notify || !entry.target.isConnected) {
           continue;
         }
+        notify(entry);
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const id = Number((entry.target as HTMLElement).dataset['lot']);
         if (entry.isIntersecting) {
@@ -32,8 +38,10 @@ export function observeLot(element: HTMLElement | null) {
     },
     { rootMargin: '600px 0px' },
   );
+  visibility.set(element, onChange);
   cards.observe(element);
   return () => {
+    visibility.delete(element);
     cards!.unobserve(element);
     nearby.delete(Number(element.dataset['lot']));
     publish();

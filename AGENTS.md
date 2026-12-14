@@ -73,6 +73,10 @@ committing.
 
 ## Architecture & conventions
 
+- Catalog `page` is cumulative (60 cards per page). Keep offscreen cards as
+  measured `article[data-lot]` placeholders for scroll anchoring. `viewport.ts`
+  drives rendering and live subscriptions from one observer; each card needs
+  its own stable ref because Preact stores cleanup on the callback.
 - The catalog view logic in `src/app/logic/` is split by concern, with no
   barrel: `viewState.ts` (ViewState, SORTS/ENDING/MINE, normalizeView),
   `rows.ts` (Row, makeRow), `lotDetails.ts` (detail-cache-aware brand /
