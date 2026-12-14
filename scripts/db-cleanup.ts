@@ -42,6 +42,14 @@ try {
   await sql.begin(async txn => {
     const tx = logged(txn);
     let changed = 0;
+
+    const result =
+      await tx`UPDATE live_lots ll SET title = regexp_replace(title, '\s+$','') WHERE title ~ '\s+$'`;
+    if (result.length !== 0) {
+      console.table(result);
+    }
+    changed += result.length;
+
     for (const brand of brands) {
       const rows = await tx`UPDATE live_lots SET brand = ${brand} 
         WHERE brand ILIKE ${brand} and brand != ${brand} 
@@ -68,10 +76,19 @@ try {
       }
     }
 
-    for (const brand of ['Parachute for Target', 'The Hollister Collection at Target']) {
+    const localBrandUpdates = [
+      'Parachute for Target',
+      'The Hollister Collection at Target',
+      'Figmint',
+      'Threshold',
+      'Casaluna',
+      'Gigglescape',
+      'Pillowfort',
+    ];
+    for (const brand of localBrandUpdates) {
       const rows1 = await tx`UPDATE live_lots ll
         SET brand = ${brand}
-        WHERE title ~ ('\\s*-\\s*' || ${brand} || '$') AND brand IS NULL
+        WHERE title ~ ('\\s*-\\s*' || ${brand} || '$') AND (brand IS NULL OR brand = 'NA')
         RETURNING OLD.brand, NEW.brand as new_brand`;
       if (rows1.length !== 0) {
         console.table(rows1);
@@ -79,7 +96,7 @@ try {
 
       const rows2 = await tx`UPDATE live_lots ll
         SET title = regexp_replace(title, '\\s*-\\s*' || ${brand} || '$', '')
-        WHERE title ~ ('\\s*-\\s*' || ${brand} || '$')
+        WHERE title ~ ('\\s*-\\s*' || ${brand} || '$') AND (brand IS NULL OR brand = 'NA')
         RETURNING OLD.title, NEW.title as new_title`;
       if (rows2.length !== 0) {
         console.table(rows2);
