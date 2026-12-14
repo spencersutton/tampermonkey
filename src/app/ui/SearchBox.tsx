@@ -268,7 +268,7 @@ function OptionBody({ option: o }: { option: SearchOption }) {
       return (
         <>
           {thumb}
-          <span class="search-option-label">{o.lot.title}</span>
+          <span class="search-option-label">{format.lotTitle(o.lot.title)}</span>
           <span class="search-option-price">{format.dollars(o.lot.current_price)}</span>
         </>
       );

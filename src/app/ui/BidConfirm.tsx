@@ -57,7 +57,7 @@ export function BidConfirm({ req, row, pickup, onClose }: Props) {
       <div class="confirm">
         <h2 id="bid-confirm-title">{isMax ? 'Confirm max bid' : 'Confirm bid'}</h2>
         <div id="bid-confirm-body" class="confirm-body">
-          <p class="confirm-lot">{lot.title}</p>
+          <p class="confirm-lot">{format.lotTitle(lot.title)}</p>
           <div class="confirm-amount">
             <span class="big">{format.dollars(amount)}</span>
             <span class="muted small">{bidHint}</span>

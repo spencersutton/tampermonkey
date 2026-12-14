@@ -416,8 +416,8 @@ export function CategoryDetailPane({
           <ul class="cat-lots-list">
             {takenLots.slice(0, PREVIEW_LIMIT).map(lot => (
               <li key={lot.id}>
-                <span class="cat-lot-title" title={lot.title}>
-                  {lot.title}
+                <span class="cat-lot-title" title={format.lotTitle(lot.title)}>
+                  {format.lotTitle(lot.title)}
                 </span>
                 <span class="cat-lot-meta muted small">
                   {lot.itemType} · {lot.category.label}

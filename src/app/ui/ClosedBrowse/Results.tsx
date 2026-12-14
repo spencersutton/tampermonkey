@@ -77,7 +77,7 @@ export function ClosedBrowseRow(props: {
         <div class="closed-what">
           <div class="closed-browse-title-line">
             <a class="closed-title" href={href} onClick={click}>
-              <MarkTerms text={item.title} regex={highlightRe} />
+              <MarkTerms text={format.lotTitle(item.title)} regex={highlightRe} />
             </a>
             {badge === 'removed' && (
               <span

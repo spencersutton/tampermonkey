@@ -263,7 +263,7 @@ function ClosedRow(props: {
         </a>
         <div class="closed-what">
           <a class="closed-title" href={href} onClick={click}>
-            {c.title}
+            {format.lotTitle(c.title)}
           </a>
           <span class="muted small">
             {c.location_name} · Lot #{c.lot_number}

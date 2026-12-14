@@ -16,6 +16,8 @@ const shortTimeFormat = new Intl.DateTimeFormat([], {
 });
 const shortDateFormat = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric' });
 
+export const lotTitle = (title: string) => title.replace(/\s*\(qty\s*$/i, '');
+
 /** A number with locale grouping, e.g. "1,200". */
 export const num = (n: number) => numberFormat.format(n);
 /** A count with its noun, e.g. "1 bid", "1,200 bids". */

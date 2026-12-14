@@ -117,6 +117,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
     setImgIdx(i => (i + delta + images.length) % Math.max(images.length, 1));
   const open = openHandler(() => openLot(lot));
   const conditions = siteConditions();
+  const title = format.lotTitle(lot.title);
   let media = <span class="noimg">No image</span>;
   if (img) {
     media = <img src={`${CDN}/${img.image_card}`} alt="" loading="lazy" decoding="async" />;
@@ -206,8 +207,8 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
             <LocationText row={row} />
           </span>
         </div>
-        <a class="card-title" href={href} title={lot.title} onClick={open}>
-          <Highlight text={lot.title} />
+        <a class="card-title" href={href} title={title} onClick={open}>
+          <Highlight text={title} />
         </a>
         <CardBrandModel id={lot.id} />
         <div class="card-chips">

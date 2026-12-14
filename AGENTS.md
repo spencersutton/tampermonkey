@@ -51,6 +51,8 @@ committing.
 - Past-sale comparisons belong in the catalog popup (`PastCloses.tsx`), not on
   cards. `row.pastPct` compares the bid alone to the prior median, whereas
   `row.retailPct` includes pre-tax fees.
+- Use `format.lotTitle()` for displayed lot titles to strip a dangling `(Qty`;
+  keep complete quantity labels and the original title for search and matching.
 - CSS lives in per-feature files under `src/app/ui/styles/`, concatenated in
   `@import` order by `src/app/ui/app.css`, so order is cascade order (e.g.
   `modal-mobile.css` must follow the dialog styles it overrides). Check a pure

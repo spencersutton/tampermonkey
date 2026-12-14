@@ -100,14 +100,14 @@ export function PastCloses({ lot, pastPct }: { lot: Lot; pastPct: number | null 
                       )}
                     </span>
                     <span class="past-what muted small">
-                      {c.title !== lot.title && (
+                      {format.lotTitle(c.title) !== format.lotTitle(lot.title) && (
                         <a
                           class="dupe-title"
                           href={lotHref(c.auctionPeriod, c.id)}
                           target="_blank"
                           rel="noopener"
                         >
-                          {c.title}
+                          {format.lotTitle(c.title)}
                         </a>
                       )}
                       {c.condition ?? 'Unknown'} · {c.location ?? 'Unknown'} ·{' '}

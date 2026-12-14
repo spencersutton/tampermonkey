@@ -289,7 +289,7 @@ function ClosedLotModalContent({
                           <span class="noimg" />
                         )}
                         <span class="closed-open-match-info">
-                          <strong>{m.title}</strong>
+                          <strong>{format.lotTitle(m.title)}</strong>
                           <span class="muted small">
                             {m.condition} · {m.location} · {format.plural(m.bidCount, 'bid')} · ends{' '}
                             {format.shortTime(m.endsAt)}

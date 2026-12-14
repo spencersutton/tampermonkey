@@ -24,7 +24,7 @@ export function LotTitle({
           Qty {format.num(quantity)}
         </span>
       )}
-      {title}
+      {format.lotTitle(title)}
     </h2>
   );
 }

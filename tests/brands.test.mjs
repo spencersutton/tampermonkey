@@ -380,6 +380,23 @@ test('brand/model navigation clears filters and the popup, with quoted field-spe
   assert.equal(scrolls, 2);
 });
 
+test('cards and popup headings drop only dangling quantity markers', async () => {
+  const { LotTitle } = await vite.ssrLoadModule('/src/app/ui/LotDialog.tsx');
+  for (const [raw, expected] of [
+    ['Clamps (Qty', 'Clamps'],
+    ['Clamps (QTY  ', 'Clamps'],
+    ['Clamps (Qty 2)', 'Clamps (Qty 2)'],
+    ['Clamps (Qty 2) red', 'Clamps (Qty 2) red'],
+  ]) {
+    const item = { ...lot(88), title: raw };
+    const link = nodes(card(rowOf(item))()).find(node => node.props?.class === 'card-title');
+    assert.equal(link.props.title, expected);
+    assert.equal(link.props.children.props.text, expected);
+    assert.equal(text(LotTitle({ title: raw })), expected);
+    assert.equal(item.title, raw);
+  }
+});
+
 test('cards show condition, location, lot number, pricing, retail comparison and time compactly', () => {
   const item = {
     ...lot(82),

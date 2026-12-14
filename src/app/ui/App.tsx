@@ -381,7 +381,7 @@ function ClosingSoonTray() {
                 <button
                   type="button"
                   class="closing-tray-open"
-                  title={lot.title}
+                  title={format.lotTitle(lot.title)}
                   onClick={() => openLot(lot)}
                 >
                   <StandingBadge lot={lot} />

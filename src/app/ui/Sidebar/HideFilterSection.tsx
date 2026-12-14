@@ -349,7 +349,7 @@ export function HideFilterSection({
         <ul class="hidden-list">
           {hidden.map(([id]) => {
             const lot = lots.value.get(Number(id));
-            const label = lot?.title || `Lot ${id}`;
+            const label = lot?.title ? format.lotTitle(lot.title) : `Lot ${id}`;
             return (
               <li key={id}>
                 {lot ? (

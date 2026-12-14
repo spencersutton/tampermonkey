@@ -107,7 +107,10 @@ export function maxBidError(
 }
 
 /** Shorten a title for toast messages. */
-export const shortTitle = (s: string) => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
+export function shortTitle(raw: string) {
+  const title = format.lotTitle(raw);
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title;
+}
 
 /**
  * Bid or watchlisted open lots closing within `windowMs`, ending soonest first, skipping hidden

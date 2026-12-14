@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 
+import { lotTitle } from '../../shared/format';
 import { MAX_TYPE_LENGTH } from '../../shared/itemtype';
 import { itemTypeError, itemTypeSuggestions } from '../logic/catalog';
 import { errorMessage } from '../logic/util';
@@ -171,7 +172,7 @@ export function ItemTypeEditor({ lot, onClose }: { lot: Lot; onClose: () => void
       >
         <h2 id="item-type-title">Change item type</h2>
         <div class="confirm-body">
-          <p class="confirm-lot">{lot.title}</p>
+          <p class="confirm-lot">{lotTitle(lot.title)}</p>
           <label class="field">
             <span>Item type</span>
             <input
