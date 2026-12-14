@@ -43,6 +43,8 @@ committing.
   and `CostLine.tsx`; both history implementations (`history.ts` for the
   catalog, `ClosedBrowse/useClosedHistory.ts` for /closed) share
   `HistorySync` in `historySync.ts`.
+- Catalog lot shortcuts live in `LotModal.tsx`; update the guide in `AppDialogs.tsx`
+  and its ordered key list in `tests/shortcuts.test.mjs` together.
 - CSS lives in per-feature files under `src/app/ui/styles/`, concatenated in
   `@import` order by `src/app/ui/app.css`, so order is cascade order (e.g.
   `modal-mobile.css` must follow the dialog styles it overrides). Check a pure

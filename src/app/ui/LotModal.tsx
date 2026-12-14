@@ -247,6 +247,9 @@ function LotContent({
     } else if (e.key === 't' && getLot(lot.id)) {
       e.preventDefault();
       modalActions.editType(lot);
+    } else if (e.key === 'c' && lot.itemType) {
+      e.preventDefault();
+      modalActions.addType(lot);
     }
   };
 

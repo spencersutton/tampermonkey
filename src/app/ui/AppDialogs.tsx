@@ -219,6 +219,10 @@ export function AppDialogs() {
                 </dt>
                 <dd>Edit item type</dd>
                 <dt>
+                  <kbd>c</kbd>
+                </dt>
+                <dd>Make a category from the item type</dd>
+                <dt>
                   <kbd>o</kbd>
                 </dt>
                 <dd>Open lot on Triangle Liquidators</dd>

@@ -81,7 +81,8 @@ export function ItemTypeActions({
           <button
             type="button"
             class="icon-btn item-type-edit"
-            title="Make a category of this item type"
+            title={`Make a category of this item type${onHide ? ' (c)' : ''}`}
+            aria-keyshortcuts={onHide ? 'c' : undefined}
             aria-label="Make a category of this item type"
             onClick={() => modalActions.addType(lot)}
           >

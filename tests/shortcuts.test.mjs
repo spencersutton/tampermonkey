@@ -297,6 +297,7 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
     'Shift+X',
     'b',
     't',
+    'c',
     'o',
     'Esc',
   ]);
@@ -385,6 +386,7 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.match(openedUrls[0][0], /\/lots\/p1\/1$/);
 
   // Edit item type opens nested modal, which then blocks further lot shortcuts.
+  assert.equal(press('c'), false);
   assert.equal(press('t'), true);
   assert.deepEqual(modal.value, { kind: 'itemType', lot: lot1 });
   assert.equal(press('h'), false);
@@ -510,6 +512,11 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
     });
     return prevented;
   };
+  const categoryButton = nodes(itemTypeTree).find(n => n.props?.['aria-keyshortcuts'] === 'c');
+  assert.equal(categoryButton.props['aria-label'], 'Make a category of this item type');
+  assert.equal(pressTyped('c'), true);
+  assert.deepEqual(modal.value, { kind: 'typeCategory', lot: typedLot1 });
+  modal.value = null;
   assert.equal(pressTyped('x'), true);
   assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
   assert.deepEqual(nextAfterType, [2, 2]);
