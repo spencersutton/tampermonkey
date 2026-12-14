@@ -931,8 +931,6 @@ describe('combined lots table and editable views', () => {
     await store.saveLotDetail({ id: 2, brand: 'Acme Tools' });
     await store.sql.unsafe(String.raw`INSERT INTO filter_words VALUES
       ('acme'), ('drill'), ('\(Gold\)'), ('acme\b.+tools'), ('['), (' ')`);
-    expect(await store.sql.unsafe('SELECT * FROM regex_filter_view')).toHaveLength(0);
-    await store.sql.unsafe('REFRESH MATERIALIZED VIEW regex_filter_view');
     const rows = await store.sql.unsafe(
       'SELECT id::int, word, title_match, brand_match FROM regex_filter_view',
     );
@@ -945,6 +943,37 @@ describe('combined lots table and editable views', () => {
         { id: 2, word: 'acme\\b.+tools', title_match: false, brand_match: true },
       ]),
     );
+  });
+
+  test('regex matches track filter edits, lot changes and closures without a refresh', async () => {
+    const store = await db.openStore();
+    const matches = async () => {
+      const rows = await store.sql.unsafe<{ word: string }[]>(
+        'SELECT word FROM regex_filter_view ORDER BY word',
+      );
+      return rows.map(row => row.word);
+    };
+    await store.sql.unsafe("INSERT INTO filter_words VALUES ('drill'), ('acme')");
+    const lot = rawLot({ id: 1, title: 'Drill' });
+    await store.replaceAll([lot]);
+    expect(await matches()).toEqual(['drill']);
+    await store.saveLotDetail({ id: 1, brand: 'Acme' });
+    expect(await matches()).toEqual(['acme', 'drill']);
+    await store.sql.unsafe("UPDATE filter_words SET word = 'saw' WHERE word = 'drill'");
+    expect(await matches()).toEqual(['acme']);
+    await store.sql.unsafe("UPDATE lots SET title = 'Saw' WHERE id = 1");
+    expect(await matches()).toEqual(['acme', 'saw']);
+    await store.sql.unsafe("UPDATE lot_details SET brand = 'Other' WHERE lot_id = 1");
+    expect(await matches()).toEqual(['saw']);
+    await store.sql.unsafe("DELETE FROM filter_words WHERE word = 'saw'");
+    expect(await matches()).toEqual([]);
+    await store.sql.unsafe("INSERT INTO filter_words VALUES ('saw')");
+    expect(await matches()).toEqual(['saw']);
+    await store.sql.unsafe('TRUNCATE filter_words');
+    expect(await matches()).toEqual([]);
+    await store.sql.unsafe("INSERT INTO filter_words VALUES ('saw')");
+    await store.replaceAll([]);
+    expect(await store.sql.unsafe('SELECT * FROM regex_filter_cache')).toHaveLength(0);
   });
 
   test('all_lots_view and lots_view combine tables and support UPDATE and DELETE via INSTEAD OF triggers', async () => {

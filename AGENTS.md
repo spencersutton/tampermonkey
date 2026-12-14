@@ -73,9 +73,9 @@ committing.
   `src/server/views.ts` in sync: `regex_filter_view` reports one row per
   matching open lot and word. It uses PL/Perl (Postgres native regex treats
   `\b` as backspace), so verify new regex syntax against the JS matcher.
-  It's a snapshot: run `REFRESH MATERIALIZED VIEW regex_filter_view` after
-  lot or filter changes. Startup creates it only if missing; changing its
-  definition requires manual recreation.
+  `regex_filter_view` joins live lot data to `regex_filter_cache`. PostgreSQL
+  triggers recompute one word or one lot at a time, not on price changes.
+  After matcher changes rebuild the cache with `UPDATE filter_words SET word = word`.
 
 ## Architecture & conventions
 
