@@ -8,6 +8,27 @@ import * as format from '../../shared/format';
 import type { LotImage } from '../../shared/lot';
 import { Icon } from './icons';
 
+export function LotTitle({
+  id,
+  title,
+  quantity,
+}: {
+  id: string;
+  title: string;
+  quantity: number | null | undefined;
+}) {
+  return (
+    <h2 id={id}>
+      {quantity != null && (
+        <span class={`lot-quantity${quantity > 1 ? ' multi' : ''}`}>
+          Qty {format.num(quantity)}
+        </span>
+      )}
+      {title}
+    </h2>
+  );
+}
+
 export interface LotPosition {
   index: number;
   total: number;

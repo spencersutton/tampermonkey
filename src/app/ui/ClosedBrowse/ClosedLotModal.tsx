@@ -20,7 +20,14 @@ import { BrandModelList } from '../Brands';
 import { EstimatedTotal } from '../CostLine';
 import { Dialog } from '../Dialog';
 import { Icon } from '../icons';
-import { BidHistory, Gallery, LotDialogShell, useImageIndex, type LotPosition } from '../LotDialog';
+import {
+  BidHistory,
+  Gallery,
+  LotDialogShell,
+  LotTitle,
+  useImageIndex,
+  type LotPosition,
+} from '../LotDialog';
 import { formatClosedDate } from './text';
 
 interface Props {
@@ -176,7 +183,7 @@ function ClosedLotModalContent({
           )}
 
           <div class="modal-info">
-            <h2 id="closed-lot-title">{lot.title}</h2>
+            <LotTitle id="closed-lot-title" title={lot.title} quantity={lot.quantity} />
             {badge === 'removed' && (
               <p class="notice closed-notice-removed">
                 Removed from Triangle Liquidators before a final closing result was recorded. The
@@ -214,7 +221,6 @@ function ClosedLotModalContent({
                 <span>{lot.categoryLabel || lot.category}</span>
               )}
               <span>ID #{lot.id}</span>
-              {lot.quantity != null && <span>Qty {format.num(lot.quantity)}</span>}
               {lot.itemType && (
                 <span>
                   <button
@@ -269,8 +275,6 @@ function ClosedLotModalContent({
                 </a>
               )}
             </div>
-
-            {description && <div class="description">{description}</div>}
 
             {reply && reply.openMatches.length > 0 && (
               <div>
@@ -333,6 +337,12 @@ function ClosedLotModalContent({
 
             {siteDetail && <BidHistory bids={siteDetail.bid_history} />}
           </div>
+          {description && (
+            <div class="modal-details">
+              <h3>Description</h3>
+              <div class="description">{description}</div>
+            </div>
+          )}
         </div>
       )}
     </LotDialogShell>

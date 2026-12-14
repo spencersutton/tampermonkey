@@ -39,10 +39,13 @@ committing.
   Call `options.unmount?.(vnode)` after a shallow render: components using
   `clock()` start an interval that otherwise keeps `node --test` from exiting.
 - Both lot popups (`LotModal.tsx` and `ClosedBrowse/ClosedLotModal.tsx`) share
-  `LotDialog.tsx` (box, prev/next bar, key handling, `Gallery`, `BidHistory`)
+  `LotDialog.tsx` (box, prev/next bar, key handling, `LotTitle` with quantity,
+  `Gallery`, `BidHistory`)
   and `CostLine.tsx`; both history implementations (`history.ts` for the
   catalog, `ClosedBrowse/useClosedHistory.ts` for /closed) share
   `HistorySync` in `historySync.ts`.
+- In both lot popups, `.modal-grid` places `.modal-details` under the gallery
+  and `.modal-info` in the right column. At 900px and below they stack in DOM order.
 - Catalog lot shortcuts live in `LotModal.tsx`; update the guide in `AppDialogs.tsx`
   and its ordered key list in `tests/shortcuts.test.mjs` together.
 - Past-sale comparisons belong in the catalog popup (`PastCloses.tsx`), not on

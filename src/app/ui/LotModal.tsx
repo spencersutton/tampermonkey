@@ -34,7 +34,14 @@ import { Icon } from './icons';
 import { ItemTypeActions } from './ItemType';
 import { ListingRow } from './ListingRow';
 import { LotAttrs } from './LotAttrs';
-import { BidHistory, Gallery, LotDialogShell, useImageIndex, type LotPosition } from './LotDialog';
+import {
+  BidHistory,
+  Gallery,
+  LotDialogShell,
+  LotTitle,
+  useImageIndex,
+  type LotPosition,
+} from './LotDialog';
 import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import { PastCloses } from './PastCloses';
 import {
@@ -293,7 +300,7 @@ function LotContent({
         />
 
         <div class="modal-info">
-          <h2 id="lot-title">{lot.title}</h2>
+          <LotTitle id="lot-title" title={lot.title} quantity={quantity} />
           <BrandModel brand={brand} model={model} />
           <div class="card-meta">
             <LocationText row={row} />
@@ -323,7 +330,6 @@ function LotContent({
               </button>
             </span>
             <span>Lot #{lot.lot_number}</span>
-            {quantity != null && <span>Qty {format.num(quantity)}</span>}
           </div>
           {getLot(lot.id) && (
             <ItemTypeActions lot={lot} allowRegenerate onHide={handleHideItemType} />
@@ -368,6 +374,11 @@ function LotContent({
             <SameListings group={group} current={lot} onOpen={onOpenLot} />
           )}
 
+          {error && <p class="error">Couldn’t refresh auction data: {error}</p>}
+          {refreshing && metadata && <p class="muted">Refreshing auction data…</p>}
+          {auction && <BidHistory bids={auction.bid_history} />}
+        </div>
+        <div class="modal-details">
           <div class="details-heading">
             <h3>Item details</h3>
             <a
@@ -399,15 +410,12 @@ function LotContent({
             }}
           />
           {metadataError && <p class="error">Couldn’t load saved item details: {metadataError}</p>}
-          {error && <p class="error">Couldn’t refresh auction data: {error}</p>}
           {!metadata && !error && !metadataError && <p class="muted">Loading details…</p>}
-          {refreshing && metadata && <p class="muted">Refreshing auction data…</p>}
           {description && (
             <div class="description">
               <Highlight text={description} description />
             </div>
           )}
-          {auction && <BidHistory bids={auction.bid_history} />}
         </div>
       </div>
     </LotDialogShell>

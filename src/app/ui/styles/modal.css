@@ -84,8 +84,42 @@
 .modal-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: 24px;
+  column-gap: 24px;
   padding: 6px 24px 24px;
+}
+
+@media (width > 900px) {
+  .modal-grid {
+    grid-template-rows: max-content 1fr;
+  }
+
+  .modal-grid > .modal-info {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+}
+
+.modal-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lot-quantity {
+  display: inline-block;
+  vertical-align: 0.1em;
+  margin-right: 8px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.8em;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lot-quantity.multi {
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .gallery-main {

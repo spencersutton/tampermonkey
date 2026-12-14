@@ -456,13 +456,21 @@ test('cards show a quantity pill only for multi-unit lots and detail modal alway
   assert.equal(cardQty(lot(85)), null, 'single-unit lots omit the card pill');
   assert.equal(cardQty(lot(86)), null, 'unknown quantities omit the card pill');
 
-  const modalMeta = item => {
+  const modalQuantity = item => {
     const modal = LotModal({ row: rowOf(item), onClose: () => {} });
     const tree = shallow(modal.props.children);
-    return text(nodes(tree).find(n => n.props?.class === 'card-meta'));
+    const title = nodes(tree).find(node => node.props?.id === 'lot-title');
+    const heading = title.type(title.props);
+    assert.equal(heading.type, 'h2');
+    assert.ok(text(heading).endsWith(item.title));
+    return nodes(heading).find(node => node.props?.class?.startsWith('lot-quantity'));
   };
 
-  assert.match(modalMeta({ ...lot(84), lot_number: '84' }), /Qty 6/);
-  assert.match(modalMeta({ ...lot(85), lot_number: '85' }), /Qty 1/);
-  assert.doesNotMatch(modalMeta({ ...lot(86), lot_number: '86' }), /Qty/);
+  const bundle = modalQuantity(lot(84));
+  assert.equal(text(bundle), 'Qty 6');
+  assert.equal(bundle.props.class, 'lot-quantity multi');
+  const single = modalQuantity(lot(85));
+  assert.equal(text(single), 'Qty 1');
+  assert.equal(single.props.class, 'lot-quantity');
+  assert.equal(modalQuantity(lot(86)), undefined);
 });
