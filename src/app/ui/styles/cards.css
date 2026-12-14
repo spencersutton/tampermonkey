@@ -228,9 +228,14 @@
 /* Brand and model on one line, labelled for screen readers only. */
 .card-identity .brand-model {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
+  flex-wrap: nowrap;
+  gap: 8px;
   margin: 0;
+}
+
+.card-identity .brand-model > div:not(:last-child) {
+  flex-shrink: 0;
+  max-width: 50%;
 }
 
 .card-identity .brand-model > div {
@@ -250,16 +255,18 @@
 }
 
 .card-identity .brand-model dd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
   font-size: 12.5px;
 }
 
-.card-identity .brand-model a {
-  display: inline;
-}
-
-.card-identity .brand-model svg {
-  vertical-align: middle;
+.card-identity .brand-model a:first-child {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .card-identity .brand-model > div + div a {

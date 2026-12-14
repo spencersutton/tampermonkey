@@ -55,6 +55,8 @@ committing.
 - Past-sale comparisons belong in the catalog popup (`PastCloses.tsx`), not on
   cards. `row.pastPct` compares the bid alone to the prior median, whereas
   `row.retailPct` includes pre-tax fees.
+- `BrandModelList` is shared: scope single-line ellipsis to `.card-identity`
+  and keep the Google link outside the clipped text so it stays visible.
 - Use `format.lotTitle()` to strip complete or truncated trailing quantity labels
   (`(Qty 2)`, `(Qty 2`, `(Qty`) for display only. Search and match on the original title.
 - CSS lives in per-feature files under `src/app/ui/styles/`, concatenated in
