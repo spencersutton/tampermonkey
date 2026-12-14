@@ -8,6 +8,7 @@
 //   bun scripts/review-descriptions.ts [--port 4321]
 import { parseArgs } from 'node:util';
 
+import { field } from '../src/server/json';
 import { connect, corpusCounts, makeRules, resolve } from './description-case';
 
 const {
@@ -61,7 +62,12 @@ const server = Bun.serve({
     '/api/groups': async () => Response.json(await loadGroups()),
     '/api/choose': {
       POST: async req => {
-        const { key, choice } = (await req.json()) as { key: string; choice: string };
+        const body: unknown = await req.json().catch(() => null);
+        const key = field(body, 'key');
+        const choice = field(body, 'choice');
+        if (key === null || choice === null) {
+          return Response.json({ error: 'Expected key and choice strings' }, { status: 400 });
+        }
         const [check]: ({ ok: boolean } | undefined)[] =
           await sql`SELECT lower(${choice}) = ${key} AS ok`;
         if (!check?.ok) {
@@ -102,11 +108,16 @@ const server = Bun.serve({
     },
     '/api/model/choose': {
       POST: async req => {
-        const { brand, model, choice } = (await req.json()) as {
-          brand: string;
-          model: string;
-          choice: string;
-        };
+        const body: unknown = await req.json().catch(() => null);
+        const brand = field(body, 'brand');
+        const model = field(body, 'model');
+        const choice = field(body, 'choice');
+        if (brand === null || model === null || choice === null) {
+          return Response.json(
+            { error: 'Expected brand, model and choice strings' },
+            { status: 400 },
+          );
+        }
         // Only allow a description that one of these lots already has.
         const result = await sql`
           UPDATE lot_details SET description = ${choice}

@@ -9,6 +9,7 @@ import { emptyCounts, tallyRow, type FacetCounts } from './facets';
 import { docOf, itemIdentity } from './lotDetails';
 import { makePredicates, type Dim } from './predicates';
 import { lotMatcher, makeRow, type Exclusions, type Row } from './rows';
+import { memoize } from './util';
 import { activeFilterCount, SORTS, type Compare, type ViewState } from './viewState';
 
 export interface ExcludedMatches {
@@ -183,10 +184,12 @@ export function computeView(
     const tidy = (s: Nullable<string>) => (s ?? '').trim().replace(/\s+/g, ' ');
     const compareOpt = (a: string, b: string) => +!a - +!b || collator.compare(a, b);
     if (view.sort === 'brand-model-asc') {
-      const sortIdentity = (lot: Lot) => {
+      const sortIdentity = memoize((lot: Lot) => {
         const { brand, model } = itemIdentity(lot, details);
-        return tidy(brand) && tidy(model) ? [tidy(brand), tidy(model)] : [lot.title, ''];
-      };
+        const name = tidy(brand);
+        const number = tidy(model);
+        return name && number ? [name, number] : [lot.title, ''];
+      });
 
       compare = (a, b) => {
         const left = sortIdentity(a.lot);
@@ -194,10 +197,10 @@ export function computeView(
         return collator.compare(left[0]!, right[0]!) || collator.compare(left[1]!, right[1]!);
       };
     } else {
-      const sortItemType = (lot: Lot) => {
+      const sortItemType = memoize((lot: Lot) => {
         const { brand, model } = itemIdentity(lot, details);
         return [tidy(lot.itemType), tidy(brand), tidy(model)] as const;
-      };
+      });
 
       compare = (a, b) => {
         const left = sortItemType(a.lot);

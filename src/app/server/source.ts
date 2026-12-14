@@ -22,6 +22,7 @@ import {
   saveManualAttr,
   patchServerSettings,
   type CatalogReply,
+  type ManualAttrReply,
   type PullStatus,
 } from './api';
 import { authReady, onAuthChange } from './auth';
@@ -58,6 +59,7 @@ let seq = 0;
 let nextAt = 0;
 /** Local corrections not yet included in a catalog poll; protect them from an older in-flight reply. */
 const typeEdits = new Map<number, PendingTypeEdit>();
+const attrEdits = new Map<number, ManualAttrReply['lots'][number] & { seq: number }>();
 
 /** Take the server's pull status. */
 function applyStatus(s: PullStatus) {
@@ -97,7 +99,13 @@ export function applyCatalog(r: CatalogReply) {
       }
     }
     const next = mergeCatalogLots(lots.peek(), r, typeEdits.values());
+    for (const [id, edit] of attrEdits) {
+      if (r.seq >= edit.seq) {
+        attrEdits.delete(id);
+      }
+    }
     if (next) {
+      updateManualAttrs(next, attrEdits.values());
       lots.value = next;
     }
     seq = r.seq;
@@ -185,16 +193,32 @@ export async function setItemType(lotId: number, itemType: string): Promise<stri
   return reply.itemType;
 }
 
+function applyManualAttrReply(reply: ManualAttrReply) {
+  if (reply.seq <= seq) {
+    return;
+  }
+  const updates = reply.lots.filter(lot => (attrEdits.get(lot.id)?.seq ?? 0) < reply.seq);
+  if (!updates.length) {
+    return;
+  }
+  for (const lot of updates) {
+    attrEdits.set(lot.id, { ...lot, seq: reply.seq });
+  }
+  const next = new Map(lots.peek());
+  updateManualAttrs(next, updates);
+  lots.value = next;
+}
+
 /** Persist a manually added attribute and update matching open lots immediately. */
 export async function addManualAttr(lotId: number, name: string, value: string): Promise<void> {
   const reply = await saveManualAttr(lotId, name, value);
-  updateManualAttrs(reply.lots);
+  applyManualAttrReply(reply);
 }
 
 /** Delete a manually added attribute and update matching open lots immediately. */
 export async function deleteManualAttr(lotId: number, name: string, value: string): Promise<void> {
   const reply = await removeManualAttr(lotId, name, value);
-  updateManualAttrs(reply.lots);
+  applyManualAttrReply(reply);
 }
 
 /** Ask the server to regenerate this lot's item type and update the catalog immediately. */
@@ -224,7 +248,8 @@ export const settingsReady = new Promise<void>(resolve => (markSettingsReady = r
 /** Last server settings revision applied here. */
 let settingsRev = 0;
 /** Per-key serialized save queues so rapid edits land in order and don't race with polling. */
-const pendingSaves = new Map<Key, { count: number; tail: Promise<void> }>();
+const pendingSaves = new Map<Key, { count: number; tail: Promise<void>; base: unknown }>();
+let completedSaves = 0;
 /** Each shared setting as the server last reported it; saves send their change from this. */
 const synced = new Map<Key, unknown>();
 
@@ -237,7 +262,11 @@ const synced = new Map<Key, unknown>();
 function sendSettings(values: readonly (readonly [Key, unknown])[]): Promise<void> {
   const keys = values.map(([key]) => key);
   const entries = keys.map(key =>
-    pendingSaves.getOrInsertComputed(key, () => ({ count: 0, tail: Promise.resolve() })),
+    pendingSaves.getOrInsertComputed(key, () => ({
+      count: 0,
+      tail: Promise.resolve(),
+      base: synced.has(key) ? synced.get(key) : DEFAULTS[key],
+    })),
   );
   for (const entry of entries) {
     entry.count += 1;
@@ -245,26 +274,31 @@ function sendSettings(values: readonly (readonly [Key, unknown])[]): Promise<voi
   const run = async () => {
     try {
       const patches: Record<string, SettingPatch> = {};
-      for (const [key, value] of values) {
-        const patch = diffSetting(key, synced.has(key) ? synced.get(key) : DEFAULTS[key], value);
+      for (const [index, [key, value]] of values.entries()) {
+        const patch = diffSetting(key, entries[index]!.base, value);
         if (patch) {
           patches[key] = patch;
         }
       }
-      if (!Object.keys(patches).length) {
-        return;
-      }
-      const res = await patchServerSettings(patches);
-      if (typeof res.rev === 'number' && res.rev === settingsRev + 1) {
-        settingsRev = res.rev;
+      if (Object.keys(patches).length) {
+        const res = await patchServerSettings(patches);
+        completedSaves++;
+        if (typeof res.rev === 'number' && res.rev === settingsRev + 1) {
+          settingsRev = res.rev;
+        }
+        for (const [index, [key, value]] of values.entries()) {
+          if (res.values && Object.hasOwn(res.values, key)) {
+            synced.set(key, res.values[key]);
+            entries[index]!.base = value;
+          }
+        }
       }
       batch(() => {
-        for (const [key, value] of values) {
-          if (!res.values || !Object.hasOwn(res.values, key)) {
+        for (const [index, [key, value]] of values.entries()) {
+          if (entries[index]!.count !== 1 || !synced.has(key)) {
             continue;
           }
-          const saved = res.values[key];
-          synced.set(key, saved);
+          const saved = synced.get(key);
           // Show what the merge kept from other devices, unless this tab has changed it again since.
           if (dequal(getSetting(key), value) && !dequal(saved, value)) {
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -319,7 +353,11 @@ async function loadSettings(targetRev?: number) {
   if (typeof targetRev !== 'number' || targetRev === settingsRev) {
     return;
   }
+  const before = completedSaves;
   const r = await fetchServerSettings(settingsRev);
+  if (completedSaves !== before) {
+    return;
+  }
   const updates = SERVER_KEYS.filter(key => Object.hasOwn(r.values, key));
   const toApply = updates.filter(key => !pendingSaves.has(key));
   batch(() => {

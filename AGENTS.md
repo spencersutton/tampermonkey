@@ -108,7 +108,8 @@ committing.
   incremental `GET /api/settings?since=N` pulls, and writes are serialized per
   key in `src/app/server/source.ts`); other keys in `KEYS` stay browser-local
   in `localStorage`. Saves send a patch (`src/shared/settingPatch.ts`: diff
-  from the last server-confirmed value, merged by id/key on the server by
+  from the last confirmed local edit while queued, otherwise the last synced
+  value, merged by id/key on the server by
   `Store.patchSetting`) so concurrent edits from two devices both survive; a
   new collection-shaped server key needs an entry in its `KINDS`. All saves go
   through `PUT /api/settings` (`{patches}`, one transaction and one revision);
@@ -206,6 +207,8 @@ committing.
   (enforced by `lots_open_state_check`: open rows have `seq IS NOT NULL`,
   `final IS NULL`, `sold IS NULL`; closed rows have `final` and `sold` set).
   `ends_at` holds the site's ISO text and `ends_at_ms` holds epoch ms.
+  A final-price fetch can outlive a pull that reopens the lot; check open
+  state inside the serialized write before finalizing it.
 - `hidden_lots` has an FK to `lots` (`ON DELETE CASCADE`) and only applies to
   open lots (`replaceAll` deletes closing lots from `hidden_lots`). Clients
   sync their whole hidden set, which may still name closed lots, so

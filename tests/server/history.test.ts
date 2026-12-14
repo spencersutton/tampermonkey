@@ -35,6 +35,18 @@ const sold = (id: number, title = 'Cordless drill', fields: Partial<Lot> = {}): 
   ...fields,
 });
 
+test('a delayed final price cannot close a lot reopened by a later pull', async () => {
+  const store = await db.openStore();
+  await store.replaceAll([item(1)]);
+  await store.replaceAll([]);
+  await store.replaceAll([item(1)]);
+  const seq = await store.seq();
+  await store.finishClose(1, sold(1));
+  expect((await store.lot(1))?.status).toBe('live');
+  expect(await store.closedLot(1)).toBeNull();
+  expect(await store.seq()).toBe(seq);
+});
+
 /** A site API that fails every request: history must not ask the site unless a test says so. */
 const noSite = new SiteApi(fakeFetch(() => Promise.reject(new Error('no site in this test'))));
 
@@ -58,6 +70,20 @@ async function stores(schema = db.nextSchema()) {
 }
 
 describe('stored matching', () => {
+  test('closed search matches all listings of a type and refreshes after corrections', async () => {
+    const { store, addClosed } = await stores();
+    const first = sold(1, 'First');
+    await addClosed(first, sold(2, 'Second'), sold(3, 'Third', { model: 'Other' }));
+    const search = async (q: string) =>
+      (await store.browseClosedLots({ q })).items.map(row => row.id);
+    await store.saveLotTypes([[first, 'impact driver']], { manual: true });
+    expect(await search('type:DRIVER')).toEqual([2, 1]);
+    expect(await search('impact Second')).toEqual([2]);
+    await store.saveLotTypes([[first, 'drill']], { manual: true });
+    expect(await search('type:driver')).toEqual([]);
+    expect(await search('type:drill')).toEqual([2, 1]);
+  });
+
   test('groups are stored, and late details regroup with a catalog delta', async () => {
     const { store, history, groupOf } = await stores();
     await store.saveLotDetail(item(1));

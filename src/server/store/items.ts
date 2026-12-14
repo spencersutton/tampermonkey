@@ -22,7 +22,7 @@ export interface Item {
 export class ItemStore extends SettingsStore {
   // Indexes rebuilt only after their tables change (this process makes every change).
   private typeIndexCache: ItemTypeIndex | null = null;
-  private closedTypesCache: { rev: number; byId: Map<number, string> } | null = null;
+  private closedTypesCache: { rev: number; byType: Map<string, number[]> } | null = null;
 
   protected async typeIndex(q: Queryable = this.sql): Promise<ItemTypeIndex> {
     if (!this.typeIndexCache) {
@@ -44,11 +44,11 @@ export class ItemStore extends SettingsStore {
     this.closedTypesCache = null;
   }
 
-  /** Resolved item type for every archived closed lot, cached by `closedRev` and `item_types`. */
-  protected async closedTypes(q: Queryable = this.sql): Promise<Map<number, string>> {
+  /** Archived lot IDs by lowercase item type, cached by `closedRev` and `item_types`. */
+  protected async closedIdsByType(q: Queryable = this.sql): Promise<Map<string, number[]>> {
     const rev = await this.int('closedRev', q);
     if (this.closedTypesCache?.rev === rev) {
-      return this.closedTypesCache.byId;
+      return this.closedTypesCache.byType;
     }
     const index = await this.typeIndex(q);
     const rows = await this.all<{
@@ -61,15 +61,15 @@ export class ItemStore extends SettingsStore {
       [],
       q,
     );
-    const byId = new Map<number, string>();
+    const byType = new Map<string, number[]>();
     for (const r of rows) {
       const match = index.match(r);
       if (match) {
-        byId.set(toInt(r.id), match.type);
+        byType.getOrInsertComputed(match.type.toLowerCase(), () => []).push(toInt(r.id));
       }
     }
-    this.closedTypesCache = { rev, byId };
-    return byId;
+    this.closedTypesCache = { rev, byType };
+    return byType;
   }
 
   /** Attach saved brand/model details and DB titles (by `idField`), including to Won/Lost pages. */

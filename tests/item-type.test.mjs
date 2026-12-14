@@ -50,6 +50,30 @@ const reply = (seq, rows, fields = {}) => ({
   ...fields,
 });
 
+test('manual attribute additions and deletions survive older polls and save replies', async () => {
+  const { addManualAttr, deleteManualAttr } = await vite.ssrLoadModule('/src/app/server/source.ts');
+  const drill = lot(1, 'Drill', 'driver');
+  const manualAttrs = { Color: ['Red'] };
+  applyCatalog(reply(1, [drill]));
+  globalThis.fetch = async (_path, init) =>
+    Response.json(
+      init.method === 'POST'
+        ? { seq: 3, lots: [{ id: 1, manualAttrs }] }
+        : { seq: 4, lots: [{ id: 1, manualAttrs: null }] },
+    );
+  await addManualAttr(1, 'Color', 'Red');
+  applyCatalog(reply(2, [drill]));
+  assert.deepEqual(lots.peek().get(1).manualAttrs, manualAttrs);
+  await deleteManualAttr(1, 'Color', 'Red');
+  applyCatalog(reply(3, [{ ...drill, manualAttrs }]));
+  assert.equal(lots.peek().get(1).manualAttrs, undefined);
+  applyCatalog(reply(4, [drill]));
+  await addManualAttr(1, 'Color', 'Red');
+  assert.equal(lots.peek().get(1).manualAttrs, undefined);
+  applyCatalog(reply(5, [{ ...drill, manualAttrs }]));
+  assert.deepEqual(lots.peek().get(1).manualAttrs, manualAttrs);
+});
+
 test('title corrections replace the catalog Map and update item type counts immediately', () => {
   lots.value = new Map(
     [

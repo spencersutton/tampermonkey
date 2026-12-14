@@ -67,8 +67,10 @@ export function updateItemType(ids: Iterable<number>, itemType: string) {
 }
 
 /** Apply updated manual attributes to the open lots the server says they cover. */
-export function updateManualAttrs(updates: Iterable<{ id: number; manualAttrs: Attrs | null }>) {
-  const next = new Map(lots.peek());
+export function updateManualAttrs(
+  next: Map<number, Lot>,
+  updates: Iterable<{ id: number; manualAttrs: Attrs | null }>,
+) {
   for (const { id, manualAttrs } of updates) {
     const lot = next.get(id);
     if (!lot) {
@@ -81,7 +83,6 @@ export function updateManualAttrs(updates: Iterable<{ id: number; manualAttrs: A
       next.set(id, rest);
     }
   }
-  lots.value = next;
 }
 
 /** Lot detail cache (or the in-flight request), by lot id. */

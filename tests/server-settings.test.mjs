@@ -171,6 +171,43 @@ test('saves send only the change, so edits made meanwhile on another device surv
   ]);
 });
 
+test('queued edits preserve additions and removals merged from another device', async t => {
+  const values = { filterWords: ['old'] };
+  const { settings, source, KEYS } = await setup(t, values);
+  source.startCatalog();
+  await source.settingsReady;
+  values.filterWords = ['phone'];
+  settings.setSetting(KEYS.words, ['old', 'first']);
+  settings.setSetting(KEYS.words, ['old', 'first', 'second']);
+  await settle();
+  assert.deepEqual(values.filterWords, ['phone', 'first', 'second']);
+  assert.deepEqual(settings.getSetting(KEYS.words), values.filterWords);
+});
+
+test('an older settings poll cannot overwrite a completed save', async t => {
+  const { settings, source, KEYS, callbacks } = await setup(t, { filterWords: [] });
+  source.startCatalog();
+  await source.settingsReady;
+  await settle();
+  const poll = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    if (path.startsWith('/api/catalog?')) {
+      return Response.json({ meta: {}, seq: 1, settingsRev: 1, lots: [] });
+    }
+    if (init.method === 'PUT') {
+      return Response.json({ rev: 2, values: { filterWords: ['phone', 'local'] } });
+    }
+    return poll.promise;
+  });
+  callbacks.shift()();
+  await settle();
+  settings.setSetting(KEYS.words, ['local']);
+  await settle();
+  poll.resolve(Response.json({ rev: 1, values: { filterWords: ['phone'] } }));
+  await settle();
+  assert.deepEqual(settings.getSetting(KEYS.words), ['phone', 'local']);
+});
+
 test('failed saves show an explicit error and are not silently queued or persisted locally', async t => {
   const { settings, source, KEYS, writes, callbacks, vite } = await setup(t, { filterWords: [] });
   source.startCatalog();

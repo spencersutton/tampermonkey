@@ -375,13 +375,15 @@ export class ClosedStore extends LotStore {
     const rawTerms = query.q ? parseSearchTerms(query.q) : [];
     let resolvedTerms: SearchTerm[] = [];
     if (rawTerms.length) {
-      const typesById = await this.closedTypes();
+      const idsByType = await this.closedIdsByType();
       resolvedTerms = rawTerms.map(t => {
         const needle = t.value.toLowerCase();
         const typeIds: number[] = [];
-        for (const [id, type] of typesById) {
-          if (type.toLowerCase().includes(needle)) {
-            typeIds.push(id);
+        for (const [type, ids] of idsByType) {
+          if (type.includes(needle)) {
+            for (const id of ids) {
+              typeIds.push(id);
+            }
           }
         }
         return { ...t, typeIds };
@@ -544,6 +546,9 @@ export class ClosedStore extends LotStore {
     await this.serializeCatalog(() =>
       this.tx(async tx => {
         if (lot) {
+          if (await this.get('SELECT 1 FROM lots WHERE id = $1 AND is_open', [id], tx)) {
+            return;
+          }
           await this.writeLookups([lot], tx);
           await this.run(upsertClosedSql(1), closedRow(lot, recheck ? 2 : 1), tx);
           await this.touchCloses([id], tx);
