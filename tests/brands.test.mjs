@@ -380,12 +380,15 @@ test('brand/model navigation clears filters and the popup, with quoted field-spe
   assert.equal(scrolls, 2);
 });
 
-test('cards and popup headings drop only dangling quantity markers', async () => {
+test('cards and popup headings drop complete and truncated quantity suffixes', async () => {
   const { LotTitle } = await vite.ssrLoadModule('/src/app/ui/LotDialog.tsx');
   for (const [raw, expected] of [
     ['Clamps (Qty', 'Clamps'],
     ['Clamps (QTY  ', 'Clamps'],
-    ['Clamps (Qty 2)', 'Clamps (Qty 2)'],
+    ['Clamps (Qty 2)', 'Clamps'],
+    ['Clamps (Qty 2', 'Clamps'],
+    ['Clamps (QTY12) ', 'Clamps'],
+    ['Clamps (3-Pack) (Qty 2)', 'Clamps (3-Pack)'],
     ['Clamps (Qty 2) red', 'Clamps (Qty 2) red'],
   ]) {
     const item = { ...lot(88), title: raw };
