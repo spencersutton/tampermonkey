@@ -7,6 +7,34 @@
 // columns at the end; to change existing ones, drop the view (and anything
 // built on it) by hand first.
 
+const CREATE_REGEX_FILTER_MATCHES_SQL = String.raw`CREATE OR REPLACE FUNCTION regex_filter_matches(text, text, text[])
+RETURNS TABLE (word text, title_match boolean, brand_match boolean)
+LANGUAGE plperl IMMUTABLE ROWS 2 AS $fn$
+  my ($title, $brand, $words) = @_;
+  my $edge = qr/(?:(?<!\w)|(?!\w))/a;
+  for my $word (@$words) {
+    next unless $word =~ /\S/;
+    my $patterns = $_SHARED{tlx_filters}{$word} //= eval {
+      [qr/$edge(?:$word)$edge/iaa, qr/\A(?:$word)\z/iaa]
+    } // [];
+    next unless @$patterns;
+    my $title_match = $title =~ $patterns->[0];
+    my $brand_match = defined($brand) && length($brand) && $brand =~ $patterns->[1];
+    next unless $title_match || $brand_match;
+    return_next({word => $word, title_match => $title_match ? 1 : 0, brand_match => $brand_match ? 1 : 0});
+  }
+  return undef;
+$fn$`;
+
+const CREATE_REGEX_FILTER_VIEW_SQL = `CREATE OR REPLACE VIEW regex_filter_view AS
+SELECT matches.*, l.id, l.lot_number, l.title, details.brand, details.model, l.category
+FROM lots l
+LEFT JOIN lot_details details ON details.lot_id = l.id
+CROSS JOIN LATERAL regex_filter_matches(
+  l.title, regexp_replace(details.brand, '^\\s+|\\s+$', '', 'g'), ARRAY(SELECT word FROM filter_words)
+) matches
+WHERE l.is_open`;
+
 const CREATE_ALL_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW all_lots_view AS
 SELECT
   l.id,
@@ -753,6 +781,8 @@ END;
 $fn$`;
 
 export const CREATE_VIEWS_SQL = [
+  CREATE_REGEX_FILTER_MATCHES_SQL,
+  CREATE_REGEX_FILTER_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_SQL,
   CREATE_LOTS_VIEW_SQL,
   CREATE_MANUAL_ATTRS_VIEW_SQL,

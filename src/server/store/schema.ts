@@ -10,6 +10,7 @@ import { type Param, valuePlaceholders } from './db';
 export const keySql = (expr: string) => `lower(regexp_replace(btrim(${expr}), '\\s+', ' ', 'g'))`;
 
 export const SCHEMA_STATEMENTS = [
+  'CREATE EXTENSION IF NOT EXISTS plperl',
   'CREATE TABLE IF NOT EXISTS categories (value TEXT PRIMARY KEY, label TEXT)',
   'CREATE TABLE IF NOT EXISTS conditions (value INTEGER PRIMARY KEY, label TEXT)',
   'CREATE TABLE IF NOT EXISTS locations (id INTEGER PRIMARY KEY, name TEXT)',

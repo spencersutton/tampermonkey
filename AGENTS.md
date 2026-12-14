@@ -69,7 +69,10 @@ committing.
 - Regex hide filters (`KEYS.words`, `src/shared/filters.ts`) match whole words
   in the title or the entire brand (`^(?:pattern)$`); their helpers take
   `FilterTarget` (`{ title, brand }`) lots, not title strings, and the app's
-  `lotMatcher` uses `lot.brand`.
+  `lotMatcher` uses `lot.brand`. Keep `regex_filter_matches` in
+  `src/server/views.ts` in sync: `regex_filter_view` reports one row per
+  matching open lot and word. It uses PL/Perl (Postgres native regex treats
+  `\b` as backspace), so verify new regex syntax against the JS matcher.
 
 ## Architecture & conventions
 
