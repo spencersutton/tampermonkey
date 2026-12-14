@@ -73,9 +73,9 @@ committing.
   `src/server/views.ts` in sync: `regex_filter_view` reports one row per
   matching open lot and word. It uses PL/Perl (Postgres native regex treats
   `\b` as backspace), so verify new regex syntax against the JS matcher.
-  Keep both the lateral `OFFSET 0` and the view's outer `ORDER BY filters.word`:
-  sorting only the input filters lost incremental sort through the view for
-  `ORDER BY word, title LIMIT 200`.
+  It's a snapshot: run `REFRESH MATERIALIZED VIEW regex_filter_view` after
+  lot or filter changes. Startup creates it only if missing; changing its
+  definition requires manual recreation.
 
 ## Architecture & conventions
 

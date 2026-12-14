@@ -931,6 +931,8 @@ describe('combined lots table and editable views', () => {
     await store.saveLotDetail({ id: 2, brand: 'Acme Tools' });
     await store.sql.unsafe(String.raw`INSERT INTO filter_words VALUES
       ('acme'), ('drill'), ('\(Gold\)'), ('acme\b.+tools'), ('['), (' ')`);
+    expect(await store.sql.unsafe('SELECT * FROM regex_filter_view')).toHaveLength(0);
+    await store.sql.unsafe('REFRESH MATERIALIZED VIEW regex_filter_view');
     const rows = await store.sql.unsafe(
       'SELECT id::int, word, title_match, brand_match FROM regex_filter_view',
     );
