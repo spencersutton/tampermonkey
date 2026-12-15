@@ -529,11 +529,17 @@ test('Lots I bid on respects manual hides but keeps rule matches visible', () =>
   updateLot(2, { has_bid: true });
   setView({ mine: 'bid' });
   assert.deepEqual(ids().toSorted(), [1, 2]);
-  applySetting(KEYS.hidden, { 2: { ts: 1 } });
+  applySetting(KEYS.hidden, { 2: { ts: 1 }, 3: { ts: 1 } });
   assert.deepEqual(ids(), [1]);
-  assert.equal(gridView.value.excludedMatches.total, 0);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 0, hidden: 1 });
+  includeExcluded.value = true;
+  assert.deepEqual(ids().toSorted(), [1, 2]);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 0, hidden: 1 });
+  includeExcluded.value = false;
+  assert.deepEqual(ids(), [1]);
   applySetting(KEYS.showHidden, true);
   assert.deepEqual(ids().toSorted(), [1, 2]);
+  assert.equal(gridView.value.excludedMatches.total, 0);
 });
 
 test('watchlist excludes bid-on lots even when the site watchlist flag remains set', () => {
@@ -681,7 +687,7 @@ test('search reports matching filtered and hidden lots and lets the user tempora
   assert.equal(includeExcluded.value, false);
   assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
 
-  // Filtered-only and My lots views do not report excludedMatches.
+  // Filtered-only and bid views without matching hidden bids report no exclusions.
   setView({ search: 'drill' });
   openFiltered();
   assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });

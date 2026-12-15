@@ -50,11 +50,12 @@ export function computeView(
   const rowRules = filteredOnly ? { ...ex, filterOn: true } : ex;
   const hasSearch = Boolean(view.search.trim());
   const hasFilters = activeFilterCount(view) > 0;
-  const showExcluded = includeExcluded && hasFilters && !filteredOnly && !view.mine;
-  const isHiddenExcluded = (row: Row) => row.hidden && !ex.showHidden;
-  const isFilteredExcluded = (row: Row) => Boolean(row.matched) && ex.removeFiltered;
+  const showExcluded = includeExcluded && hasFilters;
+  const isHiddenExcluded = (row: Row) =>
+    (!view.mine || view.mine === 'bid') && row.hidden && !ex.showHidden;
+  const isFilteredExcluded = (row: Row) => !view.mine && Boolean(row.matched) && ex.removeFiltered;
   const isExcluded = (row: Row) =>
-    !filteredOnly && !view.mine && (isHiddenExcluded(row) || isFilteredExcluded(row));
+    !filteredOnly && (isHiddenExcluded(row) || isFilteredExcluded(row));
 
   // Rows that the hide / regex rules leave in, before the view's own filters.
   const candidates: Row[] = [];
@@ -84,10 +85,6 @@ export function computeView(
         continue;
       }
       row.matched = filteredPattern;
-    }
-    if (!filteredOnly && view.mine === 'bid' && isHiddenExcluded(row)) {
-      removed++;
-      continue;
     }
     if (isExcluded(row)) {
       if (showExcluded) {

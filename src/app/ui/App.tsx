@@ -244,8 +244,7 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
   }
   const isNew = (lot: Lot) => firstSeenAfter(lot, newSince);
   const freshMatches = view.newSince == null ? result.rows.filter(r => isNew(r.lot)).length : 0;
-  const showingExcluded =
-    includeExcluded.value && activeFilterCount(view) > 0 && !curFiltered && !view.mine;
+  const showingExcluded = includeExcluded.value;
   const hasExcludedMatches = result.excludedMatches.total > 0;
   const excludedLabel = hasExcludedMatches ? excludedMatchLabel(result.excludedMatches) : '';
   const totalLots = result.rows.length;
