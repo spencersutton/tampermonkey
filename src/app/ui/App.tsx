@@ -186,6 +186,9 @@ function AppHeader() {
         <a class="topbar-link" href="/closed">
           Closed
         </a>
+        <a class="topbar-link" href="/brands">
+          Brands
+        </a>
       </nav>
       <SearchBox />
       <select

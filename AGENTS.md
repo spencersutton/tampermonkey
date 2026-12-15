@@ -57,7 +57,9 @@ committing.
   `row.retailPct` includes pre-tax fees.
 - `BrandModelList` is shared: scope single-line ellipsis to `.card-identity`
   and keep the Google link outside the clipped text so it stays visible.
-- Edit `brands.rating` (1–5 or NULL) and `notes` in Postgres. Triggers register
+- Manage ratings, notes, aliases, rules and pins at `/brands`. Canonical renames
+  also move brand/model item types and attributes; call `changedTypes()` after
+  commit because brand IDs alone don't invalidate the item-type cache. Triggers register
   `lot_details.brand` and stamp `rated_at`. Both pages fetch `/api/brand-ratings`
   after unlock; reload after edits. `resolved_lot_details` projects the qualified
   brand name while `lot_details.brand` retains the source. Edit `brand_id` in
@@ -152,7 +154,7 @@ committing.
   `lots` or `seq` writer through it (without nesting serialized calls).
 - `Store` (`src/server/store.ts`) is a chain of layer classes in
   `src/server/store/` (`db` → `sessions` → `settings` → `items` → `lots` →
-  `closed` → `details` → `itemTypes` → `Store`); add methods to the layer
+  `closed` → `details` → `brandManager` → `itemTypes` → `Store`); add methods to the layer
   owning their tables, keep shared members `protected`, and keep SQL builders
   and row mappers as module functions. Callers import only from `./store`.
   `keySql()` in `store/schema.ts` is the SQL brand/model normalisation

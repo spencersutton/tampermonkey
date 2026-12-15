@@ -256,6 +256,9 @@ export function ClosedBrowsePage() {
           <a class="topbar-link on" href={CLOSED_BROWSE_PATH} aria-current="page">
             Closed
           </a>
+          <a class="topbar-link" href="/brands">
+            Brands
+          </a>
         </nav>
         <ClosedSearchBox
           query={filters.q}

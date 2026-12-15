@@ -13,6 +13,92 @@ const lot = (id: number, title = 'Drill', fields: Partial<Lot> = {}): Lot => ({
   ...fields,
 });
 
+test('brand management protects edits, preserves original spellings and respects pinned lots', async () => {
+  const locked = await setup({ password: 'private' });
+  expect((await locked.request('/api/brands')).status).toBe(401);
+  expect((await locked.send('PUT', '/api/brands', {})).status).toBe(401);
+  const { request, send, store } = await setup();
+  const edit = (body: unknown) => send('PUT', '/api/brands', body);
+  expect((await request('/api/brands', { method: 'PUT' })).status).toBe(403);
+  await store.replaceAll([lot(1), lot(2)]);
+  for (const id of [1, 2]) await store.saveLotDetail({ id, brand: 'Acm&amp;e' });
+  await store.replaceAll([lot(1)]);
+  const source = 'Acm&amp;e';
+  const create = { action: 'create', name: 'Acme' };
+  const { id: target } = await (await edit(create)).json();
+  expect((await edit(create)).status).toBe(400);
+  const rate = { action: 'rate', target, rating: 4, notes: 'Reliable' };
+  expect((await edit(rate)).status).toBe(200);
+  expect((await edit({ ...rate, rating: 6 })).status).toBe(400);
+  expect(await store.brandRatings()).toEqual([{ name: 'Acme', rating: 4 }]);
+  const pin = { action: 'pin', source, target, lotId: 2 };
+  expect((await edit({ ...pin, source: 'Other' })).status).toBe(400);
+  expect((await edit(pin)).status).toBe(200);
+  const alias = { action: 'alias', source, target };
+  expect((await edit(alias)).status).toBe(200);
+  expect((await store.lot(1))?.brand).toBe('Acme');
+  const directory = await (await request('/api/brands')).json();
+  expect(directory.sources).toEqual([
+    { source, total: 2, open: 1, pinned: 1, targets: [target], unresolved: 0 },
+  ]);
+  expect(directory.aliases).toEqual([{ source, target }]);
+  expect((await edit({ ...alias, target: null })).status).toBe(200);
+  const lots = await (
+    await request(`/api/brands/lots?source=${encodeURIComponent(source)}`)
+  ).json();
+  expect(lots[0]).toMatchObject({ open: true, manual: false, id: 1 });
+  expect(lots[1]).toMatchObject({ open: false, manual: true, id: 2, target });
+  expect((await edit({ ...pin, target: null })).status).toBe(200);
+  expect((await store.lotMetadata(2))?.brand).toBe(source);
+});
+
+test('canonical name corrections retain identity, item metadata and future spellings', async () => {
+  const { store, send } = await setup();
+  await store.replaceAll([lot(1), lot(2), lot(3)]);
+  await store.saveLotDetail({ id: 1, brand: 'Typoo', model: 'Kit' });
+  await store.sql`INSERT INTO item_types (brand,model,type,at,manual) VALUES ('typoo','kit','drill',1,true)`;
+  await store.sql`INSERT INTO manual_attrs (brand,model,name,value) VALUES ('Typoo','Kit','Color','Red')`;
+  const target = (await store.brandDirectory()).brands[0]!.id;
+  const before = await store.seq();
+  const rename = (name: string) => send('PUT', '/api/brands', { action: 'rename', target, name });
+  expect((await rename('Typo')).status).toBe(200);
+  expect((await store.changes(before)).lots[0]).toMatchObject({ brand: 'Typo', itemType: 'drill' });
+  expect(await store.sql`SELECT brand FROM manual_attrs`).toEqual([{ brand: 'Typo' }]);
+  await store.saveLotDetail({ id: 2, brand: 'Typoo' });
+  await store.saveLotDetail({ id: 3, brand: 'Other' });
+  expect((await rename('Other')).status).toBe(400);
+  expect(
+    await store.sql`SELECT brand_id::int AS id, brand FROM lot_details WHERE lot_id IN (1,2)`,
+  ).toEqual([
+    { id: target, brand: 'Typoo' },
+    { id: target, brand: 'Typoo' },
+  ]);
+});
+
+test('brand manager splits ambiguous names with rules and rejects invalid patterns atomically', async () => {
+  const { store, send } = await setup();
+  await store.replaceAll([lot(1, 'Table lamp'), lot(2, 'Blanket')]);
+  const source = 'Halo';
+  for (const id of [1, 2]) await store.saveLotDetail({ id, brand: source });
+  const edit = (body: unknown) => send('PUT', '/api/brands', body);
+  const { id: target } = await (
+    await edit({ action: 'create', name: source, qualifier: 'Lighting' })
+  ).json();
+  expect((await store.brandDirectory()).sources[0]?.unresolved).toBe(2);
+  const rule = { action: 'rule', source, target };
+  expect((await edit(rule)).status).toBe(400);
+  expect((await edit({ ...rule, title: '[' })).status).toBe(400);
+  expect((await store.brandDirectory()).rules).toHaveLength(0);
+  expect((await edit({ ...rule, title: 'lamp' })).status).toBe(200);
+  expect((await edit({ action: 'alias', source, target })).status).toBe(400);
+  const result = await store.brandLots(source, 1);
+  expect(result[0]).toMatchObject({ id: 2, target: null });
+  expect(result[1]).toMatchObject({ id: 1, target });
+  const id = (await store.brandDirectory()).rules[0]?.id;
+  expect((await edit({ action: 'removeRule', source, id })).status).toBe(200);
+  expect((await store.brandDirectory()).sources[0]?.unresolved).toBe(2);
+});
+
 test('/api/brand-ratings reflects database edits without overwriting them on import', async () => {
   const { request, store } = await setup();
   const ratings = async () => (await request('/api/brand-ratings')).json();

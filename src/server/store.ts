@@ -22,7 +22,7 @@
 // The Store is built up in layers under ./store/, each adding one area to the
 // one before: db (query helpers, meta, write queues) → sessions → settings →
 // items (item identity and type annotation) → lots (the open catalog) →
-// closed → details → itemTypes (item types and manual attributes) → Store.
+// closed → details → brandManager → itemTypes (item types and manual attributes) → Store.
 import { SQL } from 'bun';
 
 import { ItemTypeStore } from './store/itemTypes';
@@ -37,6 +37,7 @@ export type { ManualAttrResult } from './store/itemTypes';
 export type { CatalogChanges, LotPatch } from './store/lots';
 
 export const DEFAULT_DB_URL = 'postgres://localhost:5432/tlx';
+export { BrandInputError, parseBrandEdit } from './store/brandManager';
 
 const SCHEMA_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

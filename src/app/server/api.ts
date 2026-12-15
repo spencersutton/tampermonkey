@@ -2,6 +2,7 @@
 // site JSON API under /backend (which adds the server's login token).
 import type { Attrs } from '../../shared/attrs';
 import type { BrandRating } from '../../shared/brandRatings';
+import type { BrandDirectory, BrandEdit, BrandLot } from '../../shared/brands';
 import type { ClosedBrowseResult, ClosedLotDetailReply } from '../../shared/closed';
 import type { LotMetadata } from '../../shared/lot';
 import type { SettingPatch } from '../../shared/settingPatch';
@@ -114,6 +115,15 @@ export const fetchCatalog = (since: number) =>
   callServer<CatalogReply>('GET', `/api/catalog?since=${since}`);
 
 export const fetchBrandRatings = () => callServer<BrandRating[]>('GET', '/api/brand-ratings');
+
+export const fetchBrands = () => callServer<BrandDirectory>('GET', '/api/brands');
+export const fetchBrandLots = (source: string, page: number) =>
+  callServer<BrandLot[]>(
+    'GET',
+    `/api/brands/lots?${new URLSearchParams({ source, page: String(page) })}`,
+  );
+export const editBrand = (edit: BrandEdit) =>
+  callServer<{ id: number | null }>('PUT', '/api/brands', edit);
 
 export const requestPull = () => callServer<PullStatus>('POST', '/api/pull');
 

@@ -58,7 +58,7 @@ import { log } from './log';
 import { connectUpstream, relayData, type RelayData } from './relay';
 import type { SiteSession } from './session';
 import { VERSION, WS_URL } from './site';
-import type { LotPatch, Store } from './store';
+import { BrandInputError, type LotPatch, parseBrandEdit, type Store } from './store';
 
 const MAX_BODY = 4 * 1024 * 1024;
 const SESSION_COOKIE = 'tlx_session';
@@ -141,6 +141,8 @@ const PAGES: Record<string, string> = {
   '/tlx/': 'index.html',
   '/closed': 'index.html',
   '/closed/': 'index.html',
+  '/brands': 'index.html',
+  '/brands/': 'index.html',
 };
 
 const CLOSED_SORT_LIST: readonly ClosedSort[] = [
@@ -267,7 +269,7 @@ export function createApp(deps: Deps) {
   };
 
   app.onError(e => {
-    if (e instanceof BadRequest) {
+    if (e instanceof BadRequest || e instanceof BrandInputError) {
       return error(400, e.message);
     }
     console.error(e);
@@ -358,6 +360,35 @@ export function createApp(deps: Deps) {
     });
   });
   app.get('/api/brand-ratings', async () => json(await store.brandRatings()));
+  app.get('/api/brands', async () => json(await store.brandDirectory()));
+  app.get('/api/brands/lots', async c => {
+    const source = c.req.query('source');
+    const page = integer(c.req.query('page') ?? '1');
+    if (!source?.trim() || !page || page < 1 || page > MAX_ID) {
+      throw new BadRequest('Expected a source name and positive page number');
+    }
+    return json(await store.brandLots(source, page));
+  });
+  app.put('/api/brands', async c => {
+    const edit = parseBrandEdit(await readJson(c.req.raw));
+    try {
+      const id = await store.editBrand(edit);
+      if (edit.action !== 'rate') {
+        history.wake();
+      }
+      return json({ id });
+    } catch (reason) {
+      if (prop(reason, 'errno') === '23505' || prop(reason, 'code') === '23505') {
+        throw new BadRequest(
+          'An existing brand or item conflicts with this change. Nothing was saved.',
+        );
+      }
+      if (prop(reason, 'errno') === '2201B' || prop(reason, 'code') === '2201B') {
+        throw new BadRequest('Invalid regular expression.');
+      }
+      throw reason;
+    }
+  });
   app.get('/api/lot-metadata', async c => {
     const id = integer(c.req.query('id'));
     if (id === null || id <= 0 || id > MAX_ID) {

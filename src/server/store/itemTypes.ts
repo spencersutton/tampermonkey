@@ -4,8 +4,8 @@ import { dequal } from 'dequal';
 
 import type { Attrs } from '../../shared/attrs';
 import { brandModelKey } from '../../shared/identity';
+import { BrandManager } from './brandManager';
 import { type Queryable, toInt } from './db';
-import { DetailStore } from './details';
 import type { Item } from './items';
 import { keySql } from './schema';
 
@@ -25,7 +25,7 @@ function identityKeys(item: Item): [string, string] | [null, null] {
   return [brand!, model!];
 }
 
-export class ItemTypeStore extends DetailStore {
+export class ItemTypeStore extends BrandManager {
   private lastStamp = 0;
 
   /**

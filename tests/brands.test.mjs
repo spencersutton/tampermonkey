@@ -8,6 +8,8 @@ import { createTestServer } from './vite.mjs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
+const { indexBrands, brandMatches } = await vite.ssrLoadModule('/src/app/logic/brandManager.ts');
+
 const { lotBrands, lotModels, lotQuantities, lots } = await vite.ssrLoadModule(
   '/src/app/server/catalog.ts',
 );
@@ -16,6 +18,41 @@ const { BrandModel, CardBrandModel } = await vite.ssrLoadModule('/src/app/ui/Bra
 const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
 const { LocationText, TimeLeft } = await vite.ssrLoadModule('/src/app/ui/LotInfo.tsx');
 const { WatchButton } = await vite.ssrLoadModule('/src/app/ui/WatchButton.tsx');
+
+test('brand review puts unresolved names first, suggests variants and drops resolved aliases', () => {
+  const brands = ['Acme', 'Ac-me', 'Halo (Lighting)', 'Halo (Baby)'].map((display, index) => ({
+    display,
+    id: index + 1,
+    name: display.split(' (')[0],
+    rating: null,
+    notes: null,
+  }));
+  const sources = ['Acme', 'Ac-me', 'Halo', 'A&amp;B'].map((source, index) => ({
+    source,
+    open: 1,
+    total: 1,
+    pinned: 0,
+    unresolved: index === 2 ? 1 : 0,
+    targets: index < 2 ? [index + 1] : [],
+  }));
+  const data = { brands, sources, aliases: [], rules: [] };
+  const { Review } = indexBrands(data).groups;
+  assert.deepEqual(
+    Review.map(row => row.source),
+    ['Halo', 'Acme', 'Ac-me', 'A&amp;B'],
+  );
+  assert.deepEqual(
+    Review[0].options.map(brand => brand.id),
+    [3, 4],
+  );
+  assert.equal(Review[3].issue, 'Check spelling');
+  assert.equal(brandMatches(brands, 'ac me').length, 2);
+  data.aliases.push({ source: 'Ac-me', target: 1 });
+  assert.deepEqual(
+    indexBrands(data).groups.Review.map(row => row.source),
+    ['Halo', 'A&amp;B'],
+  );
+});
 
 const lot = id => ({
   id,

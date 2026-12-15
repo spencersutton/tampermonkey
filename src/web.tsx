@@ -16,6 +16,7 @@ import { setSetting } from './app/server/settings';
 import { settingsLoaded, settingsReady, startCatalog } from './app/server/source';
 import { App } from './app/ui/App';
 import { AppLock, LoginDialog } from './app/ui/Auth';
+import { BrandsPage } from './app/ui/BrandsPage';
 import { ClosedBrowsePage } from './app/ui/ClosedBrowsePage';
 import { navFromUrl, startHistory } from './app/ui/history';
 import {
@@ -31,6 +32,7 @@ import { CDN } from './shared/constants';
 import { KEYS } from './shared/keys';
 
 const isClosedPage = isClosedBrowsePath(location.pathname);
+const isBrandsPage = /^\/brands\/?$/.test(location.pathname);
 
 void appUnlocked
   .then(fetchBrandRatings)
@@ -39,7 +41,9 @@ void appUnlocked
     console.warn('Could not load brand ratings', reason);
   });
 
-if (isClosedPage) {
+if (isBrandsPage) {
+  document.title = 'Brands – TL Catalog';
+} else if (isClosedPage) {
   document.title = 'Closed Lots – TL Catalog';
 } else {
   // A URL with parameters (/tlx?search=foo&sort=...) overrides the saved view, pages shown and open lot.
@@ -86,6 +90,9 @@ function Root() {
   }
   if (state.app.locked) {
     return <AppLock />;
+  }
+  if (isBrandsPage) {
+    return <BrandsPage />;
   }
   if (isClosedPage) {
     return (
