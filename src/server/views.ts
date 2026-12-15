@@ -26,43 +26,6 @@ LANGUAGE plperl IMMUTABLE ROWS 2 AS $fn$
   return undef;
 $fn$`;
 
-const cacheRegexMatches = (words: string, condition: string) => `INSERT INTO regex_filter_cache
-    SELECT result.word, l.id, result.title_match, result.brand_match
-    FROM lots l
-    LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
-    CROSS JOIN LATERAL regex_filter_matches(
-      l.title, regexp_replace(d.brand, '^\\s+|\\s+$', '', 'g'), ${words}
-    ) result
-    WHERE l.is_open AND ${condition}`;
-
-const CREATE_REGEX_FILTER_TRIGGER_SQL = `CREATE OR REPLACE FUNCTION sync_regex_filter_cache()
-RETURNS trigger LANGUAGE plpgsql AS $fn$
-DECLARE
-  target_id bigint;
-BEGIN
-  LOCK TABLE regex_filter_cache IN SHARE ROW EXCLUSIVE MODE;
-  IF TG_OP = 'TRUNCATE' THEN
-    DELETE FROM regex_filter_cache;
-  ELSIF TG_TABLE_NAME = 'filter_words' THEN
-    IF TG_OP <> 'INSERT' THEN
-      DELETE FROM regex_filter_cache WHERE word = OLD.word;
-    END IF;
-    IF TG_OP <> 'DELETE' THEN
-      ${cacheRegexMatches('ARRAY[NEW.word]', 'TRUE')};
-    END IF;
-  ELSE
-    IF TG_TABLE_NAME = 'lots' THEN
-      target_id := COALESCE(NEW.id, OLD.id);
-    ELSE
-      target_id := COALESCE(NEW.lot_id, OLD.lot_id);
-    END IF;
-    DELETE FROM regex_filter_cache WHERE lot_id = target_id;
-    ${cacheRegexMatches('ARRAY(SELECT word FROM filter_words)', 'l.id = target_id')};
-  END IF;
-  RETURN NULL;
-END;
-$fn$`;
-
 const CREATE_ALL_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW all_lots_view AS
 SELECT
   l.id,
@@ -543,25 +506,6 @@ BEGIN
 END;
 $fn$`;
 
-const CREATE_MANUAL_ATTRS_VIEW_SQL = `CREATE OR REPLACE VIEW manual_attrs_view AS
-SELECT
-  m.id,
-  CASE
-    WHEN m.lot_id IS NOT NULL THEN 'lot'
-    WHEN m.brand IS NOT NULL THEN 'item'
-    ELSE 'title'
-  END AS scope,
-  m.lot_id,
-  l.lot_number,
-  COALESCE(m.title, l.title) AS title,
-  COALESCE(m.brand, NULLIF(btrim(d.brand), '')) AS brand,
-  COALESCE(m.model, NULLIF(btrim(d.model), '')) AS model,
-  m.name,
-  m.value
-FROM manual_attrs m
-LEFT JOIN lots l ON l.id = m.lot_id
-LEFT JOIN lot_details d ON d.lot_id = m.lot_id`;
-
 const CREATE_MANUAL_ATTRS_VIEW_FN_SQL = `CREATE OR REPLACE FUNCTION manual_attrs_view_dml() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
 DECLARE
@@ -680,27 +624,10 @@ $fn$`;
 
 export const CREATE_VIEWS_SQL = [
   CREATE_REGEX_FILTER_MATCHES_SQL,
-  CREATE_REGEX_FILTER_TRIGGER_SQL,
-  `CREATE OR REPLACE TRIGGER regex_filter_words_clear AFTER TRUNCATE ON filter_words
-   FOR EACH STATEMENT EXECUTE FUNCTION sync_regex_filter_cache()`,
-  `CREATE OR REPLACE TRIGGER regex_filter_words_sync AFTER INSERT OR DELETE OR UPDATE OF word ON filter_words
-   FOR EACH ROW EXECUTE FUNCTION sync_regex_filter_cache()`,
-  `CREATE OR REPLACE TRIGGER regex_lots_sync AFTER INSERT OR DELETE ON lots
-   FOR EACH ROW EXECUTE FUNCTION sync_regex_filter_cache()`,
-  `CREATE OR REPLACE TRIGGER regex_lots_update AFTER UPDATE OF title, is_open ON lots
-   FOR EACH ROW WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.is_open <> NEW.is_open)
-   EXECUTE FUNCTION sync_regex_filter_cache()`,
-  `CREATE OR REPLACE TRIGGER regex_details_sync AFTER INSERT OR DELETE ON lot_details
-   FOR EACH ROW EXECUTE FUNCTION sync_regex_filter_cache()`,
-  `CREATE OR REPLACE TRIGGER regex_details_update AFTER UPDATE ON lot_details
-   FOR EACH ROW WHEN (OLD.brand IS DISTINCT FROM NEW.brand OR OLD.brand_id IS DISTINCT FROM NEW.brand_id)
-   EXECUTE FUNCTION sync_regex_filter_cache()`,
   CREATE_ALL_LOTS_VIEW_SQL,
-  CREATE_MANUAL_ATTRS_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_FN_SQL,
   CREATE_MANUAL_ATTRS_FN_SQL,
   CREATE_MANUAL_ATTRS_VIEW_FN_SQL,
   'CREATE OR REPLACE TRIGGER all_lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON all_lots_view FOR EACH ROW EXECUTE FUNCTION all_lots_view_dml()',
   'CREATE OR REPLACE TRIGGER manual_attrs_touch_lots_trg AFTER INSERT OR UPDATE OR DELETE ON manual_attrs FOR EACH ROW EXECUTE FUNCTION manual_attrs_touch_lots()',
-  'CREATE OR REPLACE TRIGGER manual_attrs_view_dml_trg INSTEAD OF INSERT OR UPDATE OR DELETE ON manual_attrs_view FOR EACH ROW EXECUTE FUNCTION manual_attrs_view_dml()',
 ];

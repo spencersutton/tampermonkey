@@ -44,12 +44,6 @@ export const SCHEMA_STATEMENTS = [
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS filter_words (word TEXT PRIMARY KEY)',
-  `CREATE TABLE IF NOT EXISTS regex_filter_cache (
-    word TEXT NOT NULL, lot_id BIGINT NOT NULL,
-    title_match BOOLEAN NOT NULL, brand_match BOOLEAN NOT NULL,
-    PRIMARY KEY (word, lot_id)
-  )`,
-  'CREATE INDEX IF NOT EXISTS regex_filter_cache_lot ON regex_filter_cache (lot_id)',
   'CREATE TABLE IF NOT EXISTS filter_types (type TEXT PRIMARY KEY)',
   `CREATE TABLE IF NOT EXISTS custom_categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, parent TEXT
