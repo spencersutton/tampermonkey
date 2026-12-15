@@ -77,7 +77,7 @@ const CLOSED_BROWSE_SELECT = `SELECT c.id, c.title, c.auction_period AS "auction
   cat.label AS "categoryLabel", c.estimated_retail_price AS retail, c.thumb, d.brand, d.model, d.quantity, d.description,
   d.lot_fee AS "lotFee"
   FROM lots c
-  LEFT JOIN lot_details d ON d.lot_id = c.id
+  LEFT JOIN resolved_lot_details d ON d.lot_id = c.id
   LEFT JOIN categories cat ON cat.value = c.category
   LEFT JOIN conditions k ON k.value = c.condition
   LEFT JOIN locations p ON p.id = c.location`;
@@ -244,7 +244,7 @@ function buildClosedWhere(
 
 /** The lot_details join a filter needs, if any. */
 const detailsJoin = (f: ClosedWhere) =>
-  f.needsDetails ? 'LEFT JOIN lot_details d ON d.lot_id = c.id' : '';
+  f.needsDetails ? 'LEFT JOIN resolved_lot_details d ON d.lot_id = c.id' : '';
 
 /** A WHERE clause with one more condition. */
 const appendCond = (where: string, extra: string) =>
@@ -254,7 +254,7 @@ const appendCond = (where: string, extra: string) =>
 const brandFacetsSql = (where: string, limit = '') =>
   `SELECT ${BRAND_KEY_SQL} AS value, MIN(btrim(d.brand)) AS label, count(*)::int AS count
   FROM lots c
-  JOIN lot_details d ON d.lot_id = c.id
+  JOIN resolved_lot_details d ON d.lot_id = c.id
   ${where}
   GROUP BY ${BRAND_KEY_SQL}
   ORDER BY count DESC, label ${limit}`;
@@ -290,7 +290,7 @@ export class ClosedStore extends LotStore {
         FROM lots c
         LEFT JOIN conditions k ON k.value = c.condition
         LEFT JOIN locations p ON p.id = c.location
-        LEFT JOIN lot_details d ON d.lot_id = c.id
+        LEFT JOIN resolved_lot_details d ON d.lot_id = c.id
         WHERE NOT c.is_open`,
       )
     ).map(r => ({

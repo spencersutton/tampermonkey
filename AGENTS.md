@@ -59,7 +59,11 @@ committing.
   and keep the Google link outside the clipped text so it stays visible.
 - Edit `brands.rating` (1–5 or NULL) and `notes` in Postgres. Triggers register
   `lot_details.brand` and stamp `rated_at`. Both pages fetch `/api/brand-ratings`
-  after unlock; reload after edits. Match whole names via `identityKey`.
+  after unlock; reload after edits. `resolved_lot_details` projects the qualified
+  brand name while `lot_details.brand` retains the source. Edit `brand_id` in
+  either lot view to pin a choice; NULL resumes automatic resolution. Rules
+  take precedence over aliases and require one distinct target. Review unresolved
+  names via `brand_review_view WHERE brand_id IS NULL` (other rows are unrated).
 - Use `format.lotTitle()` to strip complete or truncated trailing quantity labels
   (`(Qty 2)`, `(Qty 2`, `(Qty`) for display only. Search and match on the original title.
 - CSS lives in per-feature files under `src/app/ui/styles/`, concatenated in

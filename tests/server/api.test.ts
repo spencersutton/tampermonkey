@@ -35,6 +35,54 @@ test('/api/brand-ratings reflects database edits without overwriting them on imp
   expect(await store.sql`SELECT rated_at FROM brands`).toEqual([{ rated_at: null }]);
 });
 
+test('aliases resolve existing and incoming lots without rewriting the original brand', async () => {
+  const { store } = await setup();
+  await store.replaceAll([lot(1), lot(2)]);
+  await store.saveLotDetail({ id: 1, brand: 'A + B', model: 'X' });
+  const before = await store.seq();
+  await store.sql`INSERT INTO brands (name, rating) VALUES ('A&B', 4)`;
+  await store.sql`INSERT INTO brand_aliases (alias, brand_id) SELECT 'a  + b', id FROM brands WHERE name = 'A&B'`;
+  expect((await store.changes(before)).lots[0]?.brand).toBe('A&B');
+  expect((await store.saveLotDetail({ id: 2, brand: 'A + B' })).brand).toBe('A&B');
+  await store.sql`UPDATE lots_view SET quantity = 3 WHERE id = 1`;
+  expect(await store.sql`SELECT raw_brand, brand, quantity FROM lots_view WHERE id = 1`).toEqual([
+    { raw_brand: 'A + B', brand: 'A&B', quantity: 3 },
+  ]);
+  await store.sql`DELETE FROM brand_aliases`;
+  expect((await store.lotMetadata(1))?.brand).toBe('A + B');
+  await store.sql`UPDATE lots_view SET brand = 'Corrected' WHERE id = 1`;
+  expect(await store.sql`SELECT raw_brand, brand FROM lots_view WHERE id = 1`).toEqual([
+    { raw_brand: 'A + B', brand: 'Corrected' },
+  ]);
+});
+
+test('shared names require one matching identity and manual choices survive rule edits', async () => {
+  const { store } = await setup();
+  await store.replaceAll([lot(1, 'Lamp'), lot(2, 'Lamp or crib'), lot(3, 'Assorted')]);
+  await store.sql`INSERT INTO brands (name, qualifier, rating) VALUES ('Halo','Lighting',4), ('Halo','Baby',3)`;
+  await store.sql`INSERT INTO brand_rules (alias, brand_id, title_pattern)
+    SELECT name, id, CASE qualifier WHEN 'Lighting' THEN 'lamp' ELSE 'crib' END FROM brands`;
+  for (const id of [1, 2, 3]) await store.saveLotDetail({ id, brand: 'HALO' });
+  expect((await store.lotMetadata(1))?.brand).toBe('Halo (Lighting)');
+  expect(await store.sql`SELECT raw_brand, open_lots::int AS total FROM brand_review_view`).toEqual(
+    [{ raw_brand: 'HALO', total: 2 }],
+  );
+  await store.sql`UPDATE lots_view SET brand_id = (SELECT id FROM brands WHERE qualifier = 'Baby') WHERE id = 2`;
+  await store.sql`UPDATE brand_rules SET title_pattern = 'lamp|assorted' WHERE title_pattern = 'lamp'`;
+  expect((await store.lotMetadata(2))?.brand).toBe('Halo (Baby)');
+  expect((await store.lotMetadata(3))?.brand).toBe('Halo (Lighting)');
+  await store.sql`UPDATE lots_view SET brand_id = NULL WHERE id = 2`;
+  expect((await store.lotMetadata(2))?.brand).toBe('HALO');
+  await store.sql`UPDATE lots_view SET title = 'Crib' WHERE id = 2`;
+  expect((await store.lotMetadata(2))?.brand).toBe('Halo (Baby)');
+  await store.sql`UPDATE brand_rules SET title_pattern = NULL, item_type_pattern = '^bassinet$' WHERE title_pattern = 'crib'`;
+  expect((await store.lotMetadata(2))?.brand).toBe('HALO');
+  await store.sql`INSERT INTO item_types (title, type, at) VALUES ('Crib', 'Bassinet', 1)`;
+  expect((await store.lotMetadata(2))?.brand).toBe('Halo (Baby)');
+  await store.sql`DELETE FROM item_types`;
+  expect((await store.lotMetadata(2))?.brand).toBe('HALO');
+});
+
 describe('/api/catalog', () => {
   test('a full reply, then only what changed, with the id list for deltas', async () => {
     const { request, store } = await setup();

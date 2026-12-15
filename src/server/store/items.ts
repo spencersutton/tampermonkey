@@ -57,7 +57,7 @@ export class ItemStore extends SettingsStore {
       brand: string | null;
       model: string | null;
     }>(
-      'SELECT c.id, c.title, d.brand, d.model FROM lots c LEFT JOIN lot_details d ON d.lot_id = c.id WHERE NOT c.is_open',
+      'SELECT c.id, c.title, d.brand, d.model FROM lots c LEFT JOIN resolved_lot_details d ON d.lot_id = c.id WHERE NOT c.is_open',
       [],
       q,
     );
@@ -96,7 +96,7 @@ export class ItemStore extends SettingsStore {
         model: string | null;
         lotFee: number | null;
       }>(
-        'SELECT lot_id AS "lotId", brand, model, lot_fee AS "lotFee" FROM lot_details WHERE lot_id = ANY($1::bigint[])',
+        'SELECT lot_id AS "lotId", brand, model, lot_fee AS "lotFee" FROM resolved_lot_details WHERE lot_id = ANY($1::bigint[])',
         [ids],
         q,
       ),
@@ -149,7 +149,7 @@ export class ItemStore extends SettingsStore {
         quantity: number | null;
         lotFee: number | null;
       }>(
-        'SELECT lot_id AS "lotId", brand, model, description, quantity, lot_fee AS "lotFee" FROM lot_details WHERE lot_id = ANY($1::bigint[])',
+        'SELECT lot_id AS "lotId", brand, model, description, quantity, lot_fee AS "lotFee" FROM resolved_lot_details WHERE lot_id = ANY($1::bigint[])',
         [ids],
         q,
       );

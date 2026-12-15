@@ -126,7 +126,7 @@ export class ItemTypeStore extends DetailStore {
     const idRows = await this.all<{ id: string | number }>(
       `SELECT l.id
        FROM lots l
-       LEFT JOIN lot_details d ON d.lot_id = l.id
+       LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
        WHERE l.is_open AND (
           l.id = $1
           OR ($2::text IS NOT NULL AND $3::text IS NOT NULL

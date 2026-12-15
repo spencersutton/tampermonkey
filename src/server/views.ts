@@ -29,7 +29,7 @@ $fn$`;
 const cacheRegexMatches = (words: string, condition: string) => `INSERT INTO regex_filter_cache
     SELECT result.word, l.id, result.title_match, result.brand_match
     FROM lots l
-    LEFT JOIN lot_details d ON d.lot_id = l.id
+    LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
     CROSS JOIN LATERAL regex_filter_matches(
       l.title, regexp_replace(d.brand, '^\\s+|\\s+$', '', 'g'), ${words}
     ) result
@@ -68,7 +68,7 @@ SELECT matches.word, matches.title_match, matches.brand_match,
        l.id, l.lot_number, l.title, details.brand, details.model, l.category
 FROM lots l
 JOIN regex_filter_cache matches ON matches.lot_id = l.id
-LEFT JOIN lot_details details ON details.lot_id = l.id
+LEFT JOIN resolved_lot_details details ON details.lot_id = l.id
 WHERE l.is_open`;
 
 const CREATE_ALL_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW all_lots_view AS
@@ -120,9 +120,11 @@ SELECT
   END AS first_seen_at,
   l.thumb,
   l.seq,
-  l.version
+  l.version,
+  d.raw_brand,
+  d.brand_id
 FROM lots l
-LEFT JOIN lot_details d ON d.lot_id = l.id
+LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
 LEFT JOIN categories cat ON cat.value = l.category
 LEFT JOIN conditions cond ON cond.value = l.condition
 LEFT JOIN locations loc ON loc.id = l.location
@@ -197,9 +199,11 @@ SELECT
     ELSE NULL::timestamptz
   END AS first_seen_at,
   l.seq,
-  l.version
+  l.version,
+  d.raw_brand,
+  d.brand_id
 FROM lots l
-LEFT JOIN lot_details d ON d.lot_id = l.id
+LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
 LEFT JOIN categories cat ON cat.value = l.category
 LEFT JOIN conditions cond ON cond.value = l.condition
 LEFT JOIN locations loc ON loc.id = l.location
@@ -349,16 +353,35 @@ BEGIN
   END IF;
 
   -- 1. lot_details
+  IF NEW.raw_brand IS DISTINCT FROM OLD.raw_brand THEN
+    RAISE EXCEPTION 'Edit brand or brand_id, not raw_brand';
+  END IF;
   v_brand := NULLIF(btrim(NEW.brand), '');
   v_model := NULLIF(btrim(NEW.model), '');
+  IF NEW.brand IS DISTINCT FROM OLD.brand AND OLD.raw_brand IS NOT NULL AND v_brand IS NOT NULL THEN
+    IF NEW.brand_id IS DISTINCT FROM OLD.brand_id THEN
+      RAISE EXCEPTION 'Edit either brand or brand_id, not both';
+    END IF;
+    IF EXISTS (SELECT FROM brand_rules WHERE brand_key(alias) = brand_key(v_brand))
+       OR EXISTS (SELECT FROM brands WHERE brand_key(name) = brand_key(v_brand) AND qualifier IS NOT NULL) THEN
+      RAISE EXCEPTION 'Ambiguous brand: choose a qualified name or brand_id';
+    END IF;
+    SELECT brand_id INTO NEW.brand_id FROM brand_aliases WHERE brand_key(alias) = brand_key(v_brand);
+    IF NOT FOUND THEN
+      INSERT INTO brands (name) VALUES (v_brand) ON CONFLICT DO NOTHING;
+      SELECT id INTO NEW.brand_id FROM brands WHERE brand_key(display_name) = brand_key(v_brand);
+    END IF;
+  END IF;
   IF NEW.brand IS DISTINCT FROM OLD.brand
      OR NEW.model IS DISTINCT FROM OLD.model
      OR NEW.description IS DISTINCT FROM OLD.description
      OR NEW.quantity IS DISTINCT FROM OLD.quantity THEN
     INSERT INTO lot_details (lot_id, brand, model, description, quantity)
-    VALUES (OLD.id, v_brand, v_model, NEW.description, NEW.quantity)
+    VALUES (OLD.id, CASE WHEN v_brand IS NULL THEN NULL ELSE COALESCE(OLD.raw_brand, v_brand) END,
+            v_model, NEW.description, NEW.quantity)
     ON CONFLICT (lot_id) DO UPDATE SET
       brand = EXCLUDED.brand,
+      brand_manual = CASE WHEN v_brand IS NULL THEN FALSE ELSE lot_details.brand_manual END,
       model = EXCLUDED.model,
       description = EXCLUDED.description,
       quantity = EXCLUDED.quantity;
@@ -370,6 +393,11 @@ BEGIN
   END IF;
 
   -- 2. lots
+  IF NEW.brand_id IS DISTINCT FROM OLD.brand_id THEN
+    INSERT INTO lot_details (lot_id, brand, brand_id, brand_manual)
+    VALUES (OLD.id, OLD.raw_brand, NEW.brand_id, NEW.brand_id IS NOT NULL)
+    ON CONFLICT (lot_id) DO UPDATE SET brand_id = EXCLUDED.brand_id, brand_manual = EXCLUDED.brand_manual;
+  END IF;
   IF OLD.is_open THEN
     IF NEW.title IS DISTINCT FROM OLD.title
        OR v_cat IS DISTINCT FROM OLD.category_value
@@ -491,6 +519,7 @@ BEGIN
   END IF;
 
   -- 3. item_types
+  SELECT brand INTO v_brand FROM resolved_lot_details WHERE lot_id = OLD.id;
   v_norm_brand := NULLIF(lower(regexp_replace(COALESCE(v_brand, ''), '\\s+', ' ', 'g')), '');
   v_norm_model := NULLIF(lower(regexp_replace(COALESCE(v_model, ''), '\\s+', ' ', 'g')), '');
   IF NEW.item_type IS DISTINCT FROM OLD.item_type
@@ -545,7 +574,7 @@ BEGIN
     IF v_type_changed THEN
       IF v_norm_brand IS NOT NULL AND v_norm_model IS NOT NULL THEN
         UPDATE lots l SET seq = v_seq
-        FROM lot_details d
+        FROM resolved_lot_details d
         WHERE l.is_open AND d.lot_id = l.id
           AND lower(regexp_replace(btrim(COALESCE(d.brand, '')), '\\s+', ' ', 'g')) = v_norm_brand
           AND lower(regexp_replace(btrim(COALESCE(d.model, '')), '\\s+', ' ', 'g')) = v_norm_model;
@@ -602,6 +631,8 @@ BEGIN
     item_type = NEW.item_type,
     item_type_manual = NEW.item_type_manual,
     brand = NEW.brand,
+    brand_id = NEW.brand_id,
+    raw_brand = NEW.raw_brand,
     model = NEW.model,
     description = NEW.description,
     quantity = NEW.quantity,
@@ -644,7 +675,7 @@ BEGIN
   IF TG_OP IN ('INSERT', 'UPDATE') THEN
     SELECT COALESCE(array_agg(l.id), ARRAY[]::bigint[]) INTO v_more
     FROM lots l
-    LEFT JOIN lot_details d ON d.lot_id = l.id
+    LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
     WHERE l.is_open AND (
        (NEW.lot_id IS NOT NULL AND l.id = NEW.lot_id)
        OR (NEW.brand IS NOT NULL AND NEW.model IS NOT NULL
@@ -658,7 +689,7 @@ BEGIN
   IF TG_OP IN ('DELETE', 'UPDATE') THEN
     SELECT COALESCE(array_agg(l.id), ARRAY[]::bigint[]) INTO v_more
     FROM lots l
-    LEFT JOIN lot_details d ON d.lot_id = l.id
+    LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
     WHERE l.is_open AND (
        (OLD.lot_id IS NOT NULL AND l.id = OLD.lot_id)
        OR (OLD.brand IS NOT NULL AND OLD.model IS NOT NULL
@@ -762,7 +793,7 @@ BEGIN
     IF (t_brand IS NULL OR t_model IS NULL) AND v_lot_id IS NOT NULL THEN
       SELECT NULLIF(btrim(d.brand), ''), NULLIF(btrim(d.model), '')
       INTO t_brand, t_model
-      FROM lot_details d
+      FROM resolved_lot_details d
       WHERE d.lot_id = v_lot_id;
     END IF;
     IF t_brand IS NULL OR t_model IS NULL THEN
@@ -830,8 +861,9 @@ export const CREATE_VIEWS_SQL = [
    EXECUTE FUNCTION sync_regex_filter_cache()`,
   `CREATE OR REPLACE TRIGGER regex_details_sync AFTER INSERT OR DELETE ON lot_details
    FOR EACH ROW EXECUTE FUNCTION sync_regex_filter_cache()`,
-  `CREATE OR REPLACE TRIGGER regex_details_update AFTER UPDATE OF brand ON lot_details
-   FOR EACH ROW WHEN (OLD.brand IS DISTINCT FROM NEW.brand) EXECUTE FUNCTION sync_regex_filter_cache()`,
+  `CREATE OR REPLACE TRIGGER regex_details_update AFTER UPDATE ON lot_details
+   FOR EACH ROW WHEN (OLD.brand IS DISTINCT FROM NEW.brand OR OLD.brand_id IS DISTINCT FROM NEW.brand_id)
+   EXECUTE FUNCTION sync_regex_filter_cache()`,
   CREATE_REGEX_FILTER_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_SQL,
   CREATE_LOTS_VIEW_SQL,

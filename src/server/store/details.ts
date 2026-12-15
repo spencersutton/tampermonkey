@@ -16,7 +16,12 @@ export interface Detail {
 
 export class DetailStore extends ClosedStore {
   async brandRatings(): Promise<BrandRating[]> {
-    return this.all<BrandRating>('SELECT name, rating FROM brands WHERE rating IS NOT NULL');
+    return this.all<BrandRating>(`SELECT display_name AS name, rating FROM brands b
+      WHERE rating IS NOT NULL AND NOT EXISTS (
+        SELECT FROM brand_rules WHERE brand_key(alias) = brand_key(b.display_name)
+      ) AND NOT EXISTS (
+        SELECT FROM brands q WHERE q.qualifier IS NOT NULL AND brand_key(q.name) = brand_key(b.display_name)
+      )`);
   }
 
   /** Open lots whose detail hasn't been fetched yet, ending soonest first. */
@@ -68,7 +73,7 @@ export class DetailStore extends ClosedStore {
           description: string | null;
           quantity: number | null;
         }>(
-          'SELECT brand, model, description, quantity FROM lot_details WHERE lot_id = $1',
+          'SELECT brand, model, description, quantity FROM resolved_lot_details WHERE lot_id = $1',
           [d.id],
           tx,
         );
@@ -105,7 +110,12 @@ export class DetailStore extends ClosedStore {
           await this.bumpClosedRev(tx);
         }
         await this.bumpLotSeq(d.id, tx);
-        return { brand, model, description, quantity, identityChanged: true };
+        const saved = await this.get<{ brand: string | null }>(
+          'SELECT brand FROM resolved_lot_details WHERE lot_id = $1',
+          [d.id],
+          tx,
+        );
+        return { brand: saved?.brand ?? null, model, description, quantity, identityChanged: true };
       }),
     );
   }
@@ -117,7 +127,9 @@ export class DetailStore extends ClosedStore {
       quantity: number | null;
       brand: string | null;
       model: string | null;
-    }>('SELECT description, quantity, brand, model FROM lot_details WHERE lot_id = $1', [id]);
+    }>('SELECT description, quantity, brand, model FROM resolved_lot_details WHERE lot_id = $1', [
+      id,
+    ]);
     if (!row) {
       return null;
     }
