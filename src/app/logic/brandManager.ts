@@ -65,6 +65,7 @@ export function indexBrands(data: BrandDirectory) {
       key,
       alias,
       rules: matches,
+      duplicate: suggestions.length === 1 ? suggestions[0] : undefined,
       options,
       mapped,
       issue,
@@ -77,6 +78,7 @@ export function indexBrands(data: BrandDirectory) {
     .toSorted((left, right) => right.unresolved - left.unresolved);
   return {
     byId,
+    byKey: new Map(rows.map(row => [row.key, row])),
     rows,
     groups: {
       Review: review,
@@ -89,6 +91,41 @@ export function indexBrands(data: BrandDirectory) {
 
 export type BrandRow = ReturnType<typeof indexBrands>['rows'][number];
 export type BrandGroup = keyof ReturnType<typeof indexBrands>['groups'];
+
+export function mappingChoices(
+  row: BrandRow,
+  selected: Brand | undefined,
+  byKey: Map<string, BrandRow>,
+) {
+  const choices: { source: string; target: Brand; count: number }[] = [];
+  const automatic = selected === row.profile;
+  const other = automatic ? row.duplicate : selected;
+  if (!other || row.rules.length || (automatic && (row.alias || row.unresolved || !row.profile))) {
+    return choices;
+  }
+  const alternate = byKey.get(nameKey(other.display));
+  if (!alternate || alternate.alias || alternate.key === row.key) {
+    return choices;
+  }
+  if (row.total) {
+    choices.push({ source: row.source, target: other, count: row.total - row.pinned });
+  }
+  if (
+    row.profile &&
+    !row.alias &&
+    !row.unresolved &&
+    alternate.total &&
+    !alternate.rules.length &&
+    !alternate.unresolved
+  ) {
+    choices.push({
+      source: alternate.source,
+      target: row.profile,
+      count: alternate.total - alternate.pinned,
+    });
+  }
+  return choices;
+}
 
 export function brandMatches(brands: Brand[], query: string) {
   const key = nameKey(query);

@@ -8,7 +8,9 @@ import { createTestServer } from './vite.mjs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
-const { indexBrands, brandMatches } = await vite.ssrLoadModule('/src/app/logic/brandManager.ts');
+const { indexBrands, brandMatches, mappingChoices } = await vite.ssrLoadModule(
+  '/src/app/logic/brandManager.ts',
+);
 
 const { lotBrands, lotModels, lotQuantities, lots } = await vite.ssrLoadModule(
   '/src/app/server/catalog.ts',
@@ -52,6 +54,39 @@ test('brand review puts unresolved names first, suggests variants and drops reso
     indexBrands(data).groups.Review.map(row => row.source),
     ['Halo', 'A&amp;B'],
   );
+});
+
+test('either duplicate can be kept, using the mapped spelling and its unpinned count', () => {
+  const brands = ['Noah & Paw', 'Noah Paw'].map((name, index) => ({
+    id: index + 1,
+    name,
+    display: name,
+  }));
+  const sources = ['Noah & Paw', 'NOAH PAW'].map((source, index) => ({
+    source,
+    total: index ? 5 : 14,
+    pinned: index,
+    unresolved: 0,
+    targets: [index + 1],
+  }));
+  const data = { brands, sources, aliases: [], rules: [] };
+  const choices = (index, selected = brands[index]) => {
+    const { rows, byKey } = indexBrands(data);
+    return mappingChoices(rows[index], selected, byKey);
+  };
+  const forward = { source: 'Noah & Paw', target: brands[1], count: 14 };
+  const reverse = { source: 'NOAH PAW', target: brands[0], count: 4 };
+  assert.deepEqual(choices(0), [forward, reverse]);
+  assert.deepEqual(choices(1), [reverse, forward]);
+  assert.deepEqual(choices(0, brands[1]), [forward, reverse]);
+  data.rules.push({ source: 'NOAH PAW', target: 2 });
+  assert.deepEqual(choices(0), [forward]);
+  data.rules.pop();
+  data.aliases.push({ source: 'NOAH PAW', target: 1 });
+  assert.deepEqual(choices(0, brands[1]), []);
+  data.aliases.pop();
+  sources.pop();
+  assert.deepEqual(choices(0), [forward]);
 });
 
 const lot = id => ({

@@ -16,6 +16,7 @@ import {
   type BrandGroup,
   type BrandRow,
   indexBrands,
+  mappingChoices,
   nameKey,
 } from '../logic/brandManager';
 import { editBrand, fetchBrandLots, fetchBrands } from '../server/api';
@@ -196,6 +197,7 @@ export function BrandsPage() {
               row={active}
               data={data}
               byId={directory.byId}
+              byKey={directory.byKey}
               save={save}
               back={() => setSelected('')}
             />
@@ -226,13 +228,14 @@ function rowLabel(row: BrandRow) {
 
 interface EditorProps {
   row: BrandRow;
+  byKey: Map<string, BrandRow>;
   data: BrandDirectory;
   byId: Map<number, Brand>;
   save: Save;
   back: () => void;
 }
 
-function BrandEditor({ row, data, byId, save, back }: EditorProps) {
+function BrandEditor({ row, data, byId, byKey, save, back }: EditorProps) {
   const { source } = row;
   const [choice, setChoice] = useState<number>();
   const [finding, setFinding] = useState<number>();
@@ -282,16 +285,20 @@ function BrandEditor({ row, data, byId, save, back }: EditorProps) {
     setQuery('');
     setCreating(false);
   }
-  const automatic = row.total - row.pinned;
-  const mapName = (target: Brand | null) => {
+  const mappings = mappingChoices(row, selected, byKey);
+  const mapName = (from: string, target: Brand | null, affected: number) => {
     const question = target
-      ? `Map “${source}” to “${target.display}” for ${lotCount(automatic)} and future imports?`
-      : `Remove the alias for “${source}” and re-evaluate ${lotCount(automatic)}?`;
+      ? `Map “${from}” to “${target.display}” for ${lotCount(affected)} and future imports?`
+      : `Remove the alias for “${from}” and re-evaluate ${lotCount(affected)}?`;
     if (confirm(`${question} Pinned lots will not change.`)) {
       void save(
-        { action: 'alias', source, target: target?.id ?? null },
-        target ? `Mapped ${source} to ${target.display}` : 'Alias removed',
-      );
+        { action: 'alias', source: from, target: target?.id ?? null },
+        target ? `Mapped ${from} to ${target.display}` : 'Alias removed',
+      ).then(result => {
+        if (result !== undefined) {
+          setChoice(undefined);
+        }
+      });
     }
   };
   return (
@@ -427,19 +434,27 @@ function BrandEditor({ row, data, byId, save, back }: EditorProps) {
             <span>
               Alias → <strong>{row.profile?.display}</strong>
             </span>
-            <button class="btn-text" onClick={() => mapName(null)}>
+            <button class="btn-text" onClick={() => mapName(source, null, row.total - row.pinned)}>
               Remove alias
             </button>
           </div>
         )}
-        {Boolean(row.total) && !row.rules.length && selected && selected.id !== row.profile?.id && (
-          <div class="bm-line bm-map">
-            <span>
-              Apply to {lotCount(automatic)} and future imports. Pinned lots stay unchanged.
-            </span>
-            <button class="btn btn-small" onClick={() => mapName(selected)}>
-              Map spelling
-            </button>
+        {mappings.length > 0 && (
+          <div class="bm-map">
+            <strong>Map spelling</strong>
+            {mappings.map(mapping => (
+              <button
+                key={mapping.source}
+                class="btn btn-small"
+                onClick={() => mapName(mapping.source, mapping.target, mapping.count)}
+              >
+                <span>
+                  {mapping.source} → <strong>{mapping.target.display}</strong>
+                </span>
+                <span>{lotCount(mapping.count)}</span>
+              </button>
+            ))}
+            Applies to future imports too. Pinned lots stay unchanged.
           </div>
         )}
         {(row.total > 0 || row.rules.length > 0) && (

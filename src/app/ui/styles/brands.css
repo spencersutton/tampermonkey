@@ -179,6 +179,21 @@
   color: var(--muted);
   margin: 6px 0 12px;
 }
+.bm-map {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.bm-map .btn {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  white-space: normal;
+  text-align: left;
+}
+.bm-map .btn span:last-child {
+  white-space: nowrap;
+}
 .bm-picker {
   position: relative;
 }
