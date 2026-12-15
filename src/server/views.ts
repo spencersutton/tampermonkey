@@ -1,4 +1,4 @@
-// Database views and INSTEAD OF triggers so combined lot views are directly
+// Database views and INSTEAD OF triggers so the combined lot view is directly
 // editable in DBeaver (and psql) while keeping lots, lot_details, item_types,
 // and hidden_lots as the single sources of truth.
 //
@@ -154,115 +154,6 @@ CROSS JOIN LATERAL (
       ELSE COALESCE(it_bm.manual, it_title.manual)
     END AS manual
 ) it`;
-
-const CREATE_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW lots_view AS
-SELECT
-  l.id,
-  l.lot_number,
-  l.title,
-  it.type AS item_type,
-  it.manual AS item_type_manual,
-  NULLIF(btrim(d.brand), '') AS brand,
-  NULLIF(btrim(d.model), '') AS model,
-  d.description,
-  d.quantity,
-  COALESCE(cat.label, l.category) AS category,
-  l.category AS category_value,
-  cond.label AS condition,
-  loc.name AS location,
-  l.auction_period,
-  l.current_price,
-  l.estimated_retail_price,
-  l.next_min_increment,
-  l.is_transferable,
-  l.transfer_fee,
-  l.status,
-  l.bid_count,
-  l.has_bid,
-  l.is_leading,
-  l.your_max_bid,
-  l.is_watchlisted,
-  h.lot_id IS NOT NULL AS is_hidden,
-  CASE
-    WHEN h.ts IS NOT NULL THEN to_timestamp((h.ts::numeric / 1000.0)::double precision)
-    ELSE NULL::timestamptz
-  END AS hidden_at,
-  l.group_id,
-  l.past_close_count,
-  pc.past_close_prices,
-  pc.past_closes,
-  COALESCE(img.image_count, 0) AS image_count,
-  img.images,
-  NULLIF(l.ends_at, '')::timestamptz AS ends_at,
-  CASE
-    WHEN l.first_seen_at IS NOT NULL THEN to_timestamp((l.first_seen_at::numeric / 1000.0)::double precision)
-    ELSE NULL::timestamptz
-  END AS first_seen_at,
-  l.seq,
-  l.version,
-  d.raw_brand,
-  d.brand_id
-FROM lots l
-LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
-LEFT JOIN categories cat ON cat.value = l.category
-LEFT JOIN conditions cond ON cond.value = l.condition
-LEFT JOIN locations loc ON loc.id = l.location
-LEFT JOIN hidden_lots h ON h.lot_id = l.id
-CROSS JOIN LATERAL (
-  SELECT
-    NULLIF(lower(regexp_replace(btrim(d.brand), '\\s+', ' ', 'g')), '') AS brand,
-    NULLIF(lower(regexp_replace(btrim(d.model), '\\s+', ' ', 'g')), '') AS model
-) norm
-LEFT JOIN item_types it_bm ON it_bm.brand = norm.brand AND it_bm.model = norm.model
-LEFT JOIN item_types it_title ON it_title.title = l.title
-CROSS JOIN LATERAL (
-  SELECT
-    CASE
-      WHEN it_bm.id IS NOT NULL AND it_title.id IS NOT NULL THEN
-        CASE
-          WHEN it_bm.manual <> it_title.manual THEN
-            CASE WHEN it_bm.manual THEN it_bm.type ELSE it_title.type END
-          WHEN it_bm.manual THEN
-            CASE WHEN it_bm.at >= it_title.at THEN it_bm.type ELSE it_title.type END
-          ELSE it_bm.type
-        END
-      ELSE COALESCE(it_bm.type, it_title.type)
-    END AS type,
-    CASE
-      WHEN it_bm.id IS NOT NULL AND it_title.id IS NOT NULL THEN it_bm.manual OR it_title.manual
-      ELSE COALESCE(it_bm.manual, it_title.manual)
-    END AS manual
-) it
-LEFT JOIN LATERAL (
-  SELECT
-    array_agg(c.current_price ORDER BY r.rank) AS past_close_prices,
-    jsonb_agg(
-      jsonb_build_object(
-        'closed_id', c.id,
-        'price', c.current_price,
-        'sold', c.sold,
-        'condition', ck.label,
-        'ends_at',
-        CASE
-          WHEN c.ends_at_ms IS NOT NULL THEN to_timestamp((c.ends_at_ms::numeric / 1000.0)::double precision)
-          ELSE NULL::timestamptz
-        END
-      )
-      ORDER BY r.rank
-    ) AS past_closes
-  FROM lot_past_closes r
-  JOIN lots c ON c.id = r.closed_id AND NOT c.is_open
-  LEFT JOIN conditions ck ON ck.value = c.condition
-  WHERE r.lot_id = l.id
-) pc ON TRUE
-LEFT JOIN LATERAL (
-  SELECT
-    count(*)::integer AS image_count,
-    array_agg(COALESCE(i.large, i.card, i.thumb) ORDER BY i."position") AS images
-  FROM lot_images i
-  WHERE i.lot_id = l.id
-) img ON TRUE
-WHERE l.is_open`;
 
 const CREATE_ALL_LOTS_VIEW_FN_SQL = `CREATE OR REPLACE FUNCTION all_lots_view_dml() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
@@ -613,57 +504,6 @@ BEGIN
 END;
 $fn$`;
 
-const CREATE_LOTS_VIEW_FN_SQL = `CREATE OR REPLACE FUNCTION lots_view_dml() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
-BEGIN
-  IF TG_OP = 'DELETE' THEN
-    DELETE FROM all_lots_view WHERE id = OLD.id;
-    RETURN OLD;
-  END IF;
-
-  IF NEW.id IS DISTINCT FROM OLD.id THEN
-    RAISE EXCEPTION 'Cannot change lot id';
-  END IF;
-
-  UPDATE all_lots_view SET
-    title = NEW.title,
-    item_type = NEW.item_type,
-    item_type_manual = NEW.item_type_manual,
-    brand = NEW.brand,
-    brand_id = NEW.brand_id,
-    raw_brand = NEW.raw_brand,
-    model = NEW.model,
-    description = NEW.description,
-    quantity = NEW.quantity,
-    category = NEW.category,
-    category_value = NEW.category_value,
-    condition = NEW.condition,
-    location = NEW.location,
-    auction_period = NEW.auction_period,
-    current_price = NEW.current_price,
-    estimated_retail_price = NEW.estimated_retail_price,
-    bid_count = NEW.bid_count,
-    ends_at = NEW.ends_at,
-    status = NEW.status,
-    lot_number = NEW.lot_number,
-    next_min_increment = NEW.next_min_increment,
-    is_transferable = NEW.is_transferable,
-    transfer_fee = NEW.transfer_fee,
-    has_bid = NEW.has_bid,
-    is_leading = NEW.is_leading,
-    your_max_bid = NEW.your_max_bid,
-    is_watchlisted = NEW.is_watchlisted,
-    is_hidden = NEW.is_hidden,
-    group_id = NEW.group_id,
-    past_close_count = NEW.past_close_count,
-    first_seen_at = NEW.first_seen_at,
-    version = NEW.version
-  WHERE id = OLD.id;
-
-  RETURN NEW;
-END;
-$fn$`;
-
 const CREATE_MANUAL_ATTRS_FN_SQL = `CREATE OR REPLACE FUNCTION manual_attrs_touch_lots() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
 DECLARE
@@ -865,14 +705,11 @@ export const CREATE_VIEWS_SQL = [
    EXECUTE FUNCTION sync_regex_filter_cache()`,
   CREATE_REGEX_FILTER_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_SQL,
-  CREATE_LOTS_VIEW_SQL,
   CREATE_MANUAL_ATTRS_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_FN_SQL,
-  CREATE_LOTS_VIEW_FN_SQL,
   CREATE_MANUAL_ATTRS_FN_SQL,
   CREATE_MANUAL_ATTRS_VIEW_FN_SQL,
   'CREATE OR REPLACE TRIGGER all_lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON all_lots_view FOR EACH ROW EXECUTE FUNCTION all_lots_view_dml()',
-  'CREATE OR REPLACE TRIGGER lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON lots_view FOR EACH ROW EXECUTE FUNCTION lots_view_dml()',
   'CREATE OR REPLACE TRIGGER manual_attrs_touch_lots_trg AFTER INSERT OR UPDATE OR DELETE ON manual_attrs FOR EACH ROW EXECUTE FUNCTION manual_attrs_touch_lots()',
   'CREATE OR REPLACE TRIGGER manual_attrs_view_dml_trg INSTEAD OF INSERT OR UPDATE OR DELETE ON manual_attrs_view FOR EACH ROW EXECUTE FUNCTION manual_attrs_view_dml()',
 ];

@@ -44,14 +44,14 @@ test('aliases resolve existing and incoming lots without rewriting the original 
   await store.sql`INSERT INTO brand_aliases (alias, brand_id) SELECT 'a  + b', id FROM brands WHERE name = 'A&B'`;
   expect((await store.changes(before)).lots[0]?.brand).toBe('A&B');
   expect((await store.saveLotDetail({ id: 2, brand: 'A + B' })).brand).toBe('A&B');
-  await store.sql`UPDATE lots_view SET quantity = 3 WHERE id = 1`;
-  expect(await store.sql`SELECT raw_brand, brand, quantity FROM lots_view WHERE id = 1`).toEqual([
-    { raw_brand: 'A + B', brand: 'A&B', quantity: 3 },
-  ]);
+  await store.sql`UPDATE all_lots_view SET quantity = 3 WHERE id = 1`;
+  expect(
+    await store.sql`SELECT raw_brand, brand, quantity FROM all_lots_view WHERE id = 1`,
+  ).toEqual([{ raw_brand: 'A + B', brand: 'A&B', quantity: 3 }]);
   await store.sql`DELETE FROM brand_aliases`;
   expect((await store.lotMetadata(1))?.brand).toBe('A + B');
-  await store.sql`UPDATE lots_view SET brand = 'Corrected' WHERE id = 1`;
-  expect(await store.sql`SELECT raw_brand, brand FROM lots_view WHERE id = 1`).toEqual([
+  await store.sql`UPDATE all_lots_view SET brand = 'Corrected' WHERE id = 1`;
+  expect(await store.sql`SELECT raw_brand, brand FROM all_lots_view WHERE id = 1`).toEqual([
     { raw_brand: 'A + B', brand: 'Corrected' },
   ]);
 });
@@ -67,13 +67,13 @@ test('shared names require one matching identity and manual choices survive rule
   expect(await store.sql`SELECT raw_brand, open_lots::int AS total FROM brand_review_view`).toEqual(
     [{ raw_brand: 'HALO', total: 2 }],
   );
-  await store.sql`UPDATE lots_view SET brand_id = (SELECT id FROM brands WHERE qualifier = 'Baby') WHERE id = 2`;
+  await store.sql`UPDATE all_lots_view SET brand_id = (SELECT id FROM brands WHERE qualifier = 'Baby') WHERE id = 2`;
   await store.sql`UPDATE brand_rules SET title_pattern = 'lamp|assorted' WHERE title_pattern = 'lamp'`;
   expect((await store.lotMetadata(2))?.brand).toBe('Halo (Baby)');
   expect((await store.lotMetadata(3))?.brand).toBe('Halo (Lighting)');
-  await store.sql`UPDATE lots_view SET brand_id = NULL WHERE id = 2`;
+  await store.sql`UPDATE all_lots_view SET brand_id = NULL WHERE id = 2`;
   expect((await store.lotMetadata(2))?.brand).toBe('HALO');
-  await store.sql`UPDATE lots_view SET title = 'Crib' WHERE id = 2`;
+  await store.sql`UPDATE all_lots_view SET title = 'Crib' WHERE id = 2`;
   expect((await store.lotMetadata(2))?.brand).toBe('Halo (Baby)');
   await store.sql`UPDATE brand_rules SET title_pattern = NULL, item_type_pattern = '^bassinet$' WHERE title_pattern = 'crib'`;
   expect((await store.lotMetadata(2))?.brand).toBe('HALO');

@@ -61,7 +61,7 @@ committing.
   `lot_details.brand` and stamp `rated_at`. Both pages fetch `/api/brand-ratings`
   after unlock; reload after edits. `resolved_lot_details` projects the qualified
   brand name while `lot_details.brand` retains the source. Edit `brand_id` in
-  either lot view to pin a choice; NULL resumes automatic resolution. Rules
+  `all_lots_view` to pin a choice; NULL resumes automatic resolution. Rules
   take precedence over aliases and require one distinct target. Review unresolved
   names via `brand_review_view WHERE brand_id IS NULL` (other rows are unrated).
 - Use `format.lotTitle()` to strip complete or truncated trailing quantity labels
@@ -197,12 +197,11 @@ committing.
   `/opt/homebrew/opt/postgresql@19/bin`, managed with `brew services`). Back up
   and restore with `npm run db:backup` / `npm run db:restore` (`scripts/db.ts`,
   writes gitignored `*.dump` files in the repo root).
-- Editable combined views (`all_lots_view` across all `lots` + `lot_details` +
-  `item_types`, and `lots_view` for open lots where `is_open`) plus their
-  `INSTEAD OF UPDATE OR DELETE` triggers live in `src/server/views.ts` and are
-  created or replaced (never dropped) by `Store.open()`, so views built on them
-  in DBeaver survive restarts. Changing an existing view column needs a manual
-  `DROP VIEW` first.
+- `all_lots_view` joins `lots`, `lot_details` and `item_types`; filter with
+  `WHERE is_open` for open lots. Its `INSTEAD OF UPDATE OR DELETE` trigger and
+  view live in `src/server/views.ts`. `Store.open()` creates or replaces views
+  without dropping them so dependent DBeaver views survive restarts. Changing
+  an existing view column needs a manual `DROP VIEW` first.
 - There is no migration code: `SCHEMA_STATEMENTS` in
   `src/server/store/schema.ts` is the whole schema, run (with the views) in one
   transaction by `Store.open()`. To change the schema, edit those statements

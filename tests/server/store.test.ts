@@ -988,7 +988,7 @@ describe('combined lots table and editable views', () => {
     expect(await store.sql.unsafe('SELECT * FROM regex_filter_cache')).toHaveLength(0);
   });
 
-  test('all_lots_view and lots_view combine tables and support UPDATE and DELETE via INSTEAD OF triggers', async () => {
+  test('all_lots_view combines tables and supports UPDATE and DELETE via INSTEAD OF triggers', async () => {
     const store = await db.openStore();
     const openLot = rawLot({
       id: 1,
@@ -1011,7 +1011,7 @@ describe('combined lots table and editable views', () => {
     await store.replaceAll([openLot]);
     await store.finishClose(2, closedLot);
 
-    // Both views expose trigger-based UPDATE and DELETE in information_schema.views (for DBeaver).
+    // The view exposes trigger-based UPDATE and DELETE in information_schema.views (for DBeaver).
     const updatable = [
       ...(await store.sql.unsafe(
         `SELECT table_name, is_trigger_updatable, is_trigger_deletable
@@ -1022,7 +1022,6 @@ describe('combined lots table and editable views', () => {
     ];
     expect(updatable).toEqual([
       { table_name: 'all_lots_view', is_trigger_updatable: 'YES', is_trigger_deletable: 'YES' },
-      { table_name: 'lots_view', is_trigger_updatable: 'YES', is_trigger_deletable: 'YES' },
     ]);
 
     // Edit details, item_type, and lot fields on an open lot through all_lots_view.
@@ -1098,23 +1097,12 @@ describe('combined lots table and editable views', () => {
     ];
     expect(cleared).toEqual({ item_type: null });
 
-    // Editing lots_view (including is_hidden) works and bumps settingsRev, and reflects in all_lots_view.
     const settingsBefore = await store.settingsRev();
-    await store.sql.unsafe(
-      `UPDATE lots_view SET is_hidden = TRUE, item_type = 'hammer drill' WHERE id = 1`,
-    );
+    await store.sql`UPDATE all_lots_view SET is_hidden = TRUE, item_type = 'hammer drill' WHERE id = 1`;
     expect(await store.settingsRev()).toBe(settingsBefore + 1);
-    const [lvRow] = [
-      ...(await store.sql.unsafe('SELECT is_hidden, item_type FROM lots_view WHERE id = 1')),
-    ];
-    expect(lvRow).toEqual({ is_hidden: true, item_type: 'hammer drill' });
-    const [alvHidden] = [
-      ...(await store.sql.unsafe('SELECT is_hidden FROM all_lots_view WHERE id = 1')),
-    ];
-    expect(alvHidden).toEqual({ is_hidden: true });
-
-    // Toggling is_hidden directly through all_lots_view works for open lots;
-    // closed lots can't be hidden.
+    expect(await store.sql`SELECT is_hidden, item_type FROM all_lots_view WHERE id = 1`).toEqual([
+      { is_hidden: true, item_type: 'hammer drill' },
+    ]);
     await store.sql.unsafe('UPDATE all_lots_view SET is_hidden = FALSE WHERE id = 1');
     await expect(
       store.sql.unsafe('UPDATE all_lots_view SET is_hidden = TRUE WHERE id = 2'),
