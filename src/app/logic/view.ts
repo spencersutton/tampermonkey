@@ -85,7 +85,10 @@ export function computeView(
       }
       row.matched = filteredPattern;
     }
-    // My lots views show every lot of mine, hidden or regex-filtered included.
+    if (!filteredOnly && view.mine === 'bid' && isHiddenExcluded(row)) {
+      removed++;
+      continue;
+    }
     if (isExcluded(row)) {
       if (showExcluded) {
         candidates.push(row);

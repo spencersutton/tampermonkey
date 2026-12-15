@@ -523,7 +523,21 @@ test('cleanDescription strips Quantity, Lot Number, Brand, and Model lines and t
   );
 });
 
+test('Lots I bid on respects manual hides but keeps rule matches visible', () => {
+  applySetting(KEYS.filterTypes, ['rake']);
+  updateLot(1, { has_bid: true });
+  updateLot(2, { has_bid: true });
+  setView({ mine: 'bid' });
+  assert.deepEqual(ids().toSorted(), [1, 2]);
+  applySetting(KEYS.hidden, { 2: { ts: 1 } });
+  assert.deepEqual(ids(), [1]);
+  assert.equal(gridView.value.excludedMatches.total, 0);
+  applySetting(KEYS.showHidden, true);
+  assert.deepEqual(ids().toSorted(), [1, 2]);
+});
+
 test('watchlist excludes bid-on lots even when the site watchlist flag remains set', () => {
+  applySetting(KEYS.hidden, {});
   lots.value = new Map([
     [1, lot(1, 'Watched drill', { is_watchlisted: true, bid_count: 3 })],
     [2, lot(2, 'Bid-on rake', { is_watchlisted: true, has_bid: true })],
