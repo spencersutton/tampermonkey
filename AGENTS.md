@@ -58,7 +58,8 @@ committing.
 - `BrandModelList` is shared: scope single-line ellipsis to `.card-identity`
   and keep the Google link outside the clipped text so it stays visible.
 - For bidirectional mappings at `/brands`, use the chosen source row's raw
-  spelling and unpinned count, not necessarily the open editor's row.
+  spelling and unpinned count, not necessarily the open editor's row. Key the
+  lots panel by the displayed source spelling and use that source for pins.
 - Manage ratings, notes, aliases, rules and pins at `/brands`. Canonical renames
   also move brand/model item types and attributes; call `changedTypes()` after
   commit because brand IDs alone don't invalidate the item-type cache. Triggers register

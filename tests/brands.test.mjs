@@ -8,7 +8,7 @@ import { createTestServer } from './vite.mjs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
-const { indexBrands, brandMatches, mappingChoices } = await vite.ssrLoadModule(
+const { indexBrands, brandMatches, mappingChoices, spellingRow } = await vite.ssrLoadModule(
   '/src/app/logic/brandManager.ts',
 );
 
@@ -54,6 +54,26 @@ test('brand review puts unresolved names first, suggests variants and drops reso
     indexBrands(data).groups.Review.map(row => row.source),
     ['Halo', 'A&amp;B'],
   );
+});
+
+test('brand buttons preview the raw spelling, falling back to the unqualified source', () => {
+  const brands = ['Noah & Paw', 'Noah Paw', 'Halo (Baby)', 'New'].map((display, index) => ({
+    id: index + 1,
+    display,
+    name: display.split(' (')[0],
+  }));
+  const sources = ['Noah & Paw', 'NOAH PAW', 'Halo'].map(source => ({
+    source,
+    total: 5,
+    pinned: 0,
+    unresolved: 0,
+    targets: [],
+  }));
+  const { rows, byKey } = indexBrands({ brands, sources, aliases: [], rules: [] });
+  assert.equal(spellingRow(rows[0], brands[1], byKey).source, 'NOAH PAW');
+  assert.equal(spellingRow(rows[0], brands[0], byKey), rows[0]);
+  assert.equal(spellingRow(rows[0], brands[2], byKey).source, 'Halo');
+  assert.equal(spellingRow(rows[0], brands[3], byKey).total, 0);
 });
 
 test('either duplicate can be kept, using the mapped spelling and its unpinned count', () => {

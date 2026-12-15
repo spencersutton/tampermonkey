@@ -18,6 +18,7 @@ import {
   indexBrands,
   mappingChoices,
   nameKey,
+  spellingRow,
 } from '../logic/brandManager';
 import { editBrand, fetchBrandLots, fetchBrands } from '../server/api';
 
@@ -238,48 +239,15 @@ interface EditorProps {
 function BrandEditor({ row, data, byId, byKey, save, back }: EditorProps) {
   const { source } = row;
   const [choice, setChoice] = useState<number>();
-  const [finding, setFinding] = useState<number>();
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
-  const [page, setPage] = useState(1);
-  const [lots, setLots] = useState<BrandLot[]>();
-  const lotPanel = useRef<HTMLElement>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
   const selected = choice ? byId.get(choice) : row.profile;
   const options = row.options.slice();
   if (selected && !options.includes(selected)) {
     options.unshift(selected);
   }
   const matches = useMemo(() => brandMatches(data.brands, query), [data.brands, query]);
-  const pages = Math.ceil(row.total / brandPageSize);
-  useEffect(() => {
-    let stale = false;
-    setError('');
-    setRefreshing(true);
-    void fetchBrandLots(source, page)
-      .then(result => {
-        if (!stale) {
-          setLots(result);
-          setRefreshing(false);
-        }
-      })
-      .catch(reason => {
-        if (!stale) {
-          setError(message(reason));
-          setLots(undefined);
-          setRefreshing(false);
-        }
-      });
-    return () => {
-      stale = true;
-    };
-  }, [source, page, data.sources]);
-  function showPage(next: number) {
-    setFinding(undefined);
-    setPage(next);
-    lotPanel.current?.scrollIntoView({ block: 'start' });
-  }
+  const lotRow = choice && selected ? spellingRow(row, selected, byKey) : row;
   function choose(id: number) {
     setChoice(id);
     setQuery('');
@@ -461,129 +429,189 @@ function BrandEditor({ row, data, byId, byKey, save, back }: EditorProps) {
           <Rules row={row} target={selected} byId={byId} save={save} />
         )}
       </section>
-      {Boolean(row.total) && (
-        <section class="bm-panel bm-lots" ref={lotPanel} aria-busy={refreshing} inert={refreshing}>
-          <div class="bm-line">
-            <h2>Lots with this spelling</h2>
-            <span class="muted">{count(row.total)} total</span>
-          </div>
-          <p class="muted">
-            Unresolved lots appear first. Assigning a brand pins it to just that lot.
-          </p>
-          {error && <p role="alert">{error}</p>}
-          {!lots && !error && <p>Loading lots…</p>}
-          {lots?.map(lot => (
-            <div class="bm-lot" key={lot.id}>
-              <a
-                href={`${lot.open ? '/' : '/closed'}?lot=${lot.id}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {lot.thumb && <img src={`${CDN}/${lot.thumb}`} alt="" loading="lazy" />}
-                <span>
-                  <strong>{lotTitle(lot.title)}</strong>
-                  <small>
-                    {[
-                      lot.open ? 'Open' : 'Closed',
-                      `#${lot.number || lot.id}`,
-                      lot.model,
-                      lot.category,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </small>
-                </span>
-              </a>
-              <div class="bm-assign">
-                {finding === lot.id ? (
-                  <LotPicker
-                    brands={data.brands}
-                    done={target => {
-                      setFinding(undefined);
-                      if (target) {
-                        void save(
-                          { action: 'pin', source, lotId: lot.id, target: target.id },
-                          `Pinned to ${target.display}`,
-                        );
-                      }
-                    }}
-                  />
-                ) : (
-                  <>
-                    <select
-                      class="sort"
-                      aria-label={`Assign lot ${lot.id}`}
-                      value={lot.target ?? ''}
-                      onChange={event => {
-                        const target = Number(event.currentTarget.value);
-                        event.currentTarget.value = String(lot.target ?? '');
-                        if (target === -1) {
-                          setFinding(lot.id);
-                          return;
-                        }
-                        void save(
-                          { action: 'pin', source, lotId: lot.id, target },
-                          `Pinned to ${byId.get(target)?.display}`,
-                        );
-                      }}
-                    >
-                      <option value="" disabled>
-                        Unresolved
-                      </option>
-                      {options.map(brand => (
-                        <option key={brand.id} value={brand.id}>
-                          {brand.display}
-                        </option>
-                      ))}
-                      <option value="-1">Find another brand…</option>
-                    </select>
-                    {lot.manual ? (
-                      <button
-                        class="btn-text"
-                        onClick={() =>
-                          void save(
-                            { action: 'pin', source, lotId: lot.id, target: null },
-                            'Automatic matching restored',
-                          )
-                        }
-                      >
-                        Unpin
-                      </button>
-                    ) : (
-                      <small class={lot.target ? '' : 'bm-warn'}>
-                        {lot.target ? 'Automatic' : 'Needs review'}
-                      </small>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
-          {pages > 1 && (
-            <div class="bm-line bm-pagination">
-              <button
-                class="btn btn-small btn-outline"
-                disabled={page === 1}
-                onClick={() => showPage(page - 1)}
-              >
-                Previous
-              </button>
-              {page} / {pages}
-              <button
-                class="btn btn-small btn-outline"
-                disabled={page === pages}
-                onClick={() => showPage(page + 1)}
-              >
-                Next
-              </button>
-            </div>
-          )}
-        </section>
-      )}
+      <BrandLots
+        key={lotRow.key}
+        row={lotRow}
+        data={data}
+        byId={byId}
+        save={save}
+        options={Array.from(new Set([...lotRow.options, ...options]))}
+        back={lotRow !== row ? () => setChoice(undefined) : undefined}
+        original={source}
+      />
     </article>
   );
 }
 
+function BrandLots({
+  row,
+  data,
+  byId,
+  save,
+  options,
+  back,
+  original,
+}: Pick<EditorProps, 'row' | 'data' | 'byId' | 'save'> & {
+  options: Brand[];
+  back: (() => void) | undefined;
+  original: string;
+}) {
+  const { source } = row;
+  const [finding, setFinding] = useState<number>();
+  const [page, setPage] = useState(1);
+  const [lots, setLots] = useState<BrandLot[]>();
+  const lotPanel = useRef<HTMLElement>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const pages = Math.ceil(row.total / brandPageSize);
+  useEffect(() => {
+    if (!row.total) {
+      return;
+    }
+    let stale = false;
+    setError('');
+    setRefreshing(true);
+    void fetchBrandLots(source, page)
+      .then(result => {
+        if (!stale) {
+          setLots(result);
+          setRefreshing(false);
+        }
+      })
+      .catch(reason => {
+        if (!stale) {
+          setError(message(reason));
+          setLots(undefined);
+          setRefreshing(false);
+        }
+      });
+    return () => {
+      stale = true;
+    };
+  }, [source, page, data.sources, row.total]);
+  function showPage(next: number) {
+    setFinding(undefined);
+    setPage(next);
+    lotPanel.current?.scrollIntoView({ block: 'start' });
+  }
+  return (
+    <section class="bm-panel bm-lots" ref={lotPanel} aria-busy={refreshing} inert={refreshing}>
+      <div class="bm-line">
+        <h2>Lots spelled “{source}”</h2>
+        <span class="muted">{count(row.total)} total</span>
+      </div>
+      {back && (
+        <button class="btn-text" onClick={back}>
+          Show “{original}” instead
+        </button>
+      )}
+      {row.total > 0 && (
+        <p class="muted">
+          Unresolved lots appear first. Assigning a brand pins it to just that lot.
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {row.total > 0 && !lots && !error && <p>Loading lots…</p>}
+      {lots?.map(lot => (
+        <div class="bm-lot" key={lot.id}>
+          <a href={`${lot.open ? '/' : '/closed'}?lot=${lot.id}`} target="_blank" rel="noreferrer">
+            {lot.thumb && <img src={`${CDN}/${lot.thumb}`} alt="" loading="lazy" />}
+            <span>
+              <strong>{lotTitle(lot.title)}</strong>
+              <small>
+                {[lot.open ? 'Open' : 'Closed', `#${lot.number || lot.id}`, lot.model, lot.category]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+            </span>
+          </a>
+          <div class="bm-assign">
+            {finding === lot.id ? (
+              <LotPicker
+                brands={data.brands}
+                done={target => {
+                  setFinding(undefined);
+                  if (target) {
+                    void save(
+                      { action: 'pin', source, lotId: lot.id, target: target.id },
+                      `Pinned to ${target.display}`,
+                    );
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <select
+                  class="sort"
+                  aria-label={`Assign lot ${lot.id}`}
+                  value={lot.target ?? ''}
+                  onChange={event => {
+                    const target = Number(event.currentTarget.value);
+                    event.currentTarget.value = String(lot.target ?? '');
+                    if (target === -1) {
+                      setFinding(lot.id);
+                      return;
+                    }
+                    void save(
+                      { action: 'pin', source, lotId: lot.id, target },
+                      `Pinned to ${byId.get(target)?.display}`,
+                    );
+                  }}
+                >
+                  <option value="" disabled>
+                    Unresolved
+                  </option>
+                  {options.map(brand => (
+                    <option key={brand.id} value={brand.id}>
+                      {brand.display}
+                    </option>
+                  ))}
+                  <option value="-1">Find another brand…</option>
+                </select>
+                {lot.manual ? (
+                  <button
+                    class="btn-text"
+                    onClick={() =>
+                      void save(
+                        { action: 'pin', source, lotId: lot.id, target: null },
+                        'Automatic matching restored',
+                      )
+                    }
+                  >
+                    Unpin
+                  </button>
+                ) : (
+                  <small class={lot.target ? '' : 'bm-warn'}>
+                    {lot.target ? 'Automatic' : 'Needs review'}
+                  </small>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+      {pages > 1 && (
+        <div class="bm-line bm-pagination">
+          <button
+            class="btn btn-small btn-outline"
+            disabled={page === 1}
+            onClick={() => showPage(page - 1)}
+          >
+            Previous
+          </button>
+          {page} / {pages}
+          <button
+            class="btn btn-small btn-outline"
+            disabled={page === pages}
+            onClick={() => showPage(page + 1)}
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
 function LotPicker({ brands, done }: { brands: Brand[]; done: (brand?: Brand) => void }) {
   const [query, setQuery] = useState('');
   const results = brandMatches(brands, query);

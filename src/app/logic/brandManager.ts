@@ -92,6 +92,11 @@ export function indexBrands(data: BrandDirectory) {
 export type BrandRow = ReturnType<typeof indexBrands>['rows'][number];
 export type BrandGroup = keyof ReturnType<typeof indexBrands>['groups'];
 
+export function spellingRow(row: BrandRow, selected: Brand, byKey: Map<string, BrandRow>) {
+  const exact = byKey.get(nameKey(selected.display));
+  return exact?.total ? exact : (byKey.get(nameKey(selected.name)) ?? exact ?? row);
+}
+
 export function mappingChoices(
   row: BrandRow,
   selected: Brand | undefined,
