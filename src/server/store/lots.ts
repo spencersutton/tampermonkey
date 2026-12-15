@@ -251,7 +251,7 @@ export class LotStore extends ItemStore {
   }
 
   /** Store these lots under this sequence, replacing their old rows (in the caller's transaction). */
-  private async writeLots(lots: Lot[], seq: number, q: Queryable): Promise<void> {
+  protected async writeLots(lots: Lot[], seq: number, q: Queryable): Promise<void> {
     if (!lots.length) {
       return;
     }

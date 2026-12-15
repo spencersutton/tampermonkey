@@ -193,6 +193,9 @@ describe('/backend proxy', () => {
       description: cleanedDesc,
       quantity: 1,
     });
+    expect(await store.lotMetadata(raw.id)).toBeNull();
+    await store.replaceAll([rawLot(raw)]);
+    await request(DETAIL.request.path);
     expect(await store.lotMetadata(raw.id)).toMatchObject({
       brand: raw.brand,
       quantity: 1,
@@ -200,15 +203,7 @@ describe('/backend proxy', () => {
     });
 
     // Subsequent detail fetches serve the DB's static fields without overwriting them.
-    await store.replaceAll([
-      rawLot({
-        id: raw.id,
-        auction_period: raw.auction_period,
-        title: 'DB Edited Title',
-        version: 1,
-        current_price: 5,
-      }),
-    ]);
+    await store.sql`UPDATE lots SET title = 'DB Edited Title' WHERE id = ${raw.id}`;
     await store.sql.unsafe(
       `UPDATE lot_details SET description = 'DB Edited Description', brand = 'DB Brand', model = 'DB Model', quantity = 3 WHERE lot_id = $1`,
       [raw.id],
@@ -246,6 +241,7 @@ describe('/backend proxy', () => {
       }),
       rawLot({ id: 2, title: 'Saw', ends_at: new Date(Date.now() + 60_000).toISOString() }),
     ]);
+    await store.finishClose(90, rawLot({ id: 90, title: 'Something else' }));
     await store.saveLotDetail({ id: 90, brand: 'Acme', model: 'D-1' });
     const body = await (
       await request('/backend/v1/auctions/control-panel/closed/won/?page=1')

@@ -41,6 +41,7 @@ test('a delayed final price cannot close a lot reopened by a later pull', async 
   await store.replaceAll([]);
   await store.replaceAll([item(1)]);
   const seq = await store.seq();
+  await store.reopenLot(item(1, 'Stale', { current_price: 999 }));
   await store.finishClose(1, sold(1));
   expect((await store.lot(1))?.status).toBe('live');
   expect(await store.closedLot(1)).toBeNull();
@@ -54,15 +55,15 @@ async function stores(schema = db.nextSchema()) {
   const store = await db.openStore(schema);
   const history = new History(store, noSite, () => Promise.resolve());
   const addOpen = async (...items: Lot[]) => {
+    await store.replaceAll(items.map(i => structuredClone(i)));
     for (const i of items) {
       await store.saveLotDetail(i);
     }
-    await store.replaceAll(items.map(i => structuredClone(i)));
   };
   const addClosed = async (...items: Lot[]) => {
     for (const i of items) {
-      await store.saveLotDetail(i);
       await store.finishClose(i.id, i);
+      await store.saveLotDetail(i);
     }
   };
   const groupOf = async (id: number) => (await store.lot(id))?.groupId;
@@ -86,9 +87,9 @@ describe('stored matching', () => {
 
   test('groups are stored, and late details regroup with a catalog delta', async () => {
     const { store, history, groupOf } = await stores();
+    await store.replaceAll([item(1), item(2, 'Different title'), item(3, 'Saw', { model: 'S-1' })]);
     await store.saveLotDetail(item(1));
     await store.saveLotDetail(item(3, 'Saw', { model: 'S-1' }));
-    await store.replaceAll([item(1), item(2, 'Different title'), item(3, 'Saw', { model: 'S-1' })]);
     await history.refresh();
     expect(await Promise.all([1, 2, 3].map(groupOf))).toEqual([undefined, undefined, undefined]);
     let before = await store.seq();
@@ -175,8 +176,8 @@ describe('identity', () => {
 
   test('saved identity changes rebuild the history index and publish updated past closes', async () => {
     const { schema, store, history } = await stores();
-    await store.saveLotDetail(sold(10, 'Open tool'));
     await store.replaceAll([sold(10, 'Open tool'), sold(12, 'Old listing')]);
+    await store.saveLotDetail(sold(10, 'Open tool'));
     await store.finishClose(1, sold(1, 'Old listing'));
     await history.refresh();
     expect(await store.lot(10)).not.toHaveProperty('pastCloses');
@@ -224,8 +225,8 @@ describe('identity', () => {
     await store.replaceAll([]);
     const reopened = await db.openStore(schema);
     const fresh = sold(5, 'New description');
-    await reopened.saveLotDetail(fresh);
     await reopened.replaceAll([fresh]);
+    await reopened.saveLotDetail(fresh);
     expect((await reopened.lot(5))?.itemType).toBe('driver');
     expect(await reopened.untypedItems()).toEqual([]);
   });
@@ -266,8 +267,8 @@ describe('identity', () => {
 
   test('late details reassign types and publish deltas, without spurious changes on refresh', async () => {
     const { store } = await stores();
-    await store.saveLotDetail(sold(1));
     await store.replaceAll([sold(1), sold(2, 'Other title')]);
+    await store.saveLotDetail(sold(1));
     await store.saveLotTypes([[(await store.lot(1))!, 'driver']], { manual: true });
     let before = await store.seq();
     await store.saveLotDetail(sold(2, 'Other title'));
@@ -326,14 +327,15 @@ describe('final prices', () => {
     await store.replaceAll([
       sold(1, 'Drill', { status: 'live', bid_count: 2 }),
       sold(2),
-      sold(3),
+      sold(3, 'Corrected title', { is_watchlisted: true, firstSeenAt: 123 }),
       sold(4),
     ]);
     await store.replaceAll([]); // all four close, with the last price seen
   });
   const closed = async () => new Map((await store.closedLots()).map(c => [c.id, c]));
 
-  test("the site's final state is recorded, lots still live are dropped, and lots it no longer has keep the last price", async () => {
+  test("the site's final state is recorded, live lots reopen, and lots it no longer has keep the last price", async () => {
+    await store.saveLotDetail({ id: 3, brand: 'Corrected' });
     expect((await closed()).get(1)).toMatchObject({ final: false, sold: true, price: 20 });
     await history(path => {
       const id = Number(path.split('/').at(-2));
@@ -347,7 +349,16 @@ describe('final prices', () => {
     const after = await closed();
     expect(after.get(1)).toMatchObject({ final: true, sold: true, price: 31, bidCount: 5 });
     expect(after.get(2)).toMatchObject({ final: true, sold: false });
-    expect(after.has(3)).toBe(false); // back in the catalog: the next pull has it
+    expect(after.has(3)).toBe(false);
+    expect(await store.lot(3)).toMatchObject({
+      title: 'Corrected title',
+      is_watchlisted: true,
+      firstSeenAt: 123,
+      status: 'live',
+      ends_at: new Date(LATER).toISOString(),
+      images: detail['images'],
+      brand: 'Corrected',
+    });
     expect(after.get(4)).toMatchObject({ final: false, price: 20 });
     expect(await store.pendingCloses(Date.now())).toEqual([]);
     expect((await store.lotMetadata(1))?.brand).toBe(detail['brand'] as string);

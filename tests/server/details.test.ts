@@ -137,36 +137,6 @@ describe('Details', () => {
     expect(afterCalls).toBe(2);
   });
 
-  test('enqueued new lots are fetched immediately ahead of pending backfill, even before replaceAll', async () => {
-    const store = await db.openStore();
-    // Lot 1 is already in the catalog without a detail; lot 2 already has a saved detail.
-    await store.replaceAll([
-      lot(1, { ends_at: '2030-01-01T00:00:00Z' }),
-      lot(2, { ends_at: '2030-01-02T00:00:00Z' }),
-    ]);
-    await store.saveLotDetail({ id: 2, brand: 'Saved' });
-
-    const requested: number[] = [];
-    const site = new SiteApi(
-      fakeFetch(async (input: string | URL | Request) => {
-        const id = Number(new URL(String(input)).pathname.split('/').at(-2));
-        requested.push(id);
-        return Response.json({ ...detailWithBrand, id, auction_period: 'p1' });
-      }),
-    );
-
-    const details = new Details(store, site, () => Promise.resolve());
-    // Lots 10 and 11 were just seen on a catalog page before replaceAll() has run;
-    // lot 2 is already saved, lot 12 has no auction_period, and lot 10 is passed twice.
-    await details.enqueue([lot(10), lot(2), lot(11), lot(10), lot(12, { auction_period: '' })]);
-
-    expect(await details.fetchMissing()).toBe(3);
-    expect(requested).toEqual([10, 11, 1]);
-    expect(await store.hasLotDetail(10)).toBe(true);
-    expect(await store.hasLotDetail(11)).toBe(true);
-    expect(await store.hasLotDetail(1)).toBe(true);
-  });
-
   test('logs progress, 404s, invalid payloads, and up-to-date status', async () => {
     const store = await db.openStore();
     const lots = Array.from({ length: 12 }, (_, i) =>
@@ -197,7 +167,9 @@ describe('Details', () => {
       expect(lines.some(l => l.includes('INFO fetching details of 12 lots'))).toBe(true);
       expect(lines.filter(l => l.includes('WARNING lot detail 404 for')).length).toBe(1);
       expect(
-        lines.some(l => l.includes('WARNING lot detail for') && l.includes('missing numeric id')),
+        lines.some(
+          l => l.includes('WARNING lot detail for') && l.includes('missing or mismatched id'),
+        ),
       ).toBe(true);
       expect(
         lines.some(l => l.includes('INFO lot details: 7 fetched, 2 remaining, 2 404, 1 invalid')),
@@ -218,9 +190,8 @@ describe('Details', () => {
     }
   });
 
-  test('clearQueued drops stale queued lots that closed before being fetched', async () => {
+  test('only fetches new lots after the catalog commits', async () => {
     const store = await db.openStore();
-    await store.replaceAll([lot(1)]);
     const requested: number[] = [];
     const site = new SiteApi(
       fakeFetch(async (input: string | URL | Request) => {
@@ -231,8 +202,8 @@ describe('Details', () => {
     );
 
     const details = new Details(store, site, () => Promise.resolve());
-    await details.enqueue([lot(99)]);
-    details.clearQueued();
+    expect(await details.fetchMissing()).toBe(0);
+    await store.replaceAll([lot(1)]);
     expect(await details.fetchMissing()).toBe(1);
     expect(requested).toEqual([1]);
   });

@@ -117,10 +117,7 @@ async function main() {
     labeller.afterLabel = () => history.wake();
     loops.push(labeller.runForever(shutdown.signal));
   }
-  catalog.onLotsSeen = lots =>
-    void details.enqueue(lots).catch((e: unknown) => log.error('queueing lot details failed', e));
   catalog.afterPull = () => {
-    details.clearQueued();
     details.wake();
     labeller?.wake();
   };

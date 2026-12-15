@@ -217,14 +217,14 @@ export class History {
         log.warn(`final prices stopped after ${done} of ${pending.length}: ${String(e)}`);
         return;
       }
-      if (!isRecord(raw) || typeof raw['id'] !== 'number') {
+      if (!isRecord(raw) || raw['id'] !== row.id) {
         continue;
       }
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
       const detail = raw as unknown as RawLotDetail;
       await this.store.saveLotDetail(detail);
       if (detail.status === 'live' && endsAtMs(detail) > Date.now()) {
-        await this.store.dropClose(row.id); // back in the catalog: the next pull has it
+        await this.store.reopenLot(detail);
       } else if (detail.status === 'sold' || detail.status === 'unsold') {
         await this.store.finishClose(row.id, detail, !row.recheck && dubiousPrice(detail));
         done += 1;

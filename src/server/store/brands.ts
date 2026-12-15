@@ -25,7 +25,7 @@ export const BRAND_SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS brand_rules_by_alias ON brand_rules (brand_key(alias))`,
   `CREATE TABLE IF NOT EXISTS lot_details (
-    lot_id BIGINT PRIMARY KEY, description TEXT, quantity INTEGER, brand TEXT, model TEXT, lot_fee DOUBLE PRECISION,
+    lot_id BIGINT PRIMARY KEY REFERENCES lots(id) ON DELETE CASCADE, description TEXT, quantity INTEGER, brand TEXT, model TEXT, lot_fee DOUBLE PRECISION,
     brand_id BIGINT REFERENCES brands(id), brand_manual BOOLEAN NOT NULL DEFAULT FALSE
   )`,
   `CREATE INDEX IF NOT EXISTS lot_details_brand_key ON lot_details (brand_key(brand))`,

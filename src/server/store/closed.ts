@@ -560,12 +560,36 @@ export class ClosedStore extends LotStore {
     );
   }
 
-  /** Forget a lot taken for closed that is still open. */
-  async dropClose(id: number): Promise<void> {
+  async reopenLot(lot: Lot): Promise<void> {
     await this.serializeCatalog(() =>
       this.tx(async tx => {
-        await this.run('DELETE FROM lots WHERE id = $1 AND NOT is_open', [id], tx);
-        await this.touchCloses([id], tx);
+        const previous = await this.get<{
+          is_leading: boolean | null;
+          your_max_bid: number | null;
+          is_watchlisted: boolean | null;
+          has_bid: boolean | null;
+          first_seen_at: string | null;
+        }>(
+          `SELECT is_leading, your_max_bid, is_watchlisted, has_bid, first_seen_at
+           FROM lots WHERE id = $1 AND NOT is_open FOR UPDATE`,
+          [lot.id],
+          tx,
+        );
+        if (!previous) {
+          return;
+        }
+        const reopened: Lot = {
+          ...lot,
+          your_standing:
+            previous.is_leading === null
+              ? null
+              : { is_leading: previous.is_leading, your_max_bid: previous.your_max_bid },
+          is_watchlisted: previous.is_watchlisted ?? lot.is_watchlisted,
+          has_bid: previous.has_bid ?? lot.has_bid,
+          firstSeenAt: previous.first_seen_at === null ? undefined : Number(previous.first_seen_at),
+        };
+        await this.writeLots([reopened], await this.nextCounter('seq', tx), tx);
+        await this.touchCloses([lot.id], tx);
         await this.bumpClosedRev(tx);
       }),
     );

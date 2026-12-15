@@ -147,7 +147,7 @@ committing.
   `.has(id)` rather than `??` when overriding lot fields, and keep existing
   `Map` references when unchanged so `gridView`/`filterFacets` don't churn.
 - `Store` catalog/sequence mutations (`replaceAll`, `updateLots`, `patchLot`,
-  `saveLotDetail`, `saveLotTypes`, `finishClose`, `dropClose`) are serialized
+  `saveLotDetail`, `saveLotTypes`, `finishClose`, `reopenLot`) are serialized
   through `serializeCatalog()` in `src/server/store/db.ts`; route any new
   `lots` or `seq` writer through it (without nesting serialized calls).
 - `Store` (`src/server/store.ts`) is a chain of layer classes in
@@ -233,6 +233,9 @@ committing.
   `ends_at` holds the site's ISO text and `ends_at_ms` holds epoch ms.
   A final-price fetch can outlive a pull that reopens the lot; check open
   state inside the serialized write before finalizing it.
+- `lot_details.lot_id` references `lots.id` with `ON DELETE CASCADE`. Fetch
+  details after catalog commit, seed parent lots first in tests, and reopen
+  falsely closed lots in place so corrected fields and details survive.
 - `hidden_lots` has an FK to `lots` (`ON DELETE CASCADE`) and only applies to
   open lots (`replaceAll` deletes closing lots from `hidden_lots`). Clients
   sync their whole hidden set, which may still name closed lots, so

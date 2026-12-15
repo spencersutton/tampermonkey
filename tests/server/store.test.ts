@@ -112,12 +112,23 @@ describe('brands and models from lot details', () => {
     });
   });
 
-  test('cached details are there when a lot enters the catalog', async () => {
+  test('details require a parent lot and are deleted with it', async () => {
+    await expect(store.saveLotDetail({ id: 4 })).rejects.toThrow('lot_details_lot_id_fkey');
+    await store.saveLotDetail({ id: 1, brand: 'Cached' });
+    await store.sql`DELETE FROM lots WHERE id = 1`;
+    expect(await store.hasLotDetail(1)).toBe(false);
+  });
+
+  test('cached details survive a closed lot returning to the catalog', async () => {
+    await store.finishClose(4, rawLot({ id: 4, title: 'Corrected' }));
     const before = await store.seq();
     await store.saveLotDetail({ id: 4, brand: 'Already cached' });
-    expect(await store.seq()).toBe(before); // closed or unknown lots must not bump the catalog sequence
+    expect(await store.seq()).toBe(before);
     await store.replaceAll([...lots, rawLot({ id: 4 })]);
-    expect(byId((await store.changes(0)).lots).get(4)?.brand).toBe('Already cached');
+    expect(byId((await store.changes(0)).lots).get(4)).toMatchObject({
+      brand: 'Already cached',
+      title: 'Corrected',
+    });
   });
 
   test('replaceAll and finishClose keep static DB fields and only update changing fields', async () => {
@@ -202,6 +213,7 @@ describe('lot metadata', () => {
 
   test('leading Quantity and trailing Lot Number/Brand are stripped from description', async () => {
     const store = await db.openStore();
+    await store.replaceAll([10, 11, 12, 13].map(id => item(id)));
     await store.saveLotDetail({
       ...raw,
       id: 10,

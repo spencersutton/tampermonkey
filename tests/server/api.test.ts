@@ -274,6 +274,7 @@ describe('/api/settings', () => {
 describe('/api/lot-metadata', () => {
   test('saved item details only, never from the site', async () => {
     const { request, store, siteCalls } = await setup();
+    await store.replaceAll([lot(1)]);
     await store.saveLotDetail({
       id: 1,
       description: 'Saved',

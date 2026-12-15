@@ -16,7 +16,7 @@ import type {
 import { SITE } from '../shared/constants';
 import { cleanType, MAX_TYPE_LENGTH } from '../shared/itemtype';
 import { KEYS } from '../shared/keys';
-import type { RawLotDetail } from '../shared/lot';
+import { parseLotDescription, type RawLotDetail } from '../shared/lot';
 import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 // The HTTP side: serves the web app and everything it talks to. The app can't
 // talk to the site directly: the site's API sends no CORS headers and its
@@ -734,6 +734,19 @@ export function createApp(deps: Deps) {
         const raw: unknown = JSON.parse(new TextDecoder().decode(data));
         if (isRecord(raw) && typeof raw['id'] === 'number') {
           const id = raw['id'];
+          raw['similar'] = undefined;
+          const open = await store.lot(id);
+          const closed = open ? null : await store.closedLot(id);
+          if (!open && !closed) {
+            const parsed = parseLotDescription(
+              typeof raw['description'] === 'string' ? raw['description'] : null,
+            );
+            raw['description'] = parsed.description ?? '';
+            if (parsed.quantity !== null) {
+              raw['quantity'] = parsed.quantity;
+            }
+            return JSON.stringify(raw);
+          }
           await store.patchLot(id, detailLotPatch(raw, authed));
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
           const saved = await store.saveLotDetail(raw as unknown as RawLotDetail);
@@ -747,7 +760,6 @@ export function createApp(deps: Deps) {
           if (saved.quantity !== null) {
             raw['quantity'] = saved.quantity;
           }
-          const open = await store.lot(id);
           if (open) {
             raw['title'] = open.title;
             raw['lot_number'] = open.lot_number;
@@ -761,16 +773,12 @@ export function createApp(deps: Deps) {
             if (open.images.length) {
               raw['images'] = open.images;
             }
-          } else {
-            const closed = await store.closedLot(id);
-            if (closed) {
-              raw['title'] = closed.title;
-              if (closed.retail !== null) {
-                raw['estimated_retail_price'] = closed.retail;
-              }
+          } else if (closed) {
+            raw['title'] = closed.title;
+            if (closed.retail !== null) {
+              raw['estimated_retail_price'] = closed.retail;
             }
           }
-          raw['similar'] = undefined;
           return JSON.stringify(raw);
         }
       } else if (CLOSED_PATH.test(path)) {

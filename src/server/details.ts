@@ -1,8 +1,4 @@
 import type { RawLotDetail } from '../shared/lot';
-// Background lot detail fetcher: pulls the detail page for every new lot as
-// soon as a catalog pull sees it (and backfills any open lots still missing
-// one, one request at a time with a short pause between), so brands, models
-// and descriptions are ready right away even when no tab is open.
 import { sleep as pause } from '../shared/time';
 import { isRecord } from './json';
 import { log, Waker } from './log';
@@ -20,7 +16,6 @@ export class Details {
   afterFetch: () => void = () => {};
   private readonly waker = new Waker();
   private readonly missing = new Set<number>(); // 404s seen in this process
-  private readonly queued = new Map<number, string>(); // newly seen lots waiting for immediate fetch (id -> auctionPeriod)
 
   constructor(
     private readonly store: DetailsStore,
@@ -30,35 +25,6 @@ export class Details {
 
   wake(): void {
     this.waker.wake();
-  }
-
-  /**
-   * Drop queued entries once `replaceAll` has committed (remaining open lots are in
-   * `pendingDetails`).
-   */
-  clearQueued(): void {
-    this.queued.clear();
-  }
-
-  /** Queue newly seen lots that don't have a saved detail yet and wake the fetcher immediately. */
-  async enqueue(lots: Iterable<Pick<Lot, 'id' | 'auction_period'>>): Promise<void> {
-    let added = false;
-    for (const lot of lots) {
-      const period = lot.auction_period;
-      if (
-        !period ||
-        this.missing.has(lot.id) ||
-        this.queued.has(lot.id) ||
-        (await this.store.hasLotDetail(lot.id))
-      ) {
-        continue;
-      }
-      this.queued.set(lot.id, period);
-      added = true;
-    }
-    if (added) {
-      this.wake();
-    }
   }
 
   async runForever(signal?: AbortSignal): Promise<void> {
@@ -75,32 +41,16 @@ export class Details {
     }
   }
 
-  /**
-   * Pull the next lot to fetch: newly enqueued lots first, then remaining open lots ending soonest
-   * first.
-   */
-  private nextFromQueue(): { id: number; auctionPeriod: string } | null {
-    const first = this.queued.entries().next();
-    if (first.done) {
-      return null;
-    }
-    const [id, auctionPeriod] = first.value;
-    this.queued.delete(id);
-    return { id, auctionPeriod };
-  }
-
-  /** Fetch and save the detail of every newly seen or open lot that doesn't have one yet. */
   async fetchMissing(): Promise<number> {
     const allPending = await this.store.pendingDetails();
     const pendingIds = new Set(allPending.map(row => row.id));
     for (const id of this.missing) {
-      if (!pendingIds.has(id) && !this.queued.has(id)) {
+      if (!pendingIds.has(id)) {
         this.missing.delete(id);
       }
     }
-    const pending = allPending.filter(row => !this.missing.has(row.id) && !this.queued.has(row.id));
-    let pendingIdx = 0;
-    const total = this.queued.size + pending.length;
+    const pending = allPending.filter(row => !this.missing.has(row.id));
+    const total = pending.length;
     if (!total) {
       const skipped = this.missing.size ? `, ${this.missing.size} skipped 404` : '';
       log.info(`lot details: up to date (0 pending${skipped})`);
@@ -112,8 +62,7 @@ export class Details {
     let notFound = 0;
     let invalid = 0;
     let alreadySaved = 0;
-    const fetched = new Set<number>();
-    const remaining = () => this.queued.size + Math.max(0, pending.length - pendingIdx);
+    let remaining = total;
     const extras = () => {
       const parts: string[] = [];
       if (notFound) {
@@ -128,14 +77,8 @@ export class Details {
       return parts.length ? `, ${parts.join(', ')}` : '';
     };
     try {
-      for (;;) {
-        const row = this.nextFromQueue() ?? pending[pendingIdx++] ?? null;
-        if (!row) {
-          break;
-        }
-        if (this.missing.has(row.id) || fetched.has(row.id)) {
-          continue;
-        }
+      for (const row of pending) {
+        remaining -= 1;
         if (await this.store.hasLotDetail(row.id)) {
           alreadySaved += 1;
           continue;
@@ -154,34 +97,33 @@ export class Details {
             } else {
               log.debug(`lot detail 404 for ${path}`);
             }
-            if (attempted % PROGRESS_EVERY === 0 && remaining() > 0) {
-              log.info(`lot details: ${done} fetched, ${remaining()} remaining${extras()}`);
+            if (attempted % PROGRESS_EVERY === 0 && remaining > 0) {
+              log.info(`lot details: ${done} fetched, ${remaining} remaining${extras()}`);
             }
             await this.sleep(DETAIL_PAUSE);
             continue;
           }
           log.warn(
-            `lot details stopped after ${done} fetched (${remaining()} remaining${extras()}): ${String(e)}`,
+            `lot details stopped after ${done} fetched (${remaining} remaining${extras()}): ${String(e)}`,
           );
           return done;
         }
         attempted += 1;
-        if (isRecord(raw) && typeof raw['id'] === 'number') {
+        if (isRecord(raw) && raw['id'] === row.id) {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
           await this.store.saveLotDetail(raw as unknown as RawLotDetail);
-          fetched.add(row.id);
           done += 1;
           log.debug(`fetched lot detail ${row.auctionPeriod}/${row.id}`);
         } else {
           invalid += 1;
           if (invalid === 1) {
-            log.warn(`lot detail for ${path} missing numeric id`);
+            log.warn(`lot detail for ${path} missing or mismatched id`);
           } else {
-            log.debug(`lot detail for ${path} missing numeric id`);
+            log.debug(`lot detail for ${path} missing or mismatched id`);
           }
         }
-        if (attempted % PROGRESS_EVERY === 0 && remaining() > 0) {
-          log.info(`lot details: ${done} fetched, ${remaining()} remaining${extras()}`);
+        if (attempted % PROGRESS_EVERY === 0 && remaining > 0) {
+          log.info(`lot details: ${done} fetched, ${remaining} remaining${extras()}`);
         }
         await this.sleep(DETAIL_PAUSE);
       }

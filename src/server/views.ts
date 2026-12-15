@@ -288,7 +288,6 @@ BEGIN
     DELETE FROM lot_images WHERE lot_id = OLD.id;
     DELETE FROM lot_past_closes WHERE lot_id = OLD.id OR closed_id = OLD.id;
     DELETE FROM lots WHERE id = OLD.id;
-    DELETE FROM lot_details WHERE lot_id = OLD.id;
     IF OLD.is_open THEN
       INSERT INTO meta (key, value) VALUES ('seq', '1')
         ON CONFLICT (key) DO UPDATE

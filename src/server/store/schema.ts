@@ -126,16 +126,7 @@ export const LOT_COLUMN_COUNT = 26;
 export const LOT_UPDATE_SET = [
   'is_open',
   'seq',
-  'auction_period',
-  'title',
-  'lot_number',
-  'category',
-  'condition',
-  'location',
-  'is_transferable',
-  'transfer_fee',
   'current_price',
-  'estimated_retail_price',
   'ends_at',
   'ends_at_ms',
   'status',
@@ -151,6 +142,22 @@ export const LOT_UPDATE_SET = [
   'group_id',
 ]
   .map(col => `${col} = EXCLUDED.${col}`)
+  .concat(
+    [
+      'auction_period',
+      'title',
+      'lot_number',
+      'category',
+      'condition',
+      'location',
+      'is_transferable',
+      'transfer_fee',
+      'estimated_retail_price',
+    ].map(
+      col =>
+        `${col} = CASE WHEN lots.is_open THEN EXCLUDED.${col} ELSE COALESCE(lots.${col}, EXCLUDED.${col}) END`,
+    ),
+  )
   .concat('sold = NULL', 'final = NULL')
   .join(', ');
 
