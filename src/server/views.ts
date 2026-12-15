@@ -63,14 +63,6 @@ BEGIN
 END;
 $fn$`;
 
-const CREATE_REGEX_FILTER_VIEW_SQL = `CREATE OR REPLACE VIEW regex_filter_view AS
-SELECT matches.word, matches.title_match, matches.brand_match,
-       l.id, l.lot_number, l.title, details.brand, details.model, l.category
-FROM lots l
-JOIN regex_filter_cache matches ON matches.lot_id = l.id
-LEFT JOIN resolved_lot_details details ON details.lot_id = l.id
-WHERE l.is_open`;
-
 const CREATE_ALL_LOTS_VIEW_SQL = `CREATE OR REPLACE VIEW all_lots_view AS
 SELECT
   l.id,
@@ -703,7 +695,6 @@ export const CREATE_VIEWS_SQL = [
   `CREATE OR REPLACE TRIGGER regex_details_update AFTER UPDATE ON lot_details
    FOR EACH ROW WHEN (OLD.brand IS DISTINCT FROM NEW.brand OR OLD.brand_id IS DISTINCT FROM NEW.brand_id)
    EXECUTE FUNCTION sync_regex_filter_cache()`,
-  CREATE_REGEX_FILTER_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_SQL,
   CREATE_MANUAL_ATTRS_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_FN_SQL,

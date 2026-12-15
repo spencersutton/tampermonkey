@@ -933,61 +933,6 @@ describe('settings and sessions', () => {
 });
 
 describe('combined lots table and editable views', () => {
-  test('regex_filter_view reports each matching filter on open lots only', async () => {
-    const store = await db.openStore();
-    const drill = rawLot({ id: 1, title: 'ACME Drill (Gold)' });
-    const other = rawLot({ id: 2, title: 'Drilling' });
-    await store.replaceAll([drill, other, rawLot({ id: 3, title: 'Drill' })]);
-    await store.replaceAll([drill, other]);
-    await store.saveLotDetail({ id: 1, brand: ' Acme ' });
-    await store.saveLotDetail({ id: 2, brand: 'Acme Tools' });
-    await store.sql.unsafe(String.raw`INSERT INTO filter_words VALUES
-      ('acme'), ('drill'), ('\(Gold\)'), ('acme\b.+tools'), ('['), (' ')`);
-    const rows = await store.sql.unsafe(
-      'SELECT id::int, word, title_match, brand_match FROM regex_filter_view',
-    );
-    expect([...rows]).toHaveLength(4);
-    expect([...rows]).toEqual(
-      expect.arrayContaining([
-        { id: 1, word: 'acme', title_match: true, brand_match: true },
-        { id: 1, word: 'drill', title_match: true, brand_match: false },
-        { id: 1, word: '\\(Gold\\)', title_match: true, brand_match: false },
-        { id: 2, word: 'acme\\b.+tools', title_match: false, brand_match: true },
-      ]),
-    );
-  });
-
-  test('regex matches track filter edits, lot changes and closures without a refresh', async () => {
-    const store = await db.openStore();
-    const matches = async () => {
-      const rows = await store.sql.unsafe<{ word: string }[]>(
-        'SELECT word FROM regex_filter_view ORDER BY word',
-      );
-      return rows.map(row => row.word);
-    };
-    await store.sql.unsafe("INSERT INTO filter_words VALUES ('drill'), ('acme')");
-    const lot = rawLot({ id: 1, title: 'Drill' });
-    await store.replaceAll([lot]);
-    expect(await matches()).toEqual(['drill']);
-    await store.saveLotDetail({ id: 1, brand: 'Acme' });
-    expect(await matches()).toEqual(['acme', 'drill']);
-    await store.sql.unsafe("UPDATE filter_words SET word = 'saw' WHERE word = 'drill'");
-    expect(await matches()).toEqual(['acme']);
-    await store.sql.unsafe("UPDATE lots SET title = 'Saw' WHERE id = 1");
-    expect(await matches()).toEqual(['acme', 'saw']);
-    await store.sql.unsafe("UPDATE lot_details SET brand = 'Other' WHERE lot_id = 1");
-    expect(await matches()).toEqual(['saw']);
-    await store.sql.unsafe("DELETE FROM filter_words WHERE word = 'saw'");
-    expect(await matches()).toEqual([]);
-    await store.sql.unsafe("INSERT INTO filter_words VALUES ('saw')");
-    expect(await matches()).toEqual(['saw']);
-    await store.sql.unsafe('TRUNCATE filter_words');
-    expect(await matches()).toEqual([]);
-    await store.sql.unsafe("INSERT INTO filter_words VALUES ('saw')");
-    await store.replaceAll([]);
-    expect(await store.sql.unsafe('SELECT * FROM regex_filter_cache')).toHaveLength(0);
-  });
-
   test('all_lots_view combines tables and supports UPDATE and DELETE via INSTEAD OF triggers', async () => {
     const store = await db.openStore();
     const openLot = rawLot({
