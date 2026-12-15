@@ -302,7 +302,7 @@ function LotContent({
         />
 
         <div class="modal-info">
-          <BrandModel brand={brand} model={model} editBrand />
+          <BrandModel brand={brand} model={model} />
           <div class="card-meta">
             <LocationText row={row} />
             <span title={conditions.get(lot.condition.value)?.description}>

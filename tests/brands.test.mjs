@@ -367,15 +367,16 @@ test('brands and known missing brands survive a fresh app module load without de
   assert.equal(requests, 0, 'known missing models do not trigger more requests');
 });
 
-test('lot rating pills link to the brand editor without changing card pills', () => {
+test('card and detail rating pills open the brand editor in a new tab', () => {
   const brand = 'B&B + Co';
-  const pill = editBrand =>
-    nodes(brandModel({ brand, model: null, editBrand })).find(
-      node => node.props.class === 'brand-rating',
-    );
-  assert.equal(pill(false).type, 'span');
-  assert.equal(pill(true).type, 'a');
-  assert.equal(pill(true).props.href, '/brands?brand=B%26B+%2B+Co');
+  lotBrands.value = new Map(lotBrands.peek()).set(81, brand);
+  for (const props of [identity(81), { brand, model: 'Pro' }]) {
+    const pill = nodes(brandModel(props)).find(node => node.props.class === 'brand-rating');
+    assert.equal(pill.type, 'a');
+    assert.equal(pill.props.href, '/brands?brand=B%26B+%2B+Co');
+    assert.equal(pill.props.target, '_blank');
+    assert.equal(pill.props.rel, 'noopener');
+  }
 });
 
 test('brand reputation uses exact normalized names and distinguishes unknown from generic', async t => {
@@ -419,7 +420,8 @@ test('brand and model names link to the catalog and a separate Google icon retai
   ]) {
     const tree = brandModel({ brand, model });
     const links = nodes(tree).filter(node => node.type === 'a');
-    const link = links.find(node => node.props.target === '_blank');
+    const link = links.find(node => node.props.children?.props?.name === 'google');
+    assert.equal(link.props.target, '_blank');
     assert.equal(link.props.href, `https://www.google.com/search?q=${encodeURIComponent(query)}`);
     assert.equal(text(link).trim(), '');
     assert.equal(link.props['aria-label'], `Search Google for “${query}”`);

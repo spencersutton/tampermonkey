@@ -32,15 +32,7 @@ export function CardBrandModel({ id }: { id: number }) {
 }
 
 /** Search the catalog by brand/model, with a separate link to Google. */
-export function BrandModel({
-  brand,
-  model,
-  editBrand = false,
-}: {
-  brand: string | null;
-  model: string | null;
-  editBrand?: boolean;
-}) {
+export function BrandModel({ brand, model }: { brand: string | null; model: string | null }) {
   if (!brand && !model) {
     return null;
   }
@@ -66,7 +58,6 @@ export function BrandModel({
   );
   return (
     <BrandModelList
-      editBrand={editBrand}
       brand={brand}
       model={model}
       brandLink={b => catalogLink(b, brandSearchQuery(b))}
@@ -80,7 +71,6 @@ export function BrandModel({
  * Google for them (after the model, or the brand when there is no model).
  */
 export function BrandModelList({
-  editBrand = false,
   brand,
   model,
   brandLink,
@@ -89,7 +79,6 @@ export function BrandModelList({
   brand: string | null;
   model: string | null;
   brandLink: (brand: string) => ComponentChildren;
-  editBrand?: boolean;
   modelLink: (model: string) => ComponentChildren;
 }) {
   if (!brand && !model) {
@@ -98,7 +87,6 @@ export function BrandModelList({
   const { query, href } = googleSearchUrl(brand, model);
   const score = brand ? brandRatings.value.get(identityKey(brand)) : undefined;
   const label = score ? brandLabels[score] : 'Not rated';
-  const Pill = editBrand ? 'a' : 'span';
   const googleLink = (
     <a
       href={href}
@@ -118,16 +106,18 @@ export function BrandModelList({
           <dd>
             {brandLink(brand)}{' '}
             {!/^(?:n\/?a|unknown|mixed)$/i.test(brand.trim()) && (
-              <Pill
+              <a
                 class="brand-rating"
-                href={editBrand ? `/brands?${new URLSearchParams({ brand })}` : undefined}
-                aria-label={editBrand ? `Edit ${brand} · ${label}` : undefined}
+                href={`/brands?${new URLSearchParams({ brand })}`}
+                target="_blank"
+                rel="noopener"
+                aria-label={`Edit ${brand} · ${label} (opens in a new tab)`}
                 data-score={score}
-                title={`${editBrand ? `Edit ${brand}. ` : ''}Brand reputation: ${label}. Subjective estimate, not a product review.`}
+                title={`Edit ${brand}. Brand reputation: ${label}. Subjective estimate, not a product review.`}
               >
                 {score ? `${score}/5` : 'N/A'}
                 <span> · {label}</span>
-              </Pill>
+              </a>
             )}{' '}
             {!model && googleLink}
           </dd>

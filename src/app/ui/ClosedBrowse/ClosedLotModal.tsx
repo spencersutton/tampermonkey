@@ -197,7 +197,6 @@ function ClosedLotModalContent({
               </p>
             )}
             <BrandModelList
-              editBrand
               brand={lot.brand}
               model={lot.model}
               brandLink={brand => (
