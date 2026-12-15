@@ -1,6 +1,7 @@
 import { batch } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 
+import { brandRating } from '../logic/brandRatings';
 import { brandSearchQuery, googleSearchUrl, modelSearchQuery } from '../logic/brands';
 import { DEFAULT_VIEW } from '../logic/viewState';
 import { lotBrands, lotModels } from '../server/catalog';
@@ -83,6 +84,7 @@ export function BrandModelList({
     return null;
   }
   const { query, href } = googleSearchUrl(brand, model);
+  const rating = brand && !/^(?:n\/?a|unknown|mixed)$/i.test(brand.trim()) && brandRating(brand);
   const googleLink = (
     <a
       href={href}
@@ -100,7 +102,18 @@ export function BrandModelList({
         <div>
           <dt>Brand</dt>
           <dd>
-            {brandLink(brand)} {!model && googleLink}
+            {brandLink(brand)}{' '}
+            {rating && (
+              <span
+                class="brand-rating"
+                data-score={rating.score}
+                title={`Brand reputation: ${rating.label}. Subjective estimate, not a product review.`}
+              >
+                {rating.score ? `${rating.score}/5` : 'N/A'}
+                <span> · {rating.label}</span>
+              </span>
+            )}{' '}
+            {!model && googleLink}
           </dd>
         </div>
       )}

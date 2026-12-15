@@ -235,7 +235,11 @@
 
 .card-identity .brand-model > div:not(:last-child) {
   flex-shrink: 0;
-  max-width: 50%;
+  max-width: calc(50% + 18px);
+}
+
+.card-identity .brand-rating > span {
+  display: none;
 }
 
 .card-identity .brand-model > div {
