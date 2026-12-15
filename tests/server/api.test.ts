@@ -33,9 +33,10 @@ test('brand management protects edits, preserves original spellings and respects
   expect(await store.brandRatings()).toEqual([{ name: 'Acme', rating: 4 }]);
   const pin = { action: 'pin', source, target, lotId: 2 };
   expect((await edit({ ...pin, source: 'Other' })).status).toBe(400);
-  expect((await edit(pin)).status).toBe(200);
   const alias = { action: 'alias', source, target };
   expect((await edit(alias)).status).toBe(200);
+  expect((await store.brandLots(source, 1))[1]).toMatchObject({ id: 2, manual: false, target });
+  expect((await edit(pin)).status).toBe(200);
   expect((await store.lot(1))?.brand).toBe('Acme');
   const directory = await (await request('/api/brands')).json();
   expect(directory.sources).toEqual([

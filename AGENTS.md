@@ -60,6 +60,8 @@ committing.
 - For bidirectional mappings at `/brands`, use the chosen source row's raw
   spelling and unpinned count, not necessarily the open editor's row. Key the
   lots panel by the displayed source spelling and use that source for pins.
+  Pinning an automatic match changes only `brand_manual`; reselecting the
+  current dropdown option won't fire `change`, so keep an explicit pin action.
 - Manage ratings, notes, aliases, rules and pins at `/brands`. Canonical renames
   also move brand/model item types and attributes; call `changedTypes()` after
   commit because brand IDs alone don't invalidate the item-type cache. Triggers register

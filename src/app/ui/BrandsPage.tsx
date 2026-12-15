@@ -568,22 +568,25 @@ function BrandLots({
                   ))}
                   <option value="-1">Find another brand…</option>
                 </select>
-                {lot.manual ? (
+                {lot.target !== null ? (
                   <button
                     class="btn-text"
                     onClick={() =>
                       void save(
-                        { action: 'pin', source, lotId: lot.id, target: null },
-                        'Automatic matching restored',
+                        {
+                          action: 'pin',
+                          source,
+                          lotId: lot.id,
+                          target: lot.manual ? null : lot.target,
+                        },
+                        lot.manual ? 'Automatic matching restored' : 'Current brand pinned',
                       )
                     }
                   >
-                    Unpin
+                    {lot.manual ? 'Unpin' : 'Pin match'}
                   </button>
                 ) : (
-                  <small class={lot.target ? '' : 'bm-warn'}>
-                    {lot.target ? 'Automatic' : 'Needs review'}
-                  </small>
+                  <small class="bm-warn">Needs review</small>
                 )}
               </>
             )}
