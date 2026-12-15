@@ -57,6 +57,8 @@ committing.
   `row.retailPct` includes pre-tax fees.
 - `BrandModelList` is shared: scope single-line ellipsis to `.card-identity`
   and keep the Google link outside the clipped text so it stays visible.
+  Lot dialogs opt into `editBrand`; `/brands?brand=…` initializes both search
+  and selection so the editor opens directly on mobile too.
 - For bidirectional mappings at `/brands`, use the chosen source row's raw
   spelling and unpinned count, not necessarily the open editor's row. Key the
   lots panel by the displayed source spelling and use that source for pins.

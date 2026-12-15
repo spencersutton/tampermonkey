@@ -332,7 +332,7 @@
   text-decoration: underline;
 }
 
-.brand-rating {
+.brand-model .brand-rating {
   display: inline-block;
   flex: none;
   vertical-align: middle;

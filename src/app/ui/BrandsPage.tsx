@@ -34,8 +34,8 @@ type Save = (edit: BrandEdit, success: string) => Promise<number | null | undefi
 export function BrandsPage() {
   const [data, setData] = useState<BrandDirectory>();
   const [group, setGroup] = useState<BrandGroup>('Review');
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState('');
+  const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('brand') ?? '');
+  const [selected, setSelected] = useState(() => nameKey(query));
   const [limit, setLimit] = useState(60);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');

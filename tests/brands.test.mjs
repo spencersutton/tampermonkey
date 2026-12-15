@@ -367,6 +367,17 @@ test('brands and known missing brands survive a fresh app module load without de
   assert.equal(requests, 0, 'known missing models do not trigger more requests');
 });
 
+test('lot rating pills link to the brand editor without changing card pills', () => {
+  const brand = 'B&B + Co';
+  const pill = editBrand =>
+    nodes(brandModel({ brand, model: null, editBrand })).find(
+      node => node.props.class === 'brand-rating',
+    );
+  assert.equal(pill(false).type, 'span');
+  assert.equal(pill(true).type, 'a');
+  assert.equal(pill(true).props.href, '/brands?brand=B%26B+%2B+Co');
+});
+
 test('brand reputation uses exact normalized names and distinguishes unknown from generic', async t => {
   const { setBrandRatings } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
   t.after(() => setBrandRatings([]));
