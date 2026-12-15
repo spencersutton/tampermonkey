@@ -395,6 +395,14 @@ export function FiltersSection({ view, facets, authed }: Props) {
         </Collapsible>
       )}
 
+      <Collapsible id="f-brand-rating" title="Brand rating">
+        <CheckList
+          facets={facets.brandRatings}
+          selected={view.brandRatings}
+          onChange={brandRatings => setView({ brandRatings })}
+        />
+      </Collapsible>
+
       <Collapsible id="f-condition" title="Condition">
         <CheckList
           facets={facets.conditions}

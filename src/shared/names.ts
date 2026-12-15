@@ -10,6 +10,7 @@ export interface ItemIdentity {
 }
 
 export interface ItemDetails {
+  brandRatings?: ReadonlyMap<string, number>;
   brands: ReadonlyMap<number, string | null>;
   models: ReadonlyMap<number, string | null>;
   descriptions?: ReadonlyMap<number, string | null>;

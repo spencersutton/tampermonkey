@@ -6,7 +6,15 @@ import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { compileQuery } from '../../shared/search';
 import { ms } from '../../shared/time';
-import { brandKey, brandOf, docOf, itemDescription, itemIdentity, lotAttrs } from './lotDetails';
+import {
+  brandKey,
+  brandOf,
+  brandRatingOf,
+  docOf,
+  itemDescription,
+  itemIdentity,
+  lotAttrs,
+} from './lotDetails';
 import type { Row } from './rows';
 import { ENDING, MINE, NEW_WINDOW, type ViewState } from './viewState';
 
@@ -20,6 +28,7 @@ export type Dim =
   | 'location'
   | 'type'
   | 'brand'
+  | 'brandRating'
   | 'price'
   | `attr:${string}`;
 
@@ -98,6 +107,10 @@ export function makePredicates(v: ViewState, now: number, details?: ItemDetails)
   if (v.types.length) {
     const types = v.types.toSet();
     dims.push(['type', r => r.lot.itemType != null && types.has(r.lot.itemType)]);
+  }
+  if (v.brandRatings.length) {
+    const rated = oneOf(v.brandRatings);
+    dims.push(['brandRating', row => rated(brandRatingOf(row.lot, details))]);
   }
   if (v.brands.length) {
     const brands = v.brands.toSet();

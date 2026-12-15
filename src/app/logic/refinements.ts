@@ -72,6 +72,13 @@ export function chipsFor(v: ViewState, facets: Facets): Chip[] {
       remove: { brands: without(v.brands, b) },
     });
   }
+  for (const rating of v.brandRatings) {
+    chips.push({
+      key: `brandRating:${rating}`,
+      label: `Brand: ${labelOf(facets.brandRatings, rating)}`,
+      remove: { brandRatings: without(v.brandRatings, rating) },
+    });
+  }
   for (const a of v.attrs) {
     const group = facets.attrs.find(g => g.facets.some(f => f.value === a));
     const item = group?.facets.find(f => f.value === a);

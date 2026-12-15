@@ -29,6 +29,7 @@ const LISTS = [
   'types',
   'excludedTypes',
   'brands',
+  'brandRatings',
   'attrs',
   'conditions',
   'locations',
@@ -40,6 +41,7 @@ const LIST_PARAM = {
   types: 'type',
   excludedTypes: 'excludeType',
   brands: 'brand',
+  brandRatings: 'brandRating',
   attrs: 'attr',
   conditions: 'condition',
   locations: 'location',
@@ -98,6 +100,10 @@ export function navFromUrl(search: string): NavState | null {
     types: q.getAll('type'),
     excludedTypes: q.getAll('excludeType'),
     brands: q.getAll('brand'),
+    brandRatings: q
+      .getAll('brandRating')
+      .filter(value => /^[0-5]$/.test(value))
+      .map(Number),
     attrs: q.getAll('attr'),
     conditions: q.getAll('condition').map(Number).filter(Number.isFinite),
     locations: q.getAll('location'),

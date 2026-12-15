@@ -3,12 +3,13 @@
 // current results.
 
 import { AttrKey, compareAttrValues } from '../../shared/attrs';
+import { brandLabels } from '../../shared/brandRatings';
 import type { CustomCategory } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { collator } from '../../shared/sortKey';
 import { categoriesByValue, categoryOf } from './categoryTree';
-import { brandKey, brandOf, lotAttrs } from './lotDetails';
+import { brandKey, brandOf, brandRatingOf, lotAttrs } from './lotDetails';
 import type { Dim } from './predicates';
 import type { Row } from './rows';
 import type { ViewState } from './viewState';
@@ -34,6 +35,7 @@ export interface FacetCounts {
   location: Map<string, number>;
   type: Map<string, number>;
   brand: Map<string, number>;
+  brandRating: Map<number, number>;
   price: number[]; // per PRICE_BUCKETS entry
   attr: Map<string, Map<string, { label: string; count: number }>>; // group key -> AttrKey -> count
   attrLabels: Map<string, string>; // group key -> display label (e.g. "hose length" -> "Hose length")
@@ -48,6 +50,7 @@ export const emptyCounts = (): FacetCounts => ({
   location: new Map(),
   type: new Map(),
   brand: new Map(),
+  brandRating: new Map(),
   price: PRICE_BUCKETS.map(() => 0),
   attr: new Map(),
   attrLabels: new Map(),
@@ -92,6 +95,9 @@ export function tallyRow(counts: FacetCounts, row: Row, only: Dim | null, detail
   }
   if ((only == null || only === 'type') && lot.itemType) {
     bump(counts.type, lot.itemType);
+  }
+  if (only == null || only === 'brandRating') {
+    bump(counts.brandRating, brandRatingOf(lot, details));
   }
   if (only == null || only === 'brand') {
     const brand = brandOf(lot, details);
@@ -138,6 +144,7 @@ export interface Facets {
   categories: Facet<string>[];
   siteCategories: Facet<string>[];
   conditions: Facet<number>[];
+  brandRatings: Facet<number>[];
   locations: Facet<string>[];
   types: Facet<string>[]; // item types, most lots first
   brands: Facet<string>[]; // by brandKey, labelled with the most common spelling; most lots first
@@ -195,6 +202,10 @@ export function computeFacets(
   details?: ItemDetails,
 ): Facets {
   const open = Array.from(lots).filter(l => endsAtMs(l) > now);
+  const ratings = new Map<number, number>();
+  for (const lot of open) {
+    bump(ratings, brandRatingOf(lot, details));
+  }
   const byValue = categoriesByValue(customCategories);
   const categories = tally(
     open.map(l => {
@@ -242,6 +253,11 @@ export function computeFacets(
       open.map(l => (l.itemType ? { value: l.itemType, label: l.itemType } : null)),
     ).toSorted(byCountThenLabel),
     brands: tallyBrands(open.map(l => brandOf(l, details))),
+    brandRatings: ([5, 4, 3, 2, 1, 0] as const).map(value => ({
+      value,
+      label: value ? `${value}/5 · ${brandLabels[value]}` : 'Not rated',
+      count: ratings.get(value) ?? 0,
+    })),
     attrs: [],
     prices: PRICE_BUCKETS.map((b, i) => ({
       value: i,
@@ -326,6 +342,7 @@ export function contextualFacets(
     view.categories.length ||
     view.types.length ||
     view.brands.length ||
+    view.brandRatings.length ||
     view.attrs.length,
   );
   const groupKeys = [...counts.attr.keys(), ...selectedByGroup.keys(), ...pinnedSet].toSet();
@@ -399,6 +416,7 @@ export function contextualFacets(
       .toReversed(),
     types: present(all.types, counts.type, view.types),
     brands: present(all.brands, counts.brand, view.brands),
+    brandRatings: recount(all.brandRatings, counts.brandRating),
     attrs,
     prices: all.prices.map(f => ({ ...f, count: counts.price[f.value] ?? 0 })),
   };

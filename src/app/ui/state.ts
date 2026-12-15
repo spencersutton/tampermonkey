@@ -25,7 +25,15 @@ import { startAlerts } from '../server/alerts';
 import { fetchPickupLocation } from '../server/api';
 import { isAuthenticated } from '../server/auth';
 import type { BidRequest } from '../server/bid';
-import { lotBrands, lotDescriptions, lotModels, lotQuantities, lots, rev } from '../server/catalog';
+import {
+  brandRatings,
+  lotBrands,
+  lotDescriptions,
+  lotModels,
+  lotQuantities,
+  lots,
+  rev,
+} from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { getSetting, setSetting } from '../server/settings';
 import { keepScrollAnchor } from './dom';
@@ -293,6 +301,7 @@ export const onScreen = signal<number[]>([]);
 
 // Closed lots drop out on a 30 s clock; countdowns tick on their own.
 const searchDetails = computed(() => ({
+  brandRatings: brandRatings.value,
   brands: lotBrands.value,
   models: lotModels.value,
   descriptions: lotDescriptions.value,

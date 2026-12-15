@@ -56,6 +56,39 @@ const run = (items, view = {}) =>
   computeView(items, { ...DEFAULT_VIEW, ...view }, 'Raleigh', ex, now);
 const titles = result => result.rows.map(r => r.lot.title);
 
+test('brand ratings use cached names, count alternatives and round-trip unrated selections', () => {
+  const items = [
+    lot('Drill A', { brand: 'Old' }),
+    lot('Drill B', { brand: 'Generic' }),
+    lot('Drill C', { brand: 'Unlisted' }),
+    lot('Drill D', { brand: null }),
+    lot('Saw', { brand: 'Generic' }),
+  ];
+  const details = {
+    brands: new Map([[items[0].id, '  Acme   Co ']]),
+    models: new Map(),
+    brandRatings: new Map([
+      ['acme co', 5],
+      ['generic', 1],
+    ]),
+  };
+  const view = normalizeView({ search: 'drill', brandRatings: [5, 0, 5, -1, 6] });
+  const result = computeView(items, view, 'Raleigh', ex, now, details);
+  assert.deepEqual(titles(result).toSorted(), ['Drill A', 'Drill C', 'Drill D']);
+  const all = computeFacets(items, now, [], details);
+  const facets = contextualFacets(all, result.facetCounts, view);
+  assert.deepEqual(
+    facets.brandRatings.map(option => option.count),
+    [1, 0, 0, 0, 1, 2],
+  );
+  assert.deepEqual(chipsFor(view, facets).find(chip => chip.key === 'brandRating:0').remove, {
+    brandRatings: [5],
+  });
+  assert.deepEqual(savedFilters(view).brandRatings, [5, 0]);
+  const url = navToUrl({ view, page: 1 });
+  assert.deepEqual(navFromUrl(url.slice(1)).view.brandRatings, [5, 0]);
+});
+
 beforeEach(() => {
   storage.clear();
   nextId = 1;

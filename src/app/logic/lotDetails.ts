@@ -2,6 +2,7 @@
 // preferring the newest client detail cache, plus each lot's prepared search text.
 
 import { extractAttrs, type Attrs } from '../../shared/attrs';
+import { identityKey } from '../../shared/identity';
 import type { ItemDetails, ItemIdentity } from '../../shared/names';
 import { prepareDoc, type PreparedDoc } from '../../shared/search';
 
@@ -23,7 +24,12 @@ export function brandOf(lot: Lot, details?: ItemDetails): string | null {
 }
 
 /** Brand facet key: case and spacing ignored, so "DEWALT" and "DeWalt " are one brand. */
-export const brandKey = (brand: string) => brand.trim().replace(/\s+/g, ' ').toLowerCase();
+export const brandKey = identityKey;
+
+export function brandRatingOf(lot: Lot, details?: ItemDetails) {
+  const brand = brandOf(lot, details);
+  return brand ? (details?.brandRatings?.get(brandKey(brand)) ?? 0) : 0;
+}
 
 /** A lot's description, preferring the newest client detail cache when present. */
 export function itemDescription(
