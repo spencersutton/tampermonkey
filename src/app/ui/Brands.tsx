@@ -1,10 +1,11 @@
 import { batch } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 
-import { brandRating } from '../logic/brandRatings';
+import { brandLabels } from '../../shared/brandRatings';
+import { identityKey } from '../../shared/identity';
 import { brandSearchQuery, googleSearchUrl, modelSearchQuery } from '../logic/brands';
 import { DEFAULT_VIEW } from '../logic/viewState';
-import { lotBrands, lotModels } from '../server/catalog';
+import { brandRatings, lotBrands, lotModels } from '../server/catalog';
 import { openHandler } from './dom';
 import { Icon } from './icons';
 import {
@@ -84,7 +85,8 @@ export function BrandModelList({
     return null;
   }
   const { query, href } = googleSearchUrl(brand, model);
-  const rating = brand && !/^(?:n\/?a|unknown|mixed)$/i.test(brand.trim()) && brandRating(brand);
+  const score = brand ? brandRatings.value.get(identityKey(brand)) : undefined;
+  const label = score ? brandLabels[score] : 'Not rated';
   const googleLink = (
     <a
       href={href}
@@ -103,14 +105,14 @@ export function BrandModelList({
           <dt>Brand</dt>
           <dd>
             {brandLink(brand)}{' '}
-            {rating && (
+            {!/^(?:n\/?a|unknown|mixed)$/i.test(brand.trim()) && (
               <span
                 class="brand-rating"
-                data-score={rating.score}
-                title={`Brand reputation: ${rating.label}. Subjective estimate, not a product review.`}
+                data-score={score}
+                title={`Brand reputation: ${label}. Subjective estimate, not a product review.`}
               >
-                {rating.score ? `${rating.score}/5` : 'N/A'}
-                <span> · {rating.label}</span>
+                {score ? `${score}/5` : 'N/A'}
+                <span> · {label}</span>
               </span>
             )}{' '}
             {!model && googleLink}

@@ -6,6 +6,8 @@
 import { batch, signal } from '@preact/signals';
 
 import type { Attrs } from '../../shared/attrs';
+import type { BrandRating } from '../../shared/brandRatings';
+import { identityKey } from '../../shared/identity';
 import { parseLotDescription, type LotMetadata } from '../../shared/lot';
 import { within } from '../../shared/time';
 import type { LotDetail } from '../types';
@@ -27,6 +29,12 @@ export const loaded = signal(false);
  * detail updates change it in place and bump `rev`.
  */
 export const lots = signal(new Map<number, Lot>());
+export const brandRatings = signal(new Map<string, BrandRating['rating']>());
+
+export function setBrandRatings(rows: BrandRating[]) {
+  brandRatings.value = new Map(rows.map(({ name, rating }) => [identityKey(name), rating]));
+}
+
 /** Bumps on every in-place lot update; read it (or getLot) to follow live prices. */
 export const rev = signal(0);
 /** When the last complete pull finished. */

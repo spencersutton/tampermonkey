@@ -357,6 +357,7 @@ export function createApp(deps: Deps) {
       lots: changes.lots,
     });
   });
+  app.get('/api/brand-ratings', async () => json(await store.brandRatings()));
   app.get('/api/lot-metadata', async c => {
     const id = integer(c.req.query('id'));
     if (id === null || id <= 0 || id > MAX_ID) {

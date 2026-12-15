@@ -1,5 +1,6 @@
 // Lot details: the description, quantity, brand/model and lot fee from the
 // first detail fetched for each lot, kept after the lot closes.
+import type { BrandRating } from '../../shared/brandRatings';
 import { type LotMetadata, parseLotDescription } from '../../shared/lot';
 import { ClosedStore } from './closed';
 import { type Queryable, toInt, valuePlaceholders } from './db';
@@ -14,6 +15,10 @@ export interface Detail {
 }
 
 export class DetailStore extends ClosedStore {
+  async brandRatings(): Promise<BrandRating[]> {
+    return this.all<BrandRating>('SELECT name, rating FROM brands WHERE rating IS NOT NULL');
+  }
+
   /** Open lots whose detail hasn't been fetched yet, ending soonest first. */
   async pendingDetails(): Promise<{ id: number; auctionPeriod: string }[]> {
     return (

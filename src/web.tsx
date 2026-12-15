@@ -8,8 +8,9 @@ import { render } from 'preact';
 
 import './app/ui/app.css';
 import { isClosedBrowsePath } from './app/logic/closedBrowse';
+import { fetchBrandRatings } from './app/server/api';
 import { appUnlocked, me, startAuth } from './app/server/auth';
-import { error, lots } from './app/server/catalog';
+import { error, lots, setBrandRatings } from './app/server/catalog';
 import { startLiveWatch } from './app/server/live';
 import { setSetting } from './app/server/settings';
 import { settingsLoaded, settingsReady, startCatalog } from './app/server/source';
@@ -30,6 +31,13 @@ import { CDN } from './shared/constants';
 import { KEYS } from './shared/keys';
 
 const isClosedPage = isClosedBrowsePath(location.pathname);
+
+void appUnlocked
+  .then(fetchBrandRatings)
+  .then(setBrandRatings)
+  .catch(reason => {
+    console.warn('Could not load brand ratings', reason);
+  });
 
 if (isClosedPage) {
   document.title = 'Closed Lots – TL Catalog';

@@ -1,6 +1,7 @@
 // Thin HTTP client for both the tlx server's /api endpoints and the proxied
 // site JSON API under /backend (which adds the server's login token).
 import type { Attrs } from '../../shared/attrs';
+import type { BrandRating } from '../../shared/brandRatings';
 import type { ClosedBrowseResult, ClosedLotDetailReply } from '../../shared/closed';
 import type { LotMetadata } from '../../shared/lot';
 import type { SettingPatch } from '../../shared/settingPatch';
@@ -111,6 +112,8 @@ export interface CatalogReply extends PullStatus {
 
 export const fetchCatalog = (since: number) =>
   callServer<CatalogReply>('GET', `/api/catalog?since=${since}`);
+
+export const fetchBrandRatings = () => callServer<BrandRating[]>('GET', '/api/brand-ratings');
 
 export const requestPull = () => callServer<PullStatus>('POST', '/api/pull');
 

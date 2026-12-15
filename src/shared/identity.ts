@@ -15,7 +15,7 @@ interface Item {
   model?: Nullable<string>;
 }
 
-const collapse = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
+export const identityKey = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /**
  * The brand and model as one key, lowercase with whitespace collapsed (model punctuation and word
@@ -26,8 +26,8 @@ export function brandModelKey(item: {
   brand?: Nullable<string>;
   model?: Nullable<string>;
 }): string | null {
-  const brand = collapse(item.brand ?? '');
-  const model = collapse(item.model ?? '');
+  const brand = identityKey(item.brand ?? '');
+  const model = identityKey(item.model ?? '');
   return brand && model ? `${brand}\n${model}` : null;
 }
 

@@ -275,7 +275,15 @@ test('brands and known missing brands survive a fresh app module load without de
   assert.equal(requests, 0, 'known missing models do not trigger more requests');
 });
 
-test('brand reputation uses exact normalized names and distinguishes unknown from generic', () => {
+test('brand reputation uses exact normalized names and distinguishes unknown from generic', async t => {
+  const { setBrandRatings } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+  t.after(() => setBrandRatings([]));
+  setBrandRatings(
+    ['Generic', 'Huanuo', 'Hampton Bay', 'Ryobi', 'DeWalt'].map((name, index) => ({
+      name,
+      rating: index + 1,
+    })),
+  );
   const badge = brand =>
     nodes(brandModel({ brand, model: 'Pro' })).find(node => node.props.class === 'brand-rating');
   for (const [brand, score] of [
@@ -289,6 +297,9 @@ test('brand reputation uses exact normalized names and distinguishes unknown fro
     assert.ok(text(badge(brand)).startsWith(`${score}/5`));
   }
   assert.equal(text(badge('Apple Accessories')), 'N/A · Not rated');
+  setBrandRatings([{ name: '  RYOBI ', rating: 2 }]);
+  assert.equal(text(badge('Ryobi')), '2/5 · Limited recognition');
+  assert.equal(text(badge('DeWalt')), 'N/A · Not rated');
   for (const brand of [null, 'NA', 'N/A', 'Unknown', 'Mixed']) {
     assert.equal(badge(brand), undefined);
   }

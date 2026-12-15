@@ -13,6 +13,28 @@ const lot = (id: number, title = 'Drill', fields: Partial<Lot> = {}): Lot => ({
   ...fields,
 });
 
+test('/api/brand-ratings reflects database edits without overwriting them on import', async () => {
+  const { request, store } = await setup();
+  const ratings = async () => (await request('/api/brand-ratings')).json();
+  await store.replaceAll([lot(1), lot(2), lot(3)]);
+  await store.saveLotDetail({ id: 1, brand: '  Test   Brand ' });
+  await store.saveLotDetail({ id: 2, brand: 'N/A' });
+  expect(await ratings()).toEqual([]);
+  expect(await store.sql`SELECT name, rating, rated_at FROM brands`).toEqual([
+    { name: 'Test Brand', rating: null, rated_at: null },
+  ]);
+  await store.sql`UPDATE brands SET rating = 4, notes = 'keep'`;
+  await store.saveLotDetail({ id: 3, brand: 'test brand' });
+  expect(await ratings()).toEqual([{ name: 'Test Brand', rating: 4 }]);
+  expect(await store.sql`SELECT notes, rated_at IS NOT NULL AS stamped FROM brands`).toEqual([
+    { notes: 'keep', stamped: true },
+  ]);
+  await expect(store.sql`UPDATE brands SET rating = 6`).rejects.toThrow();
+  await store.sql`UPDATE brands SET rating = NULL`;
+  expect(await ratings()).toEqual([]);
+  expect(await store.sql`SELECT rated_at FROM brands`).toEqual([{ rated_at: null }]);
+});
+
 describe('/api/catalog', () => {
   test('a full reply, then only what changed, with the id list for deltas', async () => {
     const { request, store } = await setup();

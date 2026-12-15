@@ -86,6 +86,32 @@ export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS lot_details (
     lot_id BIGINT PRIMARY KEY, description TEXT, quantity INTEGER, brand TEXT, model TEXT, lot_fee DOUBLE PRECISION
   )`,
+  `CREATE TABLE IF NOT EXISTS brands (
+    name TEXT PRIMARY KEY CHECK (name !~ '^\\s*$'),
+    rating SMALLINT CHECK (rating BETWEEN 1 AND 5),
+    notes TEXT,
+    rated_at TIMESTAMPTZ
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS brands_name_key ON brands (btrim(${keySql('name')}))`,
+  `CREATE OR REPLACE FUNCTION stamp_brand_rating() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     IF TG_OP = 'INSERT' OR NEW.rating IS DISTINCT FROM OLD.rating THEN
+       NEW.rated_at := CASE WHEN NEW.rating IS NOT NULL THEN now() END;
+     END IF;
+     RETURN NEW;
+   END $$`,
+  `CREATE OR REPLACE TRIGGER stamp_brand_rating BEFORE INSERT OR UPDATE OF rating ON brands
+   FOR EACH ROW EXECUTE FUNCTION stamp_brand_rating()`,
+  `CREATE OR REPLACE FUNCTION register_lot_brand() RETURNS trigger LANGUAGE plpgsql AS $$
+   DECLARE brand_name TEXT := btrim(regexp_replace(NEW.brand, '\\s+', ' ', 'g'));
+   BEGIN
+     IF lower(brand_name) NOT IN ('', 'na', 'n/a', 'unknown', 'mixed') THEN
+       INSERT INTO brands (name) VALUES (brand_name) ON CONFLICT DO NOTHING;
+     END IF;
+     RETURN NEW;
+   END $$`,
+  `CREATE OR REPLACE TRIGGER register_lot_brand AFTER INSERT OR UPDATE OF brand ON lot_details
+   FOR EACH ROW EXECUTE FUNCTION register_lot_brand()`,
   `CREATE TABLE IF NOT EXISTS manual_attrs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     lot_id BIGINT,
