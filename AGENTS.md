@@ -90,6 +90,10 @@ committing.
   using the resolved brand from `all_lots_view`. This covers open, closed and
   future matches; the trigger bumps open lots' sequences. Check existing values
   first because uniqueness includes the value, not just the attribute name.
+- For Matter checks, compare model numbers with `partNumber` in the CSA DCL
+  (`on.dcl.csa-iot.org/dcl/model/models`, paginate with `pagination.key`).
+  Retail SKUs can differ; a missing match isn't proof of no support. Keep
+  uncertain results lot-specific rather than propagating them to future lots.
 - Item attributes come only from description spec blocks and `manual_attrs`
   (title-based extraction and the Wire Gauge → Gauge alias were removed); tests
   that need attributes give lots `manualAttrs` or a spec-block `description`.
