@@ -89,6 +89,8 @@ committing.
 - Item attributes come only from description spec blocks and `manual_attrs`
   (title-based extraction and the Wire Gauge → Gauge alias were removed); tests
   that need attributes give lots `manualAttrs` or a spec-block `description`.
+  `extractDescriptionAttrs` scans backward: an unrecognized label can hide
+  all earlier fields. Test punctuation like `Requires Hub?` mid-block.
   In `splitDescValues`, check thousands grouping across the entire numeric run:
   `1100,1300,800` is a list, but `1,250,000` is one value.
 - If `$USER` is unset in the shell, Bun.SQL connects as role `postgres` and

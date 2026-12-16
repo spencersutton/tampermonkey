@@ -104,6 +104,16 @@ describe('extractAttrs', () => {
     });
   });
 
+  it('keeps question-mark labels and the attributes before them', () => {
+    const desc =
+      'Recessed Lighting Type: Canless. Requires Hub?: Item is a Hub or Smart Assistant. Smart Home: Smart Home Enabled.';
+    assert.deepEqual(extractDescriptionAttrs(desc), {
+      'Recessed Lighting Type': ['Canless'],
+      'Requires Hub?': ['Item is a Hub or Smart Assistant'],
+      'Smart Home': ['Smart Home Enabled'],
+    });
+  });
+
   it('parses keys containing pipes and rejects leaked trailing text in values', () => {
     const withPipeKey =
       'Great drill. Product Weight (lb.): 5.7 lb. Tool Only| Kit: Kit. Voltage (volts): 18.';
