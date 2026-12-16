@@ -223,14 +223,17 @@ export function extractDescriptionAttrs(description: Nullable<string>): Attrs {
 
     if (
       !rawVal ||
-      rawVal.length > MAX_DESC_VAL_LEN ||
       /[\r\n]/.test(rawVal) ||
       IGNORED_DESC_KEY_RE.test(key) ||
       PROSE_SENTENCE_BREAK_RE.test(rawVal)
     ) {
       break;
     }
-    entries.push([key, splitDescValues(rawVal)]);
+    const values = splitDescValues(rawVal);
+    if (!values.length || values.some(value => value.length > MAX_DESC_VAL_LEN)) {
+      break;
+    }
+    entries.push([key, values]);
   }
 
   if (entries.length < MIN_DESC_SPEC_FIELDS) {

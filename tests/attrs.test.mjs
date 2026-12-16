@@ -104,6 +104,27 @@ describe('extractAttrs', () => {
     });
   });
 
+  it('limits individual values rather than the whole compatibility list from lot 264976', () => {
+    const list =
+      'Alexa, Alexa, Apple HomeKit, Google, Google, Google Assistant, IFTTT, Logitech Harmony, Samsung SmartThings, Siri';
+    const description = value => `Lumens: 5000. Works With: ${value}. Shape: Oval.`;
+    assert.deepEqual(extractDescriptionAttrs(description(list)), {
+      Lumens: ['5000'],
+      'Works With': [
+        'Alexa',
+        'Apple HomeKit',
+        'Google',
+        'Google Assistant',
+        'IFTTT',
+        'Logitech Harmony',
+        'Samsung SmartThings',
+        'Siri',
+      ],
+      Shape: ['Oval'],
+    });
+    assert.deepEqual(extractDescriptionAttrs(description(`Alexa, ${'x'.repeat(101)}`)), {});
+  });
+
   it('keeps Max. and Min. prefixes without cutting off earlier fields', () => {
     const desc =
       'Lumens: 1000. Max. Operating Temperature (F): 104  F. Night Light Theme: Unthemed. Min. Operating Temperature (F): 32 F.';
