@@ -190,7 +190,7 @@ export function extractDescriptionAttrs(description: Nullable<string>): Attrs {
    * multi-sentence text from being misread as a single key.
    */
   const DESC_FIELD_HEADER_RE =
-    /(?:^|[.!?]\s+|\r?\n\s*)([A-Z0-9](?:[A-Za-z0-9 /&',#%+|°@–—-]|\.(?!\s+[A-Z])|\([^():\r\n]{1,30}\)){1,64}\??):\s+/g;
+    /(?:^|[.!?]\s+|\r?\n\s*)((?:M(?:ax|in)\. +)?[A-Z0-9](?:[A-Za-z0-9 /&',#%+|°@–—-]|\.(?!\s+[A-Z])|\([^():\r\n]{1,30}\)){1,64}\??):\s+/g;
 
   const headers: { key: string; start: number; valStart: number }[] = [];
   for (const m of text.matchAll(DESC_FIELD_HEADER_RE)) {

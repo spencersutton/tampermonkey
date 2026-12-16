@@ -104,6 +104,17 @@ describe('extractAttrs', () => {
     });
   });
 
+  it('keeps Max. and Min. prefixes without cutting off earlier fields', () => {
+    const desc =
+      'Lumens: 1000. Max. Operating Temperature (F): 104  F. Night Light Theme: Unthemed. Min. Operating Temperature (F): 32 F.';
+    assert.deepEqual(extractDescriptionAttrs(desc), {
+      Lumens: ['1000'],
+      'Max. Operating Temperature (F)': ['104  F'],
+      'Night Light Theme': ['Unthemed'],
+      'Min. Operating Temperature (F)': ['32 F'],
+    });
+  });
+
   it('keeps question-mark labels and the attributes before them', () => {
     const desc =
       'Recessed Lighting Type: Canless. Requires Hub?: Item is a Hub or Smart Assistant. Smart Home: Smart Home Enabled.';
