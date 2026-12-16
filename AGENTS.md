@@ -50,6 +50,8 @@ committing.
   details. `LotSection` disclosures start closed per lot.
 - Catalog lot shortcuts live in `LotModal.tsx`; update the guide in `AppDialogs.tsx`
   and its ordered key list in `tests/shortcuts.test.mjs` together.
+- For winning max raises, keep the proxied bid reply and stored standing in
+  sync in `keepMutation`; live account events in `live.ts` arrive independently.
 - When filtering from a catalog lot popup, batch `setView(...)` with
   `openId.value = null`; normal `closeLot()` can navigate back to the old view.
 - Past-sale comparisons belong in the catalog popup (`PastCloses.tsx`), not on

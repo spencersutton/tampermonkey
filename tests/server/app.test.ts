@@ -338,6 +338,35 @@ describe('/backend proxy', () => {
     expect((await store.changes(seq1)).lots.map(l => l.id)).toContain(5);
   });
 
+  test('raising a winning max keeps the bid reply and catalog winning unless beaten', async () => {
+    let reply: Record<string, unknown> = { current_price: 12, is_leading: false };
+    const { post, store } = await setup({
+      loggedIn: true,
+      site: () => Response.json(reply, { status: 201 }),
+    });
+    await store.replaceAll([
+      rawLot({
+        id: 5,
+        current_price: 12,
+        has_bid: true,
+        your_standing: { is_leading: true, your_max_bid: 20 },
+      }),
+    ]);
+    const raise = async (amount: number, leading: boolean) => {
+      const response = await post('/backend/v1/auctions/lots/5/bids', { amount });
+      expect(await response.json()).toMatchObject({ is_leading: leading });
+      expect((await store.lot(5))?.your_standing).toEqual({
+        is_leading: leading,
+        your_max_bid: amount,
+      });
+    };
+    await raise(25, true);
+    reply = {};
+    await raise(30, true);
+    reply = { current_price: 35, is_leading: false, is_max_collision: true };
+    await raise(35, false);
+  });
+
   test('authenticated lot details persist account fields, anonymous details do not wipe them', async () => {
     const raw = DETAIL.body as Record<string, unknown> & { id: number; auction_period: string };
     let detailPayload: Record<string, unknown> = {

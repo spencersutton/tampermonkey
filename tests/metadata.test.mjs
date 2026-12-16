@@ -49,6 +49,24 @@ const saved = {
 };
 const lot = id => ({ id, auction_period: 'test' });
 
+test('a live outbid during a max raise never flashes a losing standing', async t => {
+  globalThis.location = new URL('http://localhost');
+  const { onUserPublication } = await vite.ssrLoadModule('/src/app/server/live.ts');
+  const { toasts } = await vite.ssrLoadModule('/src/app/server/toast.ts');
+  const winning = { is_leading: true, your_max_bid: 30 };
+  const current = catalogLot(raw(108, { has_bid: true, your_standing: winning }));
+  lots.value = new Map([[108, current]]);
+  const raised = { ...winning, your_max_bid: 40 };
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(raw(108, { has_bid: true, your_standing: raised })),
+  );
+  const check = onUserPublication({ lot_id: 108, type: 'outbid' });
+  assert.deepEqual(lots.peek().get(108).your_standing, winning);
+  await check;
+  assert.deepEqual(lots.peek().get(108).your_standing, raised);
+  assert.deepEqual(toasts.peek(), []);
+});
+
 test('saved metadata arrives before live details, and live details only update changing fields', async t => {
   let live;
   const requests = [];

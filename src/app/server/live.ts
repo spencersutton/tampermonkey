@@ -9,6 +9,7 @@ import { ms } from '../../shared/time';
 import { notifyOutbid } from './alerts';
 import { fetchWsToken } from './api';
 import { isAuthenticated, onAuthChange } from './auth';
+import { bidPending } from './bid';
 import { getLot, invalidateDetail, loadDetail, loaded, updateLot } from './catalog';
 
 /**
@@ -69,7 +70,7 @@ async function open(): Promise<Centrifuge> {
   // Server-side subscriptions (user:…) arrive as client-level publications.
   c.on('publication', ctx => {
     if (ctx.channel.startsWith('user:')) {
-      onUserPublication(ctx.data ?? {});
+      void onUserPublication(ctx.data ?? {});
     }
   });
   c.connect();
@@ -77,7 +78,7 @@ async function open(): Promise<Centrifuge> {
 }
 
 /** Apply this account's outbid/winning event to the lot it is about. */
-function onUserPublication(d: {
+export async function onUserPublication(d: {
   lot_id?: number | string;
   type?: string;
   relationship?: Standing | null;
@@ -96,6 +97,26 @@ function onUserPublication(d: {
   }
   if (standing) {
     const wasLeading = Boolean(lot.your_standing?.is_leading);
+    const max = lot.your_standing?.your_max_bid;
+    if (
+      wasLeading &&
+      !standing.is_leading &&
+      (bidPending(lotId) || (max != null && lot.current_price < max))
+    ) {
+      invalidateDetail(lotId);
+      try {
+        await loadDetail(lot);
+        const current = getLot(lotId);
+        if (current?.your_standing?.is_leading === false) {
+          notifyOutbid(current);
+        }
+        return;
+      } catch {
+        if (getLot(lotId) !== lot) {
+          return;
+        }
+      }
+    }
     updateLot(lotId, { your_standing: standing, has_bid: true }, { force: true });
     if (!standing.is_leading && (wasLeading || d.type === 'outbid')) {
       void alertOutbid(lotId);

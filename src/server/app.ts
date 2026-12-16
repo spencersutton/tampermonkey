@@ -639,8 +639,9 @@ export function createApp(deps: Deps) {
     }
     // Never bid more than a lot's listed retail price (the app refuses too; this holds for any client).
     const bidOn = method === 'POST' ? BID_PATH.exec(url.pathname) : null;
-    if (bidOn && body) {
-      const refusal = await overRetailBid(Number(bidOn[1]), body);
+    const bidLot = bidOn ? await store.lot(Number(bidOn[1])) : null;
+    if (bidLot && body) {
+      const refusal = overRetailBid(bidLot.estimated_retail_price, body);
       if (refusal) {
         return error(422, refusal);
       }
@@ -688,7 +689,7 @@ export function createApp(deps: Deps) {
     if (method === 'GET' && res.status === 200) {
       data = await keep(url.pathname, data, authed);
     } else if (res.ok && (method === 'POST' || method === 'DELETE')) {
-      await keepMutation(method, url.pathname, body, data);
+      data = await keepMutation(method, url.pathname, body, data, bidLot?.your_standing);
     }
     return new Response(method === 'HEAD' ? null : data, {
       status: res.status,
@@ -737,15 +738,14 @@ export function createApp(deps: Deps) {
     return patch;
   }
 
-  /** Why a bid request for lot `id` goes over its retail price, or null if it doesn't. */
-  async function overRetailBid(id: number, body: ArrayBuffer): Promise<string | null> {
+  /** Why a bid request goes over its retail price, or null if it doesn't. */
+  function overRetailBid(retail: number, body: ArrayBuffer): string | null {
     let amount: unknown;
     try {
       amount = prop(JSON.parse(new TextDecoder().decode(body)), 'amount');
     } catch {
       return null; // not JSON: the site will refuse it
     }
-    const retail = (await store.lot(id))?.estimated_retail_price ?? 0;
     return typeof amount === 'number' && retail > 0 && amount > retail
       ? `Bid of $${amount} is more than the $${retail} retail price: bidding more isn’t allowed.`
       : null;
@@ -834,12 +834,14 @@ export function createApp(deps: Deps) {
     path: string,
     reqBody: ArrayBuffer | null,
     resData: ArrayBuffer,
-  ): Promise<void> {
+    prior: Lot['your_standing'] | undefined,
+  ): Promise<ArrayBuffer | string> {
+    let data: ArrayBuffer | string = resData;
     try {
       const watchMatch = WATCHLIST_PATH.exec(path);
       if (watchMatch) {
         await store.patchLot(Number(watchMatch[1]), { is_watchlisted: method === 'POST' });
-        return;
+        return data;
       }
       const bidMatch = method === 'POST' ? BID_PATH.exec(path) : null;
       if (bidMatch && reqBody) {
@@ -847,6 +849,18 @@ export function createApp(deps: Deps) {
         const reply: unknown = JSON.parse(new TextDecoder().decode(resData));
         const amount = prop(req, 'amount');
         if (typeof amount === 'number' && Number.isFinite(amount) && isRecord(reply)) {
+          const price = reply['current_price'];
+          if (
+            prior?.is_leading &&
+            prior.your_max_bid !== null &&
+            amount > prior.your_max_bid &&
+            !reply['is_max_collision'] &&
+            reply['is_leading'] !== true &&
+            (typeof price === 'number' ? price < amount : reply['is_leading'] == null)
+          ) {
+            reply['is_leading'] = true;
+            data = JSON.stringify(reply);
+          }
           const patch: LotPatch = {
             has_bid: true,
             your_standing: {
@@ -869,6 +883,7 @@ export function createApp(deps: Deps) {
     } catch (e) {
       log.warn(`couldn't keep mutation from ${method} ${path}: ${String(e)}`);
     }
+    return data;
   }
 
   // -- the site's websocket -----------------------------------------------------
