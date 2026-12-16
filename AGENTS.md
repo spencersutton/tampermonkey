@@ -86,6 +86,10 @@ committing.
   `tsconfig.json` including it; otherwise oxlint's type-aware rules fall back to
   default options and contradict `tsc` (e.g. flagging `!` that
   `noUncheckedIndexedAccess` requires).
+- For model-wide attributes, insert `manual_attrs (brand, model, name, value)`
+  using the resolved brand from `all_lots_view`. This covers open, closed and
+  future matches; the trigger bumps open lots' sequences. Check existing values
+  first because uniqueness includes the value, not just the attribute name.
 - Item attributes come only from description spec blocks and `manual_attrs`
   (title-based extraction and the Wire Gauge → Gauge alias were removed); tests
   that need attributes give lots `manualAttrs` or a spec-block `description`.
