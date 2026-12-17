@@ -410,26 +410,17 @@ async function hydrateFromCache(): Promise<void> {
   if (!cached || settingsLoaded.peek() || seq > 0) {
     return;
   }
-  const { brands, models, descriptions, quantities } = mergeLotDetails(
-    lotBrands.peek(),
-    lotModels.peek(),
-    lotDescriptions.peek(),
-    lotQuantities.peek(),
-    cached.lots,
-  );
   const nextLots = new Map(cached.lots.map(lot => [lot.id, lot]));
   const settingValues = SERVER_KEYS.map(
-    key => [key, Object.hasOwn(cached.settings, key) ? cached.settings[key] : DEFAULTS[key]] as const,
+    key =>
+      [key, Object.hasOwn(cached.settings, key) ? cached.settings[key] : DEFAULTS[key]] as const,
   );
   batch(() => {
     if (cached.brandRatings.length && !getBrandRatingRows().length) {
       setBrandRatings(cached.brandRatings);
     }
     fetchedAt.value = cached.fetchedAt;
-    lotBrands.value = brands;
-    lotModels.value = models;
-    lotDescriptions.value = descriptions;
-    lotQuantities.value = quantities;
+    syncMetadataFromCatalog(cached.lots);
     lots.value = nextLots;
     loaded.value = true;
     for (const [key, value] of settingValues) {

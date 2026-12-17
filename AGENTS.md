@@ -178,6 +178,7 @@ committing.
   `lotQuantities`) distinguish unfetched from confirmed-missing (`null`): check
   `.has(id)` rather than `??` when overriding lot fields, and keep existing
   `Map` references when unchanged so `gridView`/`filterFacets` don't churn.
+  Use `syncMetadataFromCatalog` for both IndexedDB hydration and live pulls.
 - `Store` catalog/sequence mutations (`replaceAll`, `updateLots`, `patchLot`,
   `saveLotDetail`, `saveLotTypes`, `finishClose`, `reopenLot`) are serialized
   through `serializeCatalog()` in `src/server/store/db.ts`; route any new
