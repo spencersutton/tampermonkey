@@ -19,6 +19,7 @@ import {
   mappingChoices,
   nameKey,
   spellingRow,
+  toggleLotSelection,
 } from '../logic/brandManager';
 import { editBrand, fetchBrandLots, fetchBrands } from '../server/api';
 
@@ -460,10 +461,20 @@ function BrandLots({
   const [finding, setFinding] = useState<number>();
   const [page, setPage] = useState(1);
   const [lots, setLots] = useState<BrandLot[]>();
+  const [picked, setPicked] = useState<Set<number>>(() => new Set());
+  const [anchor, setAnchor] = useState<number>();
+  const [allUnresolved, setAllUnresolved] = useState(false);
+  const [bulkFinding, setBulkFinding] = useState(false);
   const lotPanel = useRef<HTMLElement>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const pages = Math.ceil(row.total / brandPageSize);
+  const clearSelection = () => {
+    setPicked(new Set());
+    setAnchor(undefined);
+    setAllUnresolved(false);
+    setBulkFinding(false);
+  };
   useEffect(() => {
     if (!row.total) {
       return;
@@ -475,6 +486,14 @@ function BrandLots({
       .then(result => {
         if (!stale) {
           setLots(result);
+          setPicked(current => {
+            if (!current.size) {
+              return current;
+            }
+            const present = new Set(result.map(lot => lot.id));
+            const next = new Set(Array.from(current).filter(id => present.has(id)));
+            return next.size === current.size ? current : next;
+          });
           setRefreshing(false);
         }
       })
@@ -491,9 +510,67 @@ function BrandLots({
   }, [source, page, data.sources, row.total]);
   function showPage(next: number) {
     setFinding(undefined);
+    clearSelection();
     setPage(next);
     lotPanel.current?.scrollIntoView({ block: 'start' });
   }
+  const lotIds = lots ? lots.map(lot => lot.id) : [];
+  const unresolvedIds = lots ? lots.filter(lot => lot.target === null).map(lot => lot.id) : [];
+  const selectedLots = lots ? lots.filter(lot => picked.has(lot.id)) : [];
+  const selectedCount = allUnresolved ? row.unresolved : selectedLots.length;
+  const allPageSelected = lotIds.length > 0 && selectedLots.length === lotIds.length;
+  const somePageSelected = selectedLots.length > 0 && !allPageSelected;
+  const allPageUnresolvedSelected =
+    unresolvedIds.length > 0 &&
+    selectedLots.length === unresolvedIds.length &&
+    unresolvedIds.every(id => picked.has(id));
+  const canExpandUnresolved = allPageUnresolvedSelected && row.unresolved > unresolvedIds.length;
+  const pinnedSelectedIds = selectedLots.filter(lot => lot.manual).map(lot => lot.id);
+  const assignSelected = (target: Brand) => {
+    if (allUnresolved) {
+      if (
+        !confirm(
+          `Pin all ${lotCount(row.unresolved)} unresolved “${source}” lots to “${target.display}”?`,
+        )
+      ) {
+        return;
+      }
+      void save(
+        { action: 'pinUnresolved', source, target: target.id },
+        `Pinned ${lotCount(row.unresolved)} to ${target.display}`,
+      ).then(result => {
+        if (result !== undefined) {
+          clearSelection();
+        }
+      });
+      return;
+    }
+    const ids = selectedLots.map(lot => lot.id);
+    if (!ids.length) {
+      return;
+    }
+    void save(
+      { action: 'pin', source, lotIds: ids, target: target.id },
+      `Pinned ${lotCount(ids.length)} to ${target.display}`,
+    ).then(result => {
+      if (result !== undefined) {
+        clearSelection();
+      }
+    });
+  };
+  const unpinSelected = () => {
+    if (!pinnedSelectedIds.length) {
+      return;
+    }
+    void save(
+      { action: 'pin', source, lotIds: pinnedSelectedIds, target: null },
+      `Unpinned ${lotCount(pinnedSelectedIds.length)}`,
+    ).then(result => {
+      if (result !== undefined) {
+        clearSelection();
+      }
+    });
+  };
   return (
     <section class="bm-panel bm-lots" ref={lotPanel} aria-busy={refreshing} inert={refreshing}>
       <div class="bm-line">
@@ -507,13 +584,128 @@ function BrandLots({
       )}
       {row.total > 0 && (
         <p class="muted">
-          Unresolved lots appear first. Assigning a brand pins it to just that lot.
+          Unresolved lots appear first. Assigning a brand pins it to just that lot. Shift-click
+          checkboxes to select a range.
         </p>
       )}
       {error && <p role="alert">{error}</p>}
       {row.total > 0 && !lots && !error && <p>Loading lots…</p>}
+      {lots && lots.length > 0 && (
+        <div class="bm-bulk">
+          <div class="bm-bulk-select">
+            <label class="bm-check-label">
+              <input
+                type="checkbox"
+                checked={allPageSelected || allUnresolved}
+                ref={element => {
+                  if (element) {
+                    element.indeterminate = somePageSelected && !allUnresolved;
+                  }
+                }}
+                onClick={() => {
+                  if (allPageSelected || allUnresolved) {
+                    clearSelection();
+                  } else {
+                    setPicked(new Set(lotIds));
+                    setAllUnresolved(false);
+                    setAnchor(undefined);
+                  }
+                }}
+              />
+              <span>{selectedCount ? `${count(selectedCount)} selected` : 'Select page'}</span>
+            </label>
+            {unresolvedIds.length > 0 && !allPageUnresolvedSelected && !allUnresolved && (
+              <button
+                class="btn-text"
+                onClick={() => {
+                  setPicked(new Set(unresolvedIds));
+                  setAllUnresolved(false);
+                  setAnchor(undefined);
+                  setBulkFinding(false);
+                }}
+              >
+                Unresolved ({count(unresolvedIds.length)})
+              </button>
+            )}
+            {selectedCount > 0 && (
+              <button class="btn-text" onClick={clearSelection}>
+                Clear
+              </button>
+            )}
+          </div>
+          {canExpandUnresolved && (
+            <div class="bm-bulk-banner">
+              {allUnresolved ? (
+                <>
+                  All {count(row.unresolved)} unresolved lots for “{source}” are selected.{' '}
+                  <button class="btn-text" onClick={() => setAllUnresolved(false)}>
+                    Only this page
+                  </button>
+                </>
+              ) : (
+                <>
+                  All {count(unresolvedIds.length)} unresolved lots on this page are selected.{' '}
+                  <button class="btn-text" onClick={() => setAllUnresolved(true)}>
+                    Select all {count(row.unresolved)} unresolved
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {selectedCount > 0 && (
+            <div class="bm-bulk-actions">
+              {bulkFinding ? (
+                <LotPicker
+                  brands={data.brands}
+                  done={target => {
+                    setBulkFinding(false);
+                    if (target) {
+                      assignSelected(target);
+                    }
+                  }}
+                />
+              ) : (
+                <>
+                  <span class="muted">Pin to:</span>
+                  {options.map(brand => (
+                    <button
+                      key={brand.id}
+                      class="btn btn-small"
+                      onClick={() => assignSelected(brand)}
+                    >
+                      {brand.display}
+                    </button>
+                  ))}
+                  <button class="btn btn-small btn-outline" onClick={() => setBulkFinding(true)}>
+                    Other brand…
+                  </button>
+                  {!allUnresolved && pinnedSelectedIds.length > 0 && (
+                    <button class="btn-text" onClick={unpinSelected}>
+                      Unpin ({count(pinnedSelectedIds.length)})
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {lots?.map(lot => (
-        <div class="bm-lot" key={lot.id}>
+        <div class={`bm-lot ${picked.has(lot.id) ? 'bm-lot-selected' : ''}`} key={lot.id}>
+          <label class="bm-check">
+            <input
+              type="checkbox"
+              aria-label={`Select lot ${lot.id}`}
+              checked={picked.has(lot.id)}
+              onClick={event => {
+                setAllUnresolved(false);
+                setPicked(current =>
+                  toggleLotSelection(current, lotIds, lot.id, anchor, event.shiftKey),
+                );
+                setAnchor(lot.id);
+              }}
+            />
+          </label>
           <a href={`${lot.open ? '/' : '/closed'}?lot=${lot.id}`} target="_blank" rel="noreferrer">
             {lot.thumb && <img src={`${CDN}/${lot.thumb}`} alt="" loading="lazy" />}
             <span>
@@ -533,7 +725,7 @@ function BrandLots({
                   setFinding(undefined);
                   if (target) {
                     void save(
-                      { action: 'pin', source, lotId: lot.id, target: target.id },
+                      { action: 'pin', source, lotIds: [lot.id], target: target.id },
                       `Pinned to ${target.display}`,
                     );
                   }
@@ -553,7 +745,7 @@ function BrandLots({
                       return;
                     }
                     void save(
-                      { action: 'pin', source, lotId: lot.id, target },
+                      { action: 'pin', source, lotIds: [lot.id], target },
                       `Pinned to ${byId.get(target)?.display}`,
                     );
                   }}
@@ -576,7 +768,7 @@ function BrandLots({
                         {
                           action: 'pin',
                           source,
-                          lotId: lot.id,
+                          lotIds: [lot.id],
                           target: lot.manual ? null : lot.target,
                         },
                         lot.manual ? 'Automatic matching restored' : 'Current brand pinned',

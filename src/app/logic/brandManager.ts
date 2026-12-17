@@ -147,3 +147,26 @@ export function brandMatches(brands: Brand[], query: string) {
     .toSorted((left, right) => left.display.length - right.display.length)
     .slice(0, 8);
 }
+
+export function toggleLotSelection(
+  current: ReadonlySet<number>,
+  ids: readonly number[],
+  id: number,
+  anchor: number | undefined,
+  shift: boolean,
+) {
+  const next = new Set(current);
+  const select = !current.has(id);
+  const start = shift && anchor !== undefined ? ids.indexOf(anchor) : -1;
+  const end = ids.indexOf(id);
+  const range =
+    start >= 0 && end >= 0 ? ids.slice(Math.min(start, end), Math.max(start, end) + 1) : [id];
+  for (const item of range) {
+    if (select) {
+      next.add(item);
+    } else {
+      next.delete(item);
+    }
+  }
+  return next;
+}

@@ -252,13 +252,71 @@
 .bm-lots {
   padding-bottom: 6px;
 }
+.bm-bulk {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--paper);
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
+.bm-bulk-select,
+.bm-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.bm-check,
+.bm-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  font-weight: 550;
+}
+.bm-check {
+  padding: 6px 2px;
+}
+.bm-check input,
+.bm-check-label input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.bm-bulk-banner {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--primary-soft);
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+.bm-bulk-banner .btn-text,
+.bm-bulk-actions .btn-text {
+  font-size: 12px;
+  padding: 0 4px;
+}
+.bm-bulk-actions .muted {
+  font-size: 12px;
+}
 .bm-lot {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(150px, 31%);
-  gap: 16px;
+  grid-template-columns: auto minmax(0, 1fr) minmax(150px, 31%);
+  gap: 12px 14px;
   align-items: center;
-  padding: 14px 0;
+  padding: 14px 8px;
+  margin: 0 -8px;
   border-top: 1px solid var(--line);
+  border-radius: 8px;
+}
+.bm-lot-selected {
+  background: var(--primary-soft);
 }
 .bm-lot a {
   display: flex;
@@ -377,10 +435,11 @@
     gap: 6px;
   }
   .bm-lot {
-    grid-template-columns: 1fr;
-    gap: 8px;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 10px;
   }
   .bm-assign {
+    grid-column: 2;
     display: flex;
     align-items: center;
     gap: 8px;

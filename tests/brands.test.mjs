@@ -8,9 +8,8 @@ import { createTestServer } from './vite.mjs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
-const { indexBrands, brandMatches, mappingChoices, spellingRow } = await vite.ssrLoadModule(
-  '/src/app/logic/brandManager.ts',
-);
+const { indexBrands, brandMatches, mappingChoices, spellingRow, toggleLotSelection } =
+  await vite.ssrLoadModule('/src/app/logic/brandManager.ts');
 
 const { lotBrands, lotModels, lotQuantities, lots } = await vite.ssrLoadModule(
   '/src/app/server/catalog.ts',
@@ -107,6 +106,18 @@ test('either duplicate can be kept, using the mapped spelling and its unpinned c
   data.aliases.pop();
   sources.pop();
   assert.deepEqual(choices(0), [forward]);
+});
+
+test('toggleLotSelection handles single clicks and shift-click ranges', () => {
+  const ids = [10, 20, 30, 40, 50];
+  let selected = toggleLotSelection(new Set(), ids, 20, undefined, false);
+  assert.deepEqual([...selected], [20]);
+  selected = toggleLotSelection(selected, ids, 40, 20, true);
+  assert.deepEqual([...selected], [20, 30, 40]);
+  selected = toggleLotSelection(selected, ids, 30, 40, true);
+  assert.deepEqual([...selected], [20]);
+  selected = toggleLotSelection(selected, ids, 50, 999, true);
+  assert.deepEqual([...selected], [20, 50]);
 });
 
 const lot = id => ({

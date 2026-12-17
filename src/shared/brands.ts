@@ -48,7 +48,8 @@ export type BrandEdit =
   | { action: 'rename'; target: number; name: string }
   | { action: 'create'; name: string; qualifier: string | null }
   | { action: 'rate'; target: number; rating: number | null; notes: string | null }
-  | { action: 'pin'; source: string; lotId: number; target: number | null }
+  | { action: 'pin'; source: string; lotIds: number[]; target: number | null }
+  | { action: 'pinUnresolved'; source: string; target: number }
   | { action: 'alias'; source: string; target: number | null }
   | ({ action: 'rule' } & BrandAlias & Patterns)
   | { action: 'removeRule'; id: number; source: string };

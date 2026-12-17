@@ -31,8 +31,9 @@ test('brand management protects edits, preserves original spellings and respects
   expect((await edit(rate)).status).toBe(200);
   expect((await edit({ ...rate, rating: 6 })).status).toBe(400);
   expect(await store.brandRatings()).toEqual([{ name: 'Acme', rating: 4 }]);
-  const pin = { action: 'pin', source, target, lotId: 2 };
+  const pin = { action: 'pin', source, target, lotIds: [2] };
   expect((await edit({ ...pin, source: 'Other' })).status).toBe(400);
+  expect((await edit({ ...pin, lotIds: [] })).status).toBe(400);
   const alias = { action: 'alias', source, target };
   expect((await edit(alias)).status).toBe(200);
   expect((await store.brandLots(source, 1))[1]).toMatchObject({ id: 2, manual: false, target });
@@ -97,6 +98,43 @@ test('brand manager splits ambiguous names with rules and rejects invalid patter
   expect(result[1]).toMatchObject({ id: 1, target });
   const id = (await store.brandDirectory()).rules[0]?.id;
   expect((await edit({ action: 'removeRule', source, id })).status).toBe(200);
+  expect((await store.brandDirectory()).sources[0]?.unresolved).toBe(2);
+});
+
+test('brand manager pins many lots at once and resolves all unresolved lots for a spelling', async () => {
+  const { store, send } = await setup();
+  await store.replaceAll([lot(1), lot(2), lot(3), lot(4)]);
+  const source = 'Halo';
+  for (const id of [1, 2, 3]) await store.saveLotDetail({ id, brand: source });
+  await store.saveLotDetail({ id: 4, brand: 'Other' });
+  const edit = (body: unknown) => send('PUT', '/api/brands', body);
+  const { id: lighting } = await (
+    await edit({ action: 'create', name: source, qualifier: 'Lighting' })
+  ).json();
+  const { id: baby } = await (
+    await edit({ action: 'create', name: source, qualifier: 'Baby' })
+  ).json();
+  expect((await store.brandDirectory()).sources[0]?.unresolved).toBe(3);
+
+  // Rejects atomically if any lot belongs to another spelling.
+  expect((await edit({ action: 'pin', source, lotIds: [1, 4], target: lighting })).status).toBe(
+    400,
+  );
+  expect((await store.brandDirectory()).sources[0]?.unresolved).toBe(3);
+
+  // Bulk pin a subset, then resolve all remaining unresolved lots in one call.
+  expect((await edit({ action: 'pin', source, lotIds: [1, 1], target: baby })).status).toBe(200);
+  expect((await edit({ action: 'pinUnresolved', source, target: lighting })).status).toBe(200);
+  expect((await edit({ action: 'pinUnresolved', source, target: lighting })).status).toBe(400);
+  const afterPin = await store.brandLots(source, 1);
+  expect(afterPin.map(item => [item.id, item.target, item.manual])).toEqual([
+    [3, lighting, true],
+    [2, lighting, true],
+    [1, baby, true],
+  ]);
+
+  // Bulk unpin restores automatic resolution (unresolved because qualified).
+  expect((await edit({ action: 'pin', source, lotIds: [2, 3], target: null })).status).toBe(200);
   expect((await store.brandDirectory()).sources[0]?.unresolved).toBe(2);
 });
 

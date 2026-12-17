@@ -26,8 +26,7 @@ export function parseBrandEdit(body: Record<string, unknown>): BrandEdit {
     }
     return value.trim();
   };
-  const id = (key: string) => {
-    const value = body[key];
+  const validId = (value: unknown, key: string) => {
     if (
       typeof value !== 'number' ||
       !Number.isSafeInteger(value) ||
@@ -38,6 +37,7 @@ export function parseBrandEdit(body: Record<string, unknown>): BrandEdit {
     }
     return value;
   };
+  const id = (key: string) => validId(body[key], key);
   const action = body['action'];
   if (action === 'rename') {
     return { action, target: id('target'), name: text('name', true) };
@@ -73,7 +73,15 @@ export function parseBrandEdit(body: Record<string, unknown>): BrandEdit {
     return { action, source, target };
   }
   if (action === 'pin') {
-    return { action, source, target, lotId: id('lotId') };
+    const raw = body['lotIds'];
+    if (!Array.isArray(raw) || !raw.length) {
+      throw new BrandInputError('Invalid lotIds');
+    }
+    const lotIds = Array.from(new Set(raw.map(item => validId(item, 'lotIds'))));
+    return { action, source, target, lotIds };
+  }
+  if (action === 'pinUnresolved') {
+    return { action, source, target: id('target') };
   }
   throw new BrandInputError('Unknown brand action');
 }
@@ -209,14 +217,25 @@ export class BrandManager extends DetailStore {
           );
         } else if (edit.action === 'pin') {
           if (
-            !(await this.run(
+            (await this.run(
               `UPDATE lot_details SET brand_id = $1, brand_manual = $1::bigint IS NOT NULL
-          WHERE lot_id = $2 AND brand_key(brand) = brand_key($3)`,
-              [edit.target, edit.lotId, edit.source],
+          WHERE lot_id = ANY($2::bigint[]) AND brand_key(brand) = brand_key($3)`,
+              [edit.target, edit.lotIds, edit.source],
+              tx,
+            )) !== edit.lotIds.length
+          ) {
+            throw new BrandInputError('Lot changed. Refresh the page.');
+          }
+        } else if (edit.action === 'pinUnresolved') {
+          if (
+            !(await this.run(
+              `UPDATE lot_details SET brand_id = $1, brand_manual = TRUE
+          WHERE brand_id IS NULL AND brand_key(brand) = brand_key($2)`,
+              [edit.target, edit.source],
               tx,
             ))
           ) {
-            throw new BrandInputError('Lot changed. Refresh the page.');
+            throw new BrandInputError('No unresolved lots left. Refresh the page.');
           }
         } else if (edit.action === 'removeRule') {
           await this.run(
