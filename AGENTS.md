@@ -127,6 +127,8 @@ committing.
   `regex_filter_view` joins live lot data to `regex_filter_cache`. PostgreSQL
   triggers recompute one word or one lot at a time, not on price changes.
   After matcher changes rebuild the cache with `UPDATE filter_words SET word = word`.
+- `bun scripts/query.ts` compares nonempty filter match sets using all rows
+  in `lots` and raw `lot_details.brand`, not the open-only cache.
 
 ## Architecture & conventions
 
