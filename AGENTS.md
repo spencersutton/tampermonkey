@@ -134,8 +134,9 @@ committing.
   `Refinements.tsx`; keep both bound to `sidebarFacets` and `view.brands`.
   Brand rating is a separate facet: `view.brandRatings` uses 0 for unrated
   or missing brands; `searchDetails` supplies the same ratings as the pills.
-- In `computeView`, “Lots I bid on” respects manual hides and “Show hidden lots”
-  but bypasses automatic filters like the other My lots views. Count hidden
+- In `computeView`, “Lots I bid on” and “Watchlist & bids” (`?mine=tracked`)
+  respect manual hides and “Show hidden lots”
+  but bypass automatic filters like the other My lots views. Count hidden
   bids in `excludedMatches` for the inline Show/Hide toggle, never as filtered.
 - Catalog `page` is cumulative (60 cards per page). Keep offscreen cards as
   measured `article[data-lot]` placeholders for scroll anchoring. `viewport.ts`

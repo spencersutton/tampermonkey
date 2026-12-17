@@ -182,7 +182,8 @@ function LotContent({
       const view = storedView.peek();
       if (
         !closed.peek() &&
-        ((unwatching && view.mine === 'watch') || (!unwatching && view.excludeWatchlisted))
+        ((unwatching && (view.mine === 'watch' || view.mine === 'tracked')) ||
+          (!unwatching && view.excludeWatchlisted))
       ) {
         advanceOrClose();
       }

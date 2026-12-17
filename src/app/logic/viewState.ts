@@ -90,6 +90,7 @@ type EndingId = keyof typeof ENDING;
 /** "My lots" filter options. */
 export const MINE = {
   '': { label: 'All lots', test: () => true },
+  tracked: { label: 'Watchlist & bids', test: lot => lot.is_watchlisted || hasBidOn(lot) },
   bid: { label: 'Lots I bid on', test: hasBidOn },
   leading: { label: 'I’m winning', test: l => Boolean(l.your_standing?.is_leading) },
   outbid: { label: 'I’m outbid', test: l => hasBidOn(l) && !l.your_standing?.is_leading },

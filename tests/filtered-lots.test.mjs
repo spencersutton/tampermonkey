@@ -542,6 +542,22 @@ test('Lots I bid on respects manual hides but keeps rule matches visible', () =>
   assert.equal(gridView.value.excludedMatches.total, 0);
 });
 
+test('Watchlist & bids shows each tracked lot once and respects manual hides', () => {
+  applySetting(KEYS.hidden, {});
+  lots.value = new Map([
+    [1, lot(1, 'Watched drill', { is_watchlisted: true })],
+    [2, lot(2, 'Bid only', { has_bid: true })],
+    [3, lot(3, 'Outbid', { your_standing: { is_leading: false, your_max_bid: 15 } })],
+    [4, lot(4, 'Other bids', { bid_count: 5 })],
+  ]);
+  setView(navFromUrl('?mine=tracked').view);
+  assert.deepEqual(ids().toSorted(), [1, 2, 3]);
+  updateLot(1, { has_bid: true });
+  assert.deepEqual(ids().toSorted(), [1, 2, 3]);
+  applySetting(KEYS.hidden, { 2: { ts: 1 } });
+  assert.deepEqual(ids().toSorted(), [1, 3]);
+});
+
 test('watchlist excludes bid-on lots even when the site watchlist flag remains set', () => {
   applySetting(KEYS.hidden, {});
   lots.value = new Map([
@@ -928,7 +944,7 @@ test('FiltersSection renders My lots as toggleable buttons that clear other filt
   const disabledBtns = mineButtons(false);
   assert.deepEqual(
     disabledBtns.map(b => b.props.children),
-    ['Lots I bid on', 'I’m winning', 'I’m outbid', 'Watchlist'],
+    ['Watchlist & bids', 'Lots I bid on', 'I’m winning', 'I’m outbid', 'Watchlist'],
   );
   assert.ok(disabledBtns.every(b => b.props.disabled));
 

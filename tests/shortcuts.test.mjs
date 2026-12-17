@@ -581,7 +581,7 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.deepEqual(nextAfterType, [2, 2, 2, 2]);
 });
 
-test('unwatchlisting in the lot modal advances only on the watchlist page', async t => {
+test('toggling watch in the lot modal advances when the lot leaves the view', async t => {
   const prevFetch = globalThis.fetch;
   globalThis.fetch = async () => ({
     ok: true,
@@ -707,6 +707,7 @@ test('unwatchlisting in the lot modal advances only on the watchlist page', asyn
   assert.deepEqual(moved, ['next', 'next']);
 
   // Last lot falls back to onPrev; only lot closes.
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, mine: 'tracked' });
   lots.value = new Map([[2, makeLot(2, true)]]);
   clickWatch(
     renderLotContent({
@@ -729,6 +730,7 @@ test('unwatchlisting in the lot modal advances only on the watchlist page', asyn
   assert.deepEqual(moved, ['next', 'next', 'prev', 'close']);
 
   // Adding to watchlist while on the watchlist page does not advance.
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, mine: 'watch' });
   lots.value = new Map([[3, makeLot(3, false)]]);
   clickWatch(
     renderLotContent({

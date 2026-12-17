@@ -52,7 +52,7 @@ export function computeView(
   const hasFilters = activeFilterCount(view) > 0;
   const showExcluded = includeExcluded && hasFilters;
   const isHiddenExcluded = (row: Row) =>
-    (!view.mine || view.mine === 'bid') && row.hidden && !ex.showHidden;
+    (!view.mine || view.mine === 'bid' || view.mine === 'tracked') && row.hidden && !ex.showHidden;
   const isFilteredExcluded = (row: Row) => !view.mine && Boolean(row.matched) && ex.removeFiltered;
   const isExcluded = (row: Row) =>
     !filteredOnly && (isHiddenExcluded(row) || isFilteredExcluded(row));
