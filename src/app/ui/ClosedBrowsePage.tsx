@@ -259,6 +259,9 @@ export function ClosedBrowsePage() {
           <a class="topbar-link" href="/brands">
             Brands
           </a>
+          <a class="topbar-link" href="/filters">
+            Filters
+          </a>
         </nav>
         <ClosedSearchBox
           query={filters.q}

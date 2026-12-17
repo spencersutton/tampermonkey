@@ -222,7 +222,12 @@ export function HideFilterSection({
 
   return (
     <section class="panel">
-      <h2>Hide &amp; filter</h2>
+      <div class="panel-head">
+        <h2>Hide &amp; filter</h2>
+        <a class="btn-text small" href="/filters">
+          Manage
+        </a>
+      </div>
       <button
         type="button"
         class={`btn-text ${filteredOnly.value ? 'on' : ''}`}
