@@ -5,7 +5,7 @@ import { log, Waker } from './log';
 import { ApiError, type SiteApi } from './site';
 import type { Store } from './store';
 
-export const DETAIL_PAUSE = Duration.from({ milliseconds: 500 }); // between detail requests
+export const DETAIL_PAUSE = Duration.from({ milliseconds: 100 }); // between detail requests
 const RETRY = Duration.from({ minutes: 15 }); // retry after a failure, with no pull to wake it
 const PROGRESS_EVERY = 10; // log progress every N detail requests during a pass
 
