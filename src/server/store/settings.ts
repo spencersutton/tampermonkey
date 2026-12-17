@@ -168,20 +168,22 @@ export class SettingsStore extends SessionStore {
     if (!rows.length) {
       return [];
     }
-    const typeRows = await this.all<{ category_id: string; type: string }>(
-      'SELECT category_id, type FROM custom_category_types ORDER BY category_id, type',
-      [],
-      q,
-    );
+    const [typeRows, attrRows] = await Promise.all([
+      this.all<{ category_id: string; type: string }>(
+        'SELECT category_id, type FROM custom_category_types ORDER BY category_id, type',
+        [],
+        q,
+      ),
+      this.all<{ category_id: string; attr: string }>(
+        'SELECT category_id, attr FROM custom_category_pinned_attrs ORDER BY category_id, attr',
+        [],
+        q,
+      ),
+    ]);
     const typesByCat = new Map<string, string[]>();
     for (const r of typeRows) {
       typesByCat.getOrInsertComputed(r.category_id, () => []).push(r.type);
     }
-    const attrRows = await this.all<{ category_id: string; attr: string }>(
-      'SELECT category_id, attr FROM custom_category_pinned_attrs ORDER BY category_id, attr',
-      [],
-      q,
-    );
     const attrsByCat = new Map<string, string[]>();
     for (const r of attrRows) {
       attrsByCat.getOrInsertComputed(r.category_id, () => []).push(r.attr);
@@ -323,20 +325,27 @@ export class SettingsStore extends SessionStore {
 
   /** The settings revision and every setting changed after `since`. */
   async settings(since = 0): Promise<{ rev: number; values: Record<string, unknown> }> {
-    const rev = await this.int('settingsRev');
+    const tables = Object.entries(this.tableSettings());
+    const meta = await this.getMetaMany(['settingsRev', ...tables.map(([, t]) => t.rev)]);
+    const rawRev = meta.get('settingsRev');
+    const rev = typeof rawRev === 'number' ? Math.trunc(rawRev) : 0;
     const from = since > rev ? 0 : since;
-    const rows = await this.all<{ key: string; value: string }>(
-      'SELECT key, value FROM settings WHERE rev > $1',
-      [from],
-    );
+    const changedTables = tables.filter(([, table]) => {
+      const keyRev = meta.get(table.rev);
+      return typeof keyRev === 'number' && Math.trunc(keyRev) > from;
+    });
+    const [rows, ...tableValues] = await Promise.all([
+      this.all<{ key: string; value: string }>(
+        'SELECT key, value FROM settings WHERE rev > $1',
+        [from],
+      ),
+      ...changedTables.map(([, table]) => table.read(this.sql)),
+    ]);
     const values: Record<string, unknown> = Object.fromEntries(
       rows.map(r => [r.key, JSON.parse(r.value)]),
     );
-    for (const [key, table] of Object.entries(this.tableSettings())) {
-      const keyRev = await this.tableRev(table.rev);
-      if (keyRev !== null && keyRev > from) {
-        values[key] = await table.read(this.sql);
-      }
+    for (const [index, [key]] of changedTables.entries()) {
+      values[key] = tableValues[index];
     }
     return { rev, values };
   }

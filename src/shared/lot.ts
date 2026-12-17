@@ -112,6 +112,22 @@ export function parseLotDescription(description: string | null | undefined): {
   return { description: text, quantity };
 }
 
+const endsAtCache = new Map<string, number>();
+
 /** When a lot ends, as epoch ms (NaN if it has no valid time). */
-export const endsAtMs = (lot: { ends_at?: Nullable<string> }): number =>
-  lot.ends_at ? Date.parse(lot.ends_at) : Number.NaN;
+export function endsAtMs(lot: { ends_at?: Nullable<string> }): number {
+  const raw = lot.ends_at;
+  if (!raw) {
+    return Number.NaN;
+  }
+  const hit = endsAtCache.get(raw);
+  if (hit !== undefined) {
+    return hit;
+  }
+  const ms = Date.parse(raw);
+  if (endsAtCache.size >= 20_000) {
+    endsAtCache.clear();
+  }
+  endsAtCache.set(raw, ms);
+  return ms;
+}

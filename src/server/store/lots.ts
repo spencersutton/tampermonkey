@@ -175,31 +175,36 @@ export class LotStore extends ItemStore {
       return lots;
     }
     const lotIds = [...lots.keys()];
-    for (const { id, ...im } of await this.all<LotImage & { id: string | number }>(
-      `SELECT lot_id AS id, position, thumb AS image_thumb, card AS image_card, large AS image_large
-        FROM lot_images WHERE lot_id = ANY($1::bigint[]) ORDER BY lot_id, position`,
-      [lotIds],
-      q,
-    )) {
+    const [imageRows, closeRows] = await Promise.all([
+      this.all<LotImage & { id: string | number }>(
+        `SELECT lot_id AS id, position, thumb AS image_thumb, card AS image_card, large AS image_large
+          FROM lot_images WHERE lot_id = ANY($1::bigint[]) ORDER BY lot_id, position`,
+        [lotIds],
+        q,
+      ),
+      this.all<{
+        lotId: string | number;
+        id: string | number;
+        price: number | null;
+        endsAt: string | number | null;
+        condition: string | null;
+        sold: boolean;
+        final: number;
+      }>(
+        `SELECT r.lot_id AS "lotId", c.id, c.current_price AS price, c.ends_at_ms AS "endsAt", k.label AS condition, c.sold, c.final
+          FROM lot_past_closes r
+          JOIN lots c ON c.id = r.closed_id AND NOT c.is_open
+          LEFT JOIN conditions k ON k.value = c.condition
+          WHERE r.lot_id = ANY($1::bigint[]) ORDER BY r.lot_id, r.rank`,
+        [lotIds],
+        q,
+      ),
+      this.annotateItems(lots.values(), q),
+    ]);
+    for (const { id, ...im } of imageRows) {
       lots.get(toInt(id))?.images.push(im);
     }
-    for (const c of await this.all<{
-      lotId: string | number;
-      id: string | number;
-      price: number | null;
-      endsAt: string | number | null;
-      condition: string | null;
-      sold: boolean;
-      final: number;
-    }>(
-      `SELECT r.lot_id AS "lotId", c.id, c.current_price AS price, c.ends_at_ms AS "endsAt", k.label AS condition, c.sold, c.final
-        FROM lot_past_closes r
-        JOIN lots c ON c.id = r.closed_id AND NOT c.is_open
-        LEFT JOIN conditions k ON k.value = c.condition
-        WHERE r.lot_id = ANY($1::bigint[]) ORDER BY r.lot_id, r.rank`,
-      [lotIds],
-      q,
-    )) {
+    for (const c of closeRows) {
       // price and endsAt are set on every closed lot (closedRow), though their columns are nullable.
       lots.get(toInt(c.lotId))?.pastCloses?.recent.push({
         id: toInt(c.id),
@@ -210,7 +215,6 @@ export class LotStore extends ItemStore {
         final: c.final === 1,
       });
     }
-    await this.annotateItems(lots.values(), q);
     return lots;
   }
 
@@ -396,12 +400,18 @@ export class LotStore extends ItemStore {
   async changes(since: number): Promise<CatalogChanges> {
     const seq = await this.int('seq');
     const from = since > seq ? 0 : since; // the client saw a newer (since reset) database: send everything
+    if (from === 0) {
+      const lots = (await this.load('l.seq > $1', [0])).values().toArray();
+      return { seq, lots, ids: lots.map(l => l.id) };
+    }
+    const [loaded, idRows] = await Promise.all([
+      this.load('l.seq > $1', [from]),
+      this.all<{ id: string | number }>('SELECT id FROM lots WHERE is_open ORDER BY id'),
+    ]);
     return {
       seq,
-      lots: (await this.load('l.seq > $1', [from])).values().toArray(),
-      ids: (
-        await this.all<{ id: string | number }>('SELECT id FROM lots WHERE is_open ORDER BY id')
-      ).map(r => toInt(r.id)),
+      lots: loaded.values().toArray(),
+      ids: idRows.map(r => toInt(r.id)),
     };
   }
 

@@ -148,22 +148,42 @@ export class ItemStore extends SettingsStore {
    */
   async annotateItems(lots: Iterable<Item>, q: Queryable = this.sql): Promise<void> {
     const list = [...lots];
+    if (!list.length) {
+      return;
+    }
     const ids = list.map(lot => lot.id).filter((id): id is number => typeof id === 'number');
-    if (ids.length) {
-      const rows = await this.all<{
-        lotId: string | number;
+    const [detailRows, index, attrRows] = await Promise.all([
+      ids.length
+        ? this.all<{
+            lotId: string | number;
+            brand: string | null;
+            model: string | null;
+            description: string | null;
+            quantity: number | null;
+            lotFee: number | null;
+          }>(
+            'SELECT lot_id AS "lotId", brand, model, description, quantity, lot_fee AS "lotFee" FROM resolved_lot_details WHERE lot_id = ANY($1::bigint[])',
+            [ids],
+            q,
+          )
+        : Promise.resolve([]),
+      this.typeIndex(q),
+      this.all<{
+        lotId: string | number | null;
         brand: string | null;
         model: string | null;
-        description: string | null;
-        quantity: number | null;
-        lotFee: number | null;
+        title: string | null;
+        name: string;
+        value: string;
       }>(
-        'SELECT lot_id AS "lotId", brand, model, description, quantity, lot_fee AS "lotFee" FROM resolved_lot_details WHERE lot_id = ANY($1::bigint[])',
-        [ids],
+        'SELECT lot_id AS "lotId", brand, model, title, name, value FROM manual_attrs ORDER BY id',
+        [],
         q,
-      );
+      ),
+    ]);
+    if (detailRows.length) {
       const byId = new Map(
-        rows.map(r => [
+        detailRows.map(r => [
           toInt(r.lotId),
           {
             brand: r.brand,
@@ -181,7 +201,6 @@ export class ItemStore extends SettingsStore {
         }
       }
     }
-    const index = await this.typeIndex(q);
     for (const lot of list) {
       const record = index.match(lot);
       if (record) {
@@ -190,25 +209,20 @@ export class ItemStore extends SettingsStore {
         delete lot.itemType;
       }
     }
-    await this.annotateManualAttrs(list, q);
+    this.applyManualAttrs(list, attrRows);
   }
 
-  private async annotateManualAttrs(list: Item[], q: Queryable): Promise<void> {
-    if (!list.length) {
-      return;
-    }
-    const rows = await this.all<{
+  private applyManualAttrs(
+    list: Item[],
+    rows: {
       lotId: string | number | null;
       brand: string | null;
       model: string | null;
       title: string | null;
       name: string;
       value: string;
-    }>(
-      'SELECT lot_id AS "lotId", brand, model, title, name, value FROM manual_attrs ORDER BY id',
-      [],
-      q,
-    );
+    }[],
+  ): void {
     if (!rows.length) {
       for (const lot of list) {
         delete lot.manualAttrs;

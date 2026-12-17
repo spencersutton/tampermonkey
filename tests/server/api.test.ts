@@ -225,6 +225,27 @@ describe('/api/catalog', () => {
     expect((await (await request('/api/catalog?since=bad')).json()).full).toBe(true);
   });
 
+  test('caches full replies as gzip and invalidates when seq or item types change', async () => {
+    const { request, store } = await setup();
+    await store.replaceAll([lot(1, 'Drill')]);
+    const gzRes = await request('/api/catalog', { headers: { 'Accept-Encoding': 'gzip' } });
+    expect(gzRes.headers.get('Content-Encoding')).toBe('gzip');
+    const first = JSON.parse(
+      new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await gzRes.arrayBuffer()))),
+    );
+    expect(first.seq).toBe(1);
+    expect(first.lots.map((l: Lot) => [l.id, l.current_price])).toEqual([[1, 0]]);
+
+    await store.replaceAll([lot(1, 'Drill', { current_price: 9 })]);
+    const afterPrice = await (await request('/api/catalog')).json();
+    expect(afterPrice.seq).toBe(2);
+    expect(afterPrice.lots[0].current_price).toBe(9);
+
+    await store.saveLotTypes([[lot(1, 'Drill'), 'power drill']], { manual: true });
+    const afterType = await (await request('/api/catalog')).json();
+    expect(afterType.lots[0].itemType).toBe('power drill');
+  });
+
   test('the Refresh button starts a pull only when one is allowed', async () => {
     const { post, store } = await setup();
     expect((await (await post('/api/pull')).json()).result).toBe('started');

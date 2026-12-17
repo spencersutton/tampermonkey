@@ -29,6 +29,7 @@ import { authReady, onAuthChange } from './auth';
 import {
   error,
   fetchedAt,
+  getBrandRatingRows,
   loaded,
   lotBrands,
   lotDescriptions,
@@ -36,10 +37,12 @@ import {
   lotQuantities,
   lots,
   progress,
+  setBrandRatings,
   syncMetadataFromCatalog,
   updateItemType,
   updateManualAttrs,
 } from './catalog';
+import { readCatalogCache, writeCatalogCache } from './catalogCache';
 import { observableSet } from './reactive';
 import { applySetting, DEFAULTS, getSetting, setSaveHook, type Key } from './settings';
 import { toast } from './toast';
@@ -119,6 +122,9 @@ export function applyCatalog(r: CatalogReply) {
   )) {
     notifyOutbid(lot);
   }
+  if (r.full || r.lots.length || r.ids) {
+    scheduleCacheSave();
+  }
 }
 
 /** Report a failed request in the status bar. Signals ignore unchanged values. */
@@ -141,9 +147,21 @@ function poll(): Promise<void> {
     clearTimeout(pollTimer);
     try {
       await authReady();
-      const r = await fetchCatalog(seq);
-      applyCatalog(r);
-      await loadSettings(r.settingsRev);
+      if (!settingsLoaded.peek()) {
+        const catalogDone = fetchCatalog(seq).then(r => {
+          applyCatalog(r);
+          return r;
+        });
+        const [r] = await Promise.all([catalogDone, loadSettings()]);
+        if (typeof r.settingsRev === 'number' && r.settingsRev > settingsRev) {
+          await loadSettings(r.settingsRev);
+        }
+        markSettingsReady();
+      } else {
+        const r = await fetchCatalog(seq);
+        applyCatalog(r);
+        await loadSettings(r.settingsRev);
+      }
     } catch (err) {
       setServerError(err);
     } finally {
@@ -292,6 +310,7 @@ function sendSettings(values: readonly (readonly [Key, unknown])[]): Promise<voi
             entries[index]!.base = value;
           }
         }
+        scheduleCacheSave();
       }
       batch(() => {
         for (const [index, [key, value]] of values.entries()) {
@@ -328,6 +347,33 @@ function sendSettings(values: readonly (readonly [Key, unknown])[]): Promise<voi
   return next;
 }
 
+const CACHE_SAVE_DELAY = Duration.from({ milliseconds: 500 });
+let cacheTimer: ReturnType<typeof setTimeout> | number | undefined;
+
+/** Debounced persistence of catalog + settings + brand ratings to IndexedDB. */
+function scheduleCacheSave() {
+  if (typeof indexedDB === 'undefined' || seq <= 0 || !settingsLoaded.peek()) {
+    return;
+  }
+  clearTimeout(cacheTimer);
+  cacheTimer = schedule(() => {
+    const settings: Record<string, unknown> = {};
+    for (const key of SERVER_KEYS) {
+      if (synced.has(key)) {
+        settings[key] = synced.get(key);
+      }
+    }
+    void writeCatalogCache({
+      seq,
+      fetchedAt: fetchedAt.peek(),
+      lots: [...lots.peek().values()],
+      settingsRev,
+      settings,
+      brandRatings: getBrandRatingRows(),
+    });
+  }, CACHE_SAVE_DELAY);
+}
+
 /**
  * Read shared settings from the server at startup, and pull incremental updates whenever another
  * device bumps `settingsRev`.
@@ -347,7 +393,7 @@ async function loadSettings(targetRev?: number) {
       settingsLoaded.value = true;
     });
     settingsRev = r.rev ?? 0;
-    markSettingsReady();
+    scheduleCacheSave();
     return;
   }
   if (typeof targetRev !== 'number' || targetRev === settingsRev) {
@@ -370,6 +416,47 @@ async function loadSettings(targetRev?: number) {
   if (toApply.length === updates.length) {
     settingsRev = r.rev ?? targetRev;
   }
+  scheduleCacheSave();
+}
+
+/** Hydrate memory from the last IndexedDB snapshot so reloads render immediately. */
+async function hydrateFromCache(): Promise<void> {
+  const cached = await readCatalogCache();
+  if (!cached || settingsLoaded.peek() || seq > 0) {
+    return;
+  }
+  const { brands, models, descriptions, quantities } = mergeLotDetails(
+    lotBrands.peek(),
+    lotModels.peek(),
+    lotDescriptions.peek(),
+    lotQuantities.peek(),
+    cached.lots,
+  );
+  const nextLots = new Map(cached.lots.map(lot => [lot.id, lot]));
+  const settingValues = SERVER_KEYS.map(
+    key => [key, Object.hasOwn(cached.settings, key) ? cached.settings[key] : DEFAULTS[key]] as const,
+  );
+  batch(() => {
+    if (cached.brandRatings.length && !getBrandRatingRows().length) {
+      setBrandRatings(cached.brandRatings);
+    }
+    fetchedAt.value = cached.fetchedAt;
+    lotBrands.value = brands;
+    lotModels.value = models;
+    lotDescriptions.value = descriptions;
+    lotQuantities.value = quantities;
+    lots.value = nextLots;
+    loaded.value = true;
+    for (const [key, value] of settingValues) {
+      synced.set(key, value);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      applySetting(key, value as never);
+    }
+    settingsLoaded.value = true;
+  });
+  seq = cached.seq;
+  settingsRev = cached.settingsRev;
+  markSettingsReady();
 }
 
 /** Start catalog polling and server-backed setting saves. */
@@ -389,5 +476,9 @@ export function startCatalog() {
   }
   // A new login (or logout) changes what the server's pulls will see; check in now.
   onAuthChange(() => void poll());
-  void poll();
+  if (typeof indexedDB !== 'undefined') {
+    void hydrateFromCache().finally(() => void poll());
+  } else {
+    void poll();
+  }
 }

@@ -1,7 +1,7 @@
 // Live updates over the site's own Centrifugo websocket. Like the site, we
 // subscribe only to the lots currently on screen (`lot:{id}`); when logged in,
 // the server also pushes this account's outbid/winning events.
-import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
+import { computed, effect, type ReadonlySignal } from '@preact/signals';
 import { Centrifuge, type SubscribedContext, type Subscription } from 'centrifuge';
 
 import { endsAtMs, type Standing } from '../../shared/lot';
@@ -10,7 +10,17 @@ import { notifyOutbid } from './alerts';
 import { fetchWsToken } from './api';
 import { isAuthenticated, onAuthChange } from './auth';
 import { bidPending } from './bid';
-import { getLot, invalidateDetail, loadDetail, loaded, updateLot } from './catalog';
+import {
+  getLot,
+  invalidateDetail,
+  liveState,
+  loadDetail,
+  loaded,
+  updateLot,
+  type LiveState,
+} from './catalog';
+
+export { liveState, type LiveState };
 
 /**
  * The tlx server's relay to the site's Centrifugo websocket, which only accepts the site's own
@@ -18,10 +28,6 @@ import { getLot, invalidateDetail, loadDetail, loaded, updateLot } from './catal
  */
 const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 
-export type LiveState = 'off' | 'connecting' | 'connected' | 'disconnected';
-
-/** Current connection state, shown in the status bar. */
-export const liveState = signal<LiveState>('off');
 /** Active `lot:{id}` channel subscriptions, by lot id. */
 const subs = new Map<number, Subscription>();
 /** How long the set of watched lots must settle before subscriptions change. */

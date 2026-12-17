@@ -22,6 +22,10 @@ export interface SyncProgress {
   total: number | null;
 }
 
+export type LiveState = 'off' | 'connecting' | 'connected' | 'disconnected';
+/** Current live-updates websocket connection state, shown in the status bar. */
+export const liveState = signal<LiveState>('off');
+
 /** First read from the server finished. */
 export const loaded = signal(false);
 /**
@@ -30,8 +34,12 @@ export const loaded = signal(false);
  */
 export const lots = signal(new Map<number, Lot>());
 export const brandRatings = signal(new Map<string, BrandRating['rating']>());
+let brandRatingRows: BrandRating[] = [];
+
+export const getBrandRatingRows = () => brandRatingRows;
 
 export function setBrandRatings(rows: BrandRating[]) {
+  brandRatingRows = rows;
   brandRatings.value = new Map(rows.map(({ name, rating }) => [identityKey(name), rating]));
 }
 

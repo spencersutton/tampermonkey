@@ -119,6 +119,18 @@ export class Db {
     return row ? JSON.parse(row.value) : null;
   }
 
+  async getMetaMany(keys: readonly string[], q: Queryable = this.sql): Promise<Map<string, unknown>> {
+    if (!keys.length) {
+      return new Map();
+    }
+    const rows = await this.all<{ key: string; value: string }>(
+      'SELECT key, value FROM meta WHERE key = ANY($1::text[])',
+      [[...keys]],
+      q,
+    );
+    return new Map(rows.map(r => [r.key, JSON.parse(r.value)]));
+  }
+
   async setMeta(key: string, value: unknown, q: Queryable = this.sql): Promise<void> {
     await this.run(
       'INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
@@ -167,5 +179,9 @@ export class Db {
 
   async settingsRev(): Promise<number> {
     return this.int('settingsRev');
+  }
+
+  async typesRev(): Promise<number> {
+    return this.int('typesRev');
   }
 }

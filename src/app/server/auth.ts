@@ -8,6 +8,7 @@
 import { computed, effect, signal, untracked } from '@preact/signals';
 
 import { ms, within } from '../../shared/time';
+import { clearCatalogCache } from './catalogCache';
 
 const CHECK_EVERY = Duration.from({ minutes: 5 });
 const FOCUS_MIN_GAP = Duration.from({ minutes: 1 });
@@ -115,7 +116,10 @@ export async function authedFetch(url: string, init: RequestInit = {}): Promise<
 }
 
 export const unlockApp = (password: string) => callMe('/api/app-login', { password });
-export const lockApp = () => callMe('/api/app-logout', {});
+export const lockApp = () => {
+  void clearCatalogCache();
+  return callMe('/api/app-logout', {});
+};
 export const logoutSite = () => callMe('/api/site-logout', {});
 
 export async function loginSite(email: string, password: string): Promise<void> {

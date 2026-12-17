@@ -4,7 +4,8 @@
 import 'temporal-polyfill/global';
 import './shared/monkeypatch';
 import './shared/globals';
-import { render } from 'preact';
+import { signal } from '@preact/signals';
+import { render, type ComponentType } from 'preact';
 
 import './app/ui/app.css';
 import { isClosedBrowsePath } from './app/logic/closedBrowse';
@@ -12,14 +13,10 @@ import { isFiltersPath } from './app/logic/filtersPage';
 import { fetchBrandRatings } from './app/server/api';
 import { appUnlocked, me, startAuth } from './app/server/auth';
 import { error, lots, setBrandRatings } from './app/server/catalog';
-import { startLiveWatch } from './app/server/live';
 import { setSetting } from './app/server/settings';
 import { settingsLoaded, settingsReady, startCatalog } from './app/server/source';
 import { App } from './app/ui/App';
 import { AppLock, LoginDialog } from './app/ui/Auth';
-import { BrandsPage } from './app/ui/BrandsPage';
-import { ClosedBrowsePage } from './app/ui/ClosedBrowsePage';
-import { FiltersPage } from './app/ui/FiltersPage';
 import { navFromUrl, startHistory } from './app/ui/history';
 import {
   closed,
@@ -36,6 +33,7 @@ import { KEYS } from './shared/keys';
 const isClosedPage = isClosedBrowsePath(location.pathname);
 const isBrandsPage = /^\/brands\/?$/.test(location.pathname);
 const isFiltersPage = isFiltersPath(location.pathname);
+const routePage = signal<ComponentType | null>(null);
 
 void appUnlocked
   .then(fetchBrandRatings)
@@ -46,10 +44,19 @@ void appUnlocked
 
 if (isBrandsPage) {
   document.title = 'Brands – TL Catalog';
+  void import('./app/ui/BrandsPage').then(m => {
+    routePage.value = m.BrandsPage;
+  });
 } else if (isClosedPage) {
   document.title = 'Closed Lots – TL Catalog';
+  void import('./app/ui/ClosedBrowsePage').then(m => {
+    routePage.value = m.ClosedBrowsePage;
+  });
 } else if (isFiltersPage) {
   document.title = 'Filters – TL Catalog';
+  void import('./app/ui/FiltersPage').then(m => {
+    routePage.value = m.FiltersPage;
+  });
   void appUnlocked.then(() => {
     startCatalog();
   });
@@ -87,7 +94,9 @@ if (isBrandsPage) {
     stop?.();
     startApp();
     startHistory();
-    startLiveWatch(onScreen, openId);
+    void import('./app/server/live').then(({ startLiveWatch }) => {
+      startLiveWatch(onScreen, openId);
+    });
   });
 }
 
@@ -99,13 +108,14 @@ function Root() {
   if (state.app.locked) {
     return <AppLock />;
   }
+  const Page = routePage.value;
   if (isBrandsPage) {
-    return <BrandsPage />;
+    return Page ? <Page /> : <p class="muted lock-page">Loading…</p>;
   }
   if (isClosedPage) {
     return (
       <>
-        <ClosedBrowsePage />
+        {Page ? <Page /> : <p class="muted lock-page">Loading…</p>}
         <LoginDialog />
       </>
     );
@@ -114,7 +124,7 @@ function Root() {
     return <p class="muted lock-page">{error.value || 'Loading settings…'}</p>;
   }
   if (isFiltersPage) {
-    return <FiltersPage />;
+    return Page ? <Page /> : <p class="muted lock-page">Loading…</p>;
   }
   return (
     <>

@@ -19,8 +19,16 @@ import {
   type ViewState,
 } from '../logic/viewState';
 import { isAuthenticated } from '../server/auth';
-import { error, fetchedAt, loaded, lots, progress, rev } from '../server/catalog';
-import { liveState, type LiveState } from '../server/live';
+import {
+  error,
+  fetchedAt,
+  liveState,
+  loaded,
+  lots,
+  progress,
+  rev,
+  type LiveState,
+} from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { getSetting, setSetting } from '../server/settings';
 import { nextPullAt, pullCatalog } from '../server/source';

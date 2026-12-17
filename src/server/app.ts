@@ -348,16 +348,88 @@ export function createApp(deps: Deps) {
     return json(await me(c));
   });
 
+  const metaInt = (map: Map<string, unknown>, key: string) => {
+    const v = map.get(key);
+    return typeof v === 'number' ? Math.trunc(v) : 0;
+  };
+  let fullLotsCache: { key: string; lotsJson: string } | null = null;
+  let fullReplyCache: {
+    key: string;
+    at: number;
+    json: string;
+    gz: Uint8Array<ArrayBuffer> | null;
+  } | null = null;
+  const FULL_REPLY_TTL_MS = 5_000;
+
   app.get('/api/catalog', async c => {
     const since = Math.max(0, Number.parseInt(c.req.query('since') ?? '0', 10) || 0);
-    const changes = await store.changes(since);
-    const full = since === 0 || since > changes.seq;
+    const metaMap = await store.getMetaMany(['seq', 'typesRev', 'settingsRev']);
+    const seq = metaInt(metaMap, 'seq');
+    const typesRev = metaInt(metaMap, 'typesRev');
+    const settingsRev = metaInt(metaMap, 'settingsRev');
+    const full = since === 0 || since > seq;
+    if (full) {
+      const st = await status();
+      const lotsKey = `${seq}:${typesRev}`;
+      const progressKey = st.progress ? `${st.progress.done}/${st.progress.total}` : '';
+      const replyKey = `${lotsKey}:${settingsRev}:${st.meta.fetchedAt ?? ''}:${st.nextPullAt}:${progressKey}:${st.error ?? ''}`;
+      const now = Date.now();
+      if (
+        !fullReplyCache ||
+        fullReplyCache.key !== replyKey ||
+        now - fullReplyCache.at > FULL_REPLY_TTL_MS
+      ) {
+        let loadedSeq = seq;
+        if (fullLotsCache?.key !== lotsKey) {
+          const changes = await store.changes(0);
+          loadedSeq = changes.seq;
+          fullLotsCache = {
+            key: `${loadedSeq}:${typesRev}`,
+            lotsJson: JSON.stringify(changes.lots),
+          };
+        }
+        const header = JSON.stringify({
+          seq: loadedSeq,
+          settingsRev,
+          full: true,
+          ids: null,
+          ...st,
+        });
+        fullReplyCache = {
+          key: replyKey,
+          at: now,
+          json: `${header.slice(0, -1)},"lots":${fullLotsCache.lotsJson}}`,
+          gz: null,
+        };
+      }
+      const acceptsGzip = /\bgzip\b/i.test(c.req.header('Accept-Encoding') ?? '');
+      if (acceptsGzip) {
+        fullReplyCache.gz ??= Bun.gzipSync(fullReplyCache.json);
+        return new Response(fullReplyCache.gz, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Encoding': 'gzip',
+            Vary: 'Accept-Encoding',
+          },
+        });
+      }
+      return new Response(fullReplyCache.json, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          Vary: 'Accept-Encoding',
+        },
+      });
+    }
+    const [changes, st] = await Promise.all([store.changes(since), status()]);
+    const isFull = since > changes.seq;
     return json({
       seq: changes.seq,
-      settingsRev: await store.settingsRev(),
-      full,
-      ids: full ? null : changes.ids,
-      ...(await status()),
+      settingsRev,
+      full: isFull,
+      ids: isFull ? null : changes.ids,
+      ...st,
       lots: changes.lots,
     });
   });
