@@ -622,12 +622,24 @@ BEGIN
 END;
 $fn$`;
 
+const CREATE_ITEM_TYPES_REV_FN_SQL = `CREATE OR REPLACE FUNCTION item_types_bump_rev() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+BEGIN
+  INSERT INTO meta (key, value) VALUES ('typesRev', '1')
+    ON CONFLICT (key) DO UPDATE
+    SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text;
+  RETURN NULL;
+END;
+$fn$`;
+
 export const CREATE_VIEWS_SQL = [
   CREATE_REGEX_FILTER_MATCHES_SQL,
   CREATE_ALL_LOTS_VIEW_SQL,
   CREATE_ALL_LOTS_VIEW_FN_SQL,
   CREATE_MANUAL_ATTRS_FN_SQL,
   CREATE_MANUAL_ATTRS_VIEW_FN_SQL,
+  CREATE_ITEM_TYPES_REV_FN_SQL,
   'CREATE OR REPLACE TRIGGER all_lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON all_lots_view FOR EACH ROW EXECUTE FUNCTION all_lots_view_dml()',
   'CREATE OR REPLACE TRIGGER manual_attrs_touch_lots_trg AFTER INSERT OR UPDATE OR DELETE ON manual_attrs FOR EACH ROW EXECUTE FUNCTION manual_attrs_touch_lots()',
+  'CREATE OR REPLACE TRIGGER item_types_bump_rev_trg AFTER INSERT OR UPDATE OR DELETE ON item_types FOR EACH STATEMENT EXECUTE FUNCTION item_types_bump_rev()',
 ];

@@ -20,23 +20,31 @@ export interface Item {
 }
 
 export class ItemStore extends SettingsStore {
-  // Indexes rebuilt only after their tables change (this process makes every change).
-  private typeIndexCache: ItemTypeIndex | null = null;
-  private closedTypesCache: { rev: number; byType: Map<string, number[]> } | null = null;
+  // Cached by `typesRev` (bumped by trigger on `item_types`) and `closedRev`, so external SQL edits
+  // invalidate both caches automatically.
+  private typeIndexCache: { rev: number; index: ItemTypeIndex } | null = null;
+  private closedTypesCache: {
+    rev: number;
+    typesRev: number;
+    byType: Map<string, number[]>;
+  } | null = null;
 
   protected async typeIndex(q: Queryable = this.sql): Promise<ItemTypeIndex> {
-    if (!this.typeIndexCache) {
-      const rows = await this.all<{
-        brand: string | null;
-        model: string | null;
-        title: string | null;
-        type: string;
-        at: number;
-        manual: boolean;
-      }>('SELECT brand, model, title, type, at, manual FROM item_types', [], q);
-      this.typeIndexCache = new ItemTypeIndex(rows);
+    const rev = await this.int('typesRev', q);
+    if (this.typeIndexCache?.rev === rev) {
+      return this.typeIndexCache.index;
     }
-    return this.typeIndexCache;
+    const rows = await this.all<{
+      brand: string | null;
+      model: string | null;
+      title: string | null;
+      type: string;
+      at: number;
+      manual: boolean;
+    }>('SELECT brand, model, title, type, at, manual FROM item_types', [], q);
+    const index = new ItemTypeIndex(rows);
+    this.typeIndexCache = { rev, index };
+    return index;
   }
 
   protected changedTypes() {
@@ -44,10 +52,11 @@ export class ItemStore extends SettingsStore {
     this.closedTypesCache = null;
   }
 
-  /** Archived lot IDs by lowercase item type, cached by `closedRev` and `item_types`. */
+  /** Archived lot IDs by lowercase item type, cached by `closedRev` and `typesRev`. */
   protected async closedIdsByType(q: Queryable = this.sql): Promise<Map<string, number[]>> {
     const rev = await this.int('closedRev', q);
-    if (this.closedTypesCache?.rev === rev) {
+    const typesRev = await this.int('typesRev', q);
+    if (this.closedTypesCache?.rev === rev && this.closedTypesCache.typesRev === typesRev) {
       return this.closedTypesCache.byType;
     }
     const index = await this.typeIndex(q);
@@ -68,7 +77,7 @@ export class ItemStore extends SettingsStore {
         byType.getOrInsertComputed(match.type.toLowerCase(), () => []).push(toInt(r.id));
       }
     }
-    this.closedTypesCache = { rev, byType };
+    this.closedTypesCache = { rev, typesRev, byType };
     return byType;
   }
 

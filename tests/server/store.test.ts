@@ -970,4 +970,33 @@ describe('combined lots table and editable views', () => {
     await store.sql.unsafe('DELETE FROM all_lots_view WHERE id = 2');
     expect(await store.closedLot(2)).toBeNull();
   });
+
+  test('external SQL edits to item_types invalidate cached open and closed type indexes', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([
+      rawLot({ id: 1, title: 'Cordless Drill' }),
+      rawLot({ id: 2, title: 'Cordless Drill' }),
+    ]);
+    await store.replaceAll([rawLot({ id: 1, title: 'Cordless Drill' })]);
+    await store.finishClose(
+      2,
+      rawLot({ id: 2, title: 'Cordless Drill', status: 'sold', bid_count: 1 }),
+    );
+    await store.saveLotTypes([[rawLot({ id: 1, title: 'Cordless Drill' }), 'rotary tool']]);
+
+    // Warm both typeIndexCache and closedTypesCache (search term only matches item_type, not title).
+    expect((await store.lot(1))?.itemType).toBe('rotary tool');
+    expect((await store.browseClosedLots({ q: 'rotary' })).items.map(l => l.id)).toEqual([2]);
+
+    // Direct SQL update bypasses Store.changedTypes(), relying on the item_types trigger.
+    await store.sql`UPDATE item_types SET type = 'impact driver' WHERE title = 'Cordless Drill'`;
+    expect((await store.lot(1))?.itemType).toBe('impact driver');
+    expect((await store.browseClosedLots({ q: 'rotary' })).items).toEqual([]);
+    expect((await store.browseClosedLots({ q: 'impact' })).items.map(l => l.id)).toEqual([2]);
+
+    // Direct SQL delete also invalidates both caches.
+    await store.sql`DELETE FROM item_types WHERE title = 'Cordless Drill'`;
+    expect((await store.lot(1))?.itemType).toBeUndefined();
+    expect((await store.browseClosedLots({ q: 'impact' })).items).toEqual([]);
+  });
 });
