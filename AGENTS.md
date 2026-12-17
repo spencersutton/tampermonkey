@@ -191,8 +191,8 @@ committing.
   (lots travel as JSON and are compared with `dequal`), copying with spreads.
   Server tests build complete lots with `rawLot()` from `tests/raw-lot.mjs`.
 - The `src/shared/monkeypatch.ts` prototype helpers are installed only by entry
-  points (`src/webGlobals.ts` as the first module script in `web/index.html` so
-  code-split chunks never evaluate before globals are installed,
+  points (`src/web.tsx`, which dynamically imports `src/webMain.tsx` so
+  code-split chunks never evaluate before globals are installed;
   `src/server/main.ts`, scripts), `tests/vite.mjs` and the Bun test preload in
   `bunfig.toml`; don't import it from other modules.
 - `Duration` and `Instant` are globals (aliases of `Temporal.Duration` /
