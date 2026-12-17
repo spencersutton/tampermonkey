@@ -75,28 +75,6 @@ export function isAncestorOrSelf(
   return false;
 }
 
-/** Direct valid parent value of a custom category, or null if top-level / site / orphan / cyclic. */
-export function categoryParent(
-  value: string,
-  customCategories: readonly CustomCategory[],
-): string | null {
-  if (!isCustomCategory(value)) {
-    return null;
-  }
-  const byValue = categoriesByValue(customCategories);
-  const parent = byValue.get(value)?.parent;
-  if (!parent) {
-    return null;
-  }
-  if (!isCustomCategory(parent)) {
-    return parent;
-  }
-  if (!byValue.has(parent) || isAncestorOrSelf(parent, value, v => byValue.get(v)?.parent)) {
-    return null;
-  }
-  return parent;
-}
-
 export interface CompiledCategories {
   byType: Map<string, number>; // item type -> original index of the alphabetically first matching category
   byValue: Map<string, CustomCategory>;

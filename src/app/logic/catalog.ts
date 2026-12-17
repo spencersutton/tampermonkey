@@ -55,64 +55,6 @@ export function mergeCatalogLots(
   return next;
 }
 
-/**
- * Merge brand, model, description and quantity fields from catalog lots into the detail caches,
- * preserving existing map references when no entry changes.
- */
-export function mergeLotDetails(
-  curBrands: ReadonlyMap<number, string | null>,
-  curModels: ReadonlyMap<number, string | null>,
-  curDescriptions: ReadonlyMap<number, string | null>,
-  curQuantities: ReadonlyMap<number, number | null>,
-  incoming: Lot[],
-): {
-  brands: ReadonlyMap<number, string | null>;
-  models: ReadonlyMap<number, string | null>;
-  descriptions: ReadonlyMap<number, string | null>;
-  quantities: ReadonlyMap<number, number | null>;
-} {
-  let brands: Map<number, string | null> | null = null;
-  let models: Map<number, string | null> | null = null;
-  let descriptions: Map<number, string | null> | null = null;
-  let quantities: Map<number, number | null> | null = null;
-  for (const lot of incoming) {
-    if (lot.brand !== undefined) {
-      const next = lot.brand?.trim() || null;
-      const cur = brands ?? curBrands;
-      if (!cur.has(lot.id) || cur.get(lot.id) !== next) {
-        (brands ??= new Map(curBrands)).set(lot.id, next);
-      }
-    }
-    if (lot.model !== undefined) {
-      const next = lot.model?.trim() || null;
-      const cur = models ?? curModels;
-      if (!cur.has(lot.id) || cur.get(lot.id) !== next) {
-        (models ??= new Map(curModels)).set(lot.id, next);
-      }
-    }
-    if (lot.description !== undefined) {
-      const next = lot.description?.trim() || null;
-      const cur = descriptions ?? curDescriptions;
-      if (!cur.has(lot.id) || cur.get(lot.id) !== next) {
-        (descriptions ??= new Map(curDescriptions)).set(lot.id, next);
-      }
-    }
-    if (lot.quantity !== undefined) {
-      const next = lot.quantity ?? null;
-      const cur = quantities ?? curQuantities;
-      if (!cur.has(lot.id) || cur.get(lot.id) !== next) {
-        (quantities ??= new Map(curQuantities)).set(lot.id, next);
-      }
-    }
-  }
-  return {
-    brands: brands ?? curBrands,
-    models: models ?? curModels,
-    descriptions: descriptions ?? curDescriptions,
-    quantities: quantities ?? curQuantities,
-  };
-}
-
 /** Median of a list of prices. */
 const median = (xs: number[]) => {
   const s = xs.sortBy(x => x);

@@ -257,38 +257,45 @@ describe('/api/catalog', () => {
 });
 
 describe('/api/settings', () => {
+  async function checkSetting(
+    send: Awaited<ReturnType<typeof setup>>['send'],
+    key: string,
+    input: unknown,
+    expected: unknown,
+    invalid: unknown[],
+  ) {
+    const save = (value: unknown) =>
+      send('PUT', '/api/settings', { patches: { [key]: { value } } });
+    const reply = { rev: 1, values: { [key]: expected } };
+    expect(await (await save(input)).json()).toEqual(reply);
+    for (const value of invalid) {
+      expect((await save(value)).status).toBe(400);
+    }
+    expect(await (await send('GET', '/api/settings')).json()).toEqual(reply);
+  }
+
   test('settings are saved by key and read back with the revision', async () => {
     const { request, send } = await setup();
-    expect(await (await send('PUT', '/api/settings/tlxSyncMinutes', { value: 2 })).json()).toEqual({
-      rev: 1,
-    });
+    const save = (patches: unknown) => send('PUT', '/api/settings', { patches });
+    await save({ tlxSyncMinutes: { value: 2 } });
     expect(await (await request('/api/settings')).json()).toEqual({
       rev: 1,
       values: { tlxSyncMinutes: 2 },
     });
-    expect(await (await request('/api/settings?since=1')).json()).toEqual({
-      rev: 1,
-      values: {},
-    });
+    expect(await (await request('/api/settings?since=1')).json()).toEqual({ rev: 1, values: {} });
     expect((await (await request('/api/catalog')).json()).settingsRev).toBe(1);
-    expect((await send('PUT', '/api/settings/bad-key', { value: 1 })).status).toBe(400);
-    expect((await send('PUT', '/api/settings/x', { other: 1 })).status).toBe(400);
+    expect((await save({ x: { other: 1 } })).status).toBe(400);
   });
 
   test('patches merge into the saved value, and are validated after merging', async () => {
     const { send } = await setup();
-    await send('PUT', '/api/settings/filterWords', { value: ['saw', 'drill'] });
-    const res = await send('PUT', '/api/settings/filterWords', {
-      patch: { put: [['bit', 'bit']], remove: ['saw'] },
-    });
-    expect(await res.json()).toEqual({ rev: 2, value: ['bit', 'drill'] });
-    expect(
-      (await send('PUT', '/api/settings/filterWords', { patch: { put: [['x', 1]], remove: [] } }))
-        .status,
-    ).toBe(400);
-    expect((await send('PUT', '/api/settings/filterWords', { patch: { put: 1 } })).status).toBe(
-      400,
-    );
+    const save = (filterWords: unknown) =>
+      send('PUT', '/api/settings', { patches: { filterWords } });
+    await save({ value: ['saw', 'drill'] });
+    const res = await save({ put: [['bit', 'bit']], remove: ['saw'] });
+    expect(await res.json()).toEqual({ rev: 2, values: { filterWords: ['bit', 'drill'] } });
+    expect((await save({ put: [['x', 1]], remove: [] })).status).toBe(400);
+    expect((await save({ put: 1 })).status).toBe(400);
   });
 
   test('several settings save together under one revision, validated as a whole', async () => {
@@ -317,65 +324,27 @@ describe('/api/settings', () => {
     });
   });
 
-  test('filterWords validates an array of strings and persists to filter_words', async () => {
-    const { request, send, store } = await setup();
-    expect(
-      await (
-        await send('PUT', '/api/settings/filterWords', { value: ['saw', 'Drill\\S+'] })
-      ).json(),
-    ).toEqual({ rev: 1 });
-    expect(await (await request('/api/settings')).json()).toEqual({
-      rev: 1,
-      values: { filterWords: ['Drill\\S+', 'saw'] },
+  for (const [key, input, expected] of [
+    ['filterWords', ['saw', 'Drill\\S+'], ['Drill\\S+', 'saw']],
+    ['filterTypes', ['saw', 'drill'], ['drill', 'saw']],
+  ] as const) {
+    test(`${key} validates an array of strings and persists sorted values`, async () => {
+      const { store, send } = await setup();
+      await checkSetting(send, key, input, expected, ['drill', [1]]);
+      expect(await store[key]()).toEqual([...expected]);
     });
-    expect(await store.filterWords()).toEqual(['Drill\\S+', 'saw']);
-    expect((await send('PUT', '/api/settings/filterWords', { value: 'drill' })).status).toBe(400);
-    expect((await send('PUT', '/api/settings/filterWords', { value: [1] })).status).toBe(400);
-  });
-
-  test('filterTypes validates an array of strings and persists to filter_types', async () => {
-    const { request, send, store } = await setup();
-    expect(
-      await (await send('PUT', '/api/settings/filterTypes', { value: ['saw', 'drill'] })).json(),
-    ).toEqual({ rev: 1 });
-    expect(await (await request('/api/settings')).json()).toEqual({
-      rev: 1,
-      values: { filterTypes: ['drill', 'saw'] },
-    });
-    expect(await store.filterTypes()).toEqual(['drill', 'saw']);
-    expect((await send('PUT', '/api/settings/filterTypes', { value: 'drill' })).status).toBe(400);
-    expect((await send('PUT', '/api/settings/filterTypes', { value: [1] })).status).toBe(400);
-  });
+  }
 
   test('hiddenLots validates its shape and persists to hidden_lots', async () => {
-    const { request, send, store } = await setup();
+    const { send, store } = await setup();
     await store.replaceAll([lot(55)]);
-    const sample = {
-      '55': { ts: 1_795_471_903_166 },
-    };
-    expect(await (await send('PUT', '/api/settings/hiddenLots', { value: sample })).json()).toEqual(
-      { rev: 1 },
-    );
-    expect(await (await request('/api/settings')).json()).toEqual({
-      rev: 1,
-      values: { hiddenLots: sample },
-    });
+    const sample = { '55': { ts: 1_795_471_903_166 } };
+    await checkSetting(send, 'hiddenLots', sample, sample, [[], { bad: { ts: 1 } }, { '55': {} }]);
     expect(await store.hiddenLots()).toEqual(sample);
-    expect((await send('PUT', '/api/settings/hiddenLots', { value: [] })).status).toBe(400);
-    expect(
-      (
-        await send('PUT', '/api/settings/hiddenLots', {
-          value: { bad: { ts: 1 } },
-        })
-      ).status,
-    ).toBe(400);
-    expect((await send('PUT', '/api/settings/hiddenLots', { value: { '55': {} } })).status).toBe(
-      400,
-    );
   });
 
   test('customCategories validates its shape and persists to custom_categories tables', async () => {
-    const { request, send, store } = await setup();
+    const { send, store } = await setup();
     const sample = [
       {
         id: 'drills',
@@ -385,35 +354,13 @@ describe('/api/settings', () => {
         pinnedAttrs: ['voltage'],
       },
     ];
-    expect(
-      await (await send('PUT', '/api/settings/tlxCustomCategories', { value: sample })).json(),
-    ).toEqual({ rev: 1 });
-    expect(await (await request('/api/settings')).json()).toEqual({
-      rev: 1,
-      values: { tlxCustomCategories: sample },
-    });
+    await checkSetting(send, 'tlxCustomCategories', sample, sample, [
+      {},
+      [{ name: '', types: [] }],
+      [{ name: 'Drills', types: 'drill' }],
+      [{ name: 'Drills', types: [], pinnedAttrs: [1] }],
+    ]);
     expect(await store.customCategories()).toEqual(sample);
-    expect((await send('PUT', '/api/settings/tlxCustomCategories', { value: {} })).status).toBe(
-      400,
-    );
-    expect(
-      (await send('PUT', '/api/settings/tlxCustomCategories', { value: [{ name: '', types: [] }] }))
-        .status,
-    ).toBe(400);
-    expect(
-      (
-        await send('PUT', '/api/settings/tlxCustomCategories', {
-          value: [{ name: 'Drills', types: 'drill' }],
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await send('PUT', '/api/settings/tlxCustomCategories', {
-          value: [{ name: 'Drills', types: [], pinnedAttrs: [1] }],
-        })
-      ).status,
-    ).toBe(400);
   });
 });
 

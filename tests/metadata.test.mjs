@@ -189,6 +189,17 @@ test('catalog updates sync cached metadata and keep DB static fields over newer 
   });
 });
 
+test('partial catalog edits preserve missing fields and clear explicit nulls in both caches', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ metadata: saved }));
+  await loadMetadata(lot(109));
+  const descriptions = lotDescriptions.peek();
+  syncMetadataFromCatalog([{ id: 109, brand: null, quantity: 2 }]);
+  assert.deepEqual(cachedMetadata(109), { ...saved, brand: null, quantity: 2 });
+  assert.equal(lotBrands.peek().get(109), null);
+  assert.equal(lotQuantities.peek().get(109), 2);
+  assert.equal(lotDescriptions.peek(), descriptions);
+});
+
 test('metadata errors are explicit, retryable, and do not erase saved details after a live refresh failure', async t => {
   let failCache = true;
   t.mock.method(globalThis, 'fetch', async url => {

@@ -31,7 +31,7 @@ describe('guards', () => {
 
   test('state-changing requests need X-TLX-Client', async () => {
     const { request, post } = await setup();
-    expect((await request('/api/settings/x', { method: 'PUT', body: '{}' })).status).toBe(403);
+    expect((await request('/api/settings', { method: 'PUT', body: '{}' })).status).toBe(403);
     expect((await post('/api/pull')).status).toBe(200);
   });
 
@@ -458,7 +458,7 @@ describe('/backend proxy', () => {
 describe('requests', () => {
   test('oversized bodies are refused', async () => {
     const { request, store } = await setup();
-    const res = await request('/api/settings/x', {
+    const res = await request('/api/settings', {
       method: 'PUT',
       headers: { 'X-TLX-Client': '1' },
       body: JSON.stringify({ value: 'x'.repeat(4 * 1024 * 1024) }),
@@ -470,13 +470,13 @@ describe('requests', () => {
 
   test('bad JSON is a 400, and unknown API paths a 404', async () => {
     const { request, send } = await setup();
-    const res = await request('/api/settings/x', {
+    const res = await request('/api/settings', {
       method: 'PUT',
       headers: { 'X-TLX-Client': '1' },
       body: '{',
     });
     expect(res.status).toBe(400);
-    expect((await send('PUT', '/api/settings/x', [1])).status).toBe(400);
+    expect((await send('PUT', '/api/settings', [1])).status).toBe(400);
     expect((await request('/api/nope')).status).toBe(404);
   });
 });

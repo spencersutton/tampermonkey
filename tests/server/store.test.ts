@@ -393,7 +393,7 @@ describe('settings and sessions', () => {
     const revs = await Promise.all([
       store.putSetting('a', 1),
       store.putSetting(KEYS.words, ['saw']),
-      store.patchSetting(KEYS.filterTypes, { put: [['drill', 'drill']], remove: [] }),
+      store.patchSettings([[KEYS.filterTypes, { put: [['drill', 'drill']], remove: [] }]]),
       store.putSetting('b', 2),
     ]);
     const numbers = revs.map(r => (typeof r === 'number' ? r : r.rev));
@@ -408,23 +408,28 @@ describe('settings and sessions', () => {
     await store.putSetting(KEYS.hidden, { 1: { ts: 1 }, 2: { ts: 2 } });
     // Two devices that both saw lots 1 and 2 hidden: one unhides 1, the other hides 3.
     const [a, b] = await Promise.all([
-      store.patchSetting(KEYS.hidden, { put: [], remove: ['1'] }),
-      store.patchSetting(KEYS.hidden, {
-        put: [
-          ['3', { ts: 3 }],
-          ['99', { ts: 9 }],
+      store.patchSettings([[KEYS.hidden, { put: [], remove: ['1'] }]]),
+      store.patchSettings([
+        [
+          KEYS.hidden,
+          {
+            put: [
+              ['3', { ts: 3 }],
+              ['99', { ts: 9 }],
+            ],
+            remove: [],
+          },
         ],
-        remove: [],
-      }),
+      ]),
     ]);
-    expect(a.value).toEqual({ 2: { ts: 2 } });
-    expect(b.value).toEqual({ 2: { ts: 2 }, 3: { ts: 3 } }); // 99 isn't an open lot
+    expect(a.values[KEYS.hidden]).toEqual({ 2: { ts: 2 } });
+    expect(b.values[KEYS.hidden]).toEqual({ 2: { ts: 2 }, 3: { ts: 3 } }); // 99 isn't an open lot
     expect(await store.hiddenLots()).toEqual({ 2: { ts: 2 }, 3: { ts: 3 } });
     expect(b.rev).toBe(a.rev + 1);
     let checked: unknown;
     await expect(
-      store.patchSetting(KEYS.words, { value: 'bad' }, v => {
-        checked = v;
+      store.patchSettings([[KEYS.words, { value: 'bad' }]], (_, value) => {
+        checked = value;
         throw new Error('rejected');
       }),
     ).rejects.toThrow('rejected');

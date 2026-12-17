@@ -36,7 +36,6 @@ import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 //     GET  /api/lot-metadata?id=N   saved item details, without asking the site
 //     GET  /api/settings          every synced setting, with the revision
 //     PUT  /api/settings          {"patches": {"<key>": patch, ...}} merged in one transaction under one revision
-//     PUT  /api/settings/<key>    {"patch": ...} merged into the current value (src/shared/settingPatch.ts), or {"value": ...} to replace it
 //     PUT  /api/item-type         {"lotId", "itemType"}; correct every listing of the same item; replies with their lotIds
 //     POST /api/item-type/regenerate {"lotId"}; ask the LLM to regenerate one lot's item type; replies with their lotIds
 //     GET  /api/history?id=N      closed lots matching item N, most recent first
@@ -493,29 +492,6 @@ export function createApp(deps: Deps) {
       entries.push([key, patch]);
     }
     return json(await store.patchSettings(entries, checkSetting));
-  });
-  app.put('/api/settings/:key', async c => {
-    const key = c.req.param('key');
-    if (!SETTING_KEY.test(key)) {
-      throw new BadRequest(`Bad setting key '${key}'`);
-    }
-    const body = await readJson(c.req.raw);
-    const check = (value: unknown) => checkSetting(key, value);
-    // A patch merges into the current value; a plain value replaces it.
-    const patch = body['patch'];
-    if (patch !== undefined) {
-      if (!isSettingPatch(patch)) {
-        throw new BadRequest(
-          'Expected {"patch": {"value": ...} or {"put": [[id, item]], "remove": [id]}}',
-        );
-      }
-      return json(await store.patchSetting(key, patch, check));
-    }
-    if (!('value' in body)) {
-      throw new BadRequest('Expected {"value": ...} or {"patch": ...}');
-    }
-    check(body['value']);
-    return json({ rev: await store.putSetting(key, body['value']) });
   });
   app.get('/api/history', async c => {
     const id = integer(c.req.query('id'));

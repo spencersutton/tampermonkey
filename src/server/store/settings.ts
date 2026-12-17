@@ -366,26 +366,7 @@ export class SettingsStore extends SessionStore {
 
   /** Replace a setting's whole value and return the new settings revision. */
   async putSetting(key: string, value: unknown): Promise<number> {
-    return this.serializeSettings(() =>
-      this.tx(async tx => {
-        const rev = await this.nextCounter('settingsRev', tx);
-        await this.writeSetting(key, value, rev, tx);
-        return rev;
-      }),
-    );
-  }
-
-  /**
-   * Apply a change to a setting's current value (see src/shared/settingPatch.ts), after `check`
-   * accepts the result. Returns the new settings revision and the value as saved.
-   */
-  async patchSetting(
-    key: string,
-    patch: SettingPatch,
-    check: (value: unknown) => void = () => {},
-  ): Promise<{ rev: number; value: unknown }> {
-    const { rev, values } = await this.patchSettings([[key, patch]], (_, value) => check(value));
-    return { rev, value: values[key] };
+    return (await this.patchSettings([[key, { value }]])).rev;
   }
 
   /**

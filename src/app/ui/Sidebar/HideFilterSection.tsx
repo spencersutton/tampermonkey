@@ -4,11 +4,13 @@ import { compileFilter, countFilterMatches } from '../../../shared/filters';
 import * as format from '../../../shared/format';
 import { KEYS, lotHref } from '../../../shared/keys';
 import { endsAtMs } from '../../../shared/lot';
+import { parseTypeInput } from '../../logic/filtersPage';
 import { lots } from '../../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../../server/reactive';
 import { useSetting } from '../../server/settings';
 import { openHandler } from '../dom';
 import { Icon } from '../icons';
+import { PatternText } from '../PatternText';
 import {
   filteredOnly,
   filteredPattern,
@@ -20,19 +22,6 @@ import {
 } from '../state';
 import { Collapsible } from './Collapsible';
 import { useInlineEdit, type SaveFn } from './useInlineEdit';
-
-// Each "alternative|" is its own inline-block, so long alternations wrap
-// between alternatives (with "|" ending the line) rather than mid-word.
-function PatternText({ pattern }: { pattern: string }) {
-  const parts = pattern.split('|');
-  return (
-    <span class="pattern">
-      {parts.map((p, i) => (
-        <span class="seg">{i < parts.length - 1 ? `${p}|` : p}</span>
-      ))}
-    </span>
-  );
-}
 
 interface FilterRowProps {
   pattern: string;
@@ -171,10 +160,7 @@ export function HideFilterSection({
     setInputError(null);
   };
   const addType = () => {
-    const next = typeInput
-      .split(',')
-      .map(s => s.trim().toLowerCase())
-      .filter(Boolean);
+    const next = parseTypeInput(typeInput);
     if (!next.length) {
       return;
     }

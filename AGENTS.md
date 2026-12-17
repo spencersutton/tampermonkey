@@ -50,6 +50,9 @@ committing.
   details. `LotSection` disclosures start closed per lot.
 - Catalog lot shortcuts live in `LotModal.tsx`; update the guide in `AppDialogs.tsx`
   and its ordered key list in `tests/shortcuts.test.mjs` together.
+- Site fixtures retain representative similar lots and WebSocket exchanges. Keep
+  the first connect/subscribe request and reply pairs, pings and a publication:
+  both the relay and shape tests consume them.
 - For winning max raises, keep the proxied bid reply and stored standing in
   sync in `keepMutation`; live account events in `live.ts` arrive independently.
 - When filtering from a catalog lot popup, batch `setView(...)` with
@@ -161,7 +164,7 @@ committing.
   in `localStorage`. Saves send a patch (`src/shared/settingPatch.ts`: diff
   from the last confirmed local edit while queued, otherwise the last synced
   value, merged by id/key on the server by
-  `Store.patchSetting`) so concurrent edits from two devices both survive; a
+  `Store.patchSettings`) so concurrent edits from two devices both survive; a
   new collection-shaped server key needs an entry in its `KINDS`. All saves go
   through `PUT /api/settings` (`{patches}`, one transaction and one revision);
   change related keys together with `setSettings([...])` so other devices never

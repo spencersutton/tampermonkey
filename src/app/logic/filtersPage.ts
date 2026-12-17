@@ -30,7 +30,7 @@ export function filtersTabUrl(tab: FiltersTab): string {
 // Regex filters
 // ---------------------------------------------------------------------------
 
-export type RegexSort = 'matches' | 'alpha' | 'fewest';
+export type CountSort = 'matches' | 'alpha' | 'fewest';
 export type RegexFilterMode = 'all' | 'zero' | 'invalid';
 
 export interface RegexFilterEntry {
@@ -45,51 +45,60 @@ export function buildRegexEntries(
   openLots: readonly Lot[],
 ): RegexFilterEntry[] {
   const compiled = buildRegexes([...words]);
-  const byWord = new Map(compiled.map(c => [c.word, c]));
   const counts = new Map<string, number>();
-  for (const w of words) {
-    counts.set(w, 0);
-  }
-  for (const lot of openLots) {
-    const target = { title: lot.title, brand: lot.brand };
-    for (const f of compiled) {
-      if (filterMatches(f, target)) {
-        counts.set(f.word, (counts.get(f.word) ?? 0) + 1);
+  for (const filter of compiled) {
+    let count = counts.get(filter.word) ?? 0;
+    for (const lot of openLots) {
+      if (filterMatches(filter, lot)) {
+        count++;
       }
     }
+    counts.set(filter.word, count);
   }
+  const valid = compiled
+    .filter(filter => filter.re)
+    .map(filter => filter.word)
+    .toSet();
   return words.map(pattern => ({
     pattern,
     count: counts.get(pattern) ?? 0,
-    valid: byWord.get(pattern)?.re != null,
+    valid: valid.has(pattern),
   }));
+}
+
+export type FilterEntry = RegexFilterEntry | TypeFilterEntry;
+export const filterLabel = (entry: FilterEntry) =>
+  'pattern' in entry ? entry.pattern : entry.type;
+
+function filterAndSort<Entry extends FilterEntry>(
+  entries: readonly Entry[],
+  query: string,
+  sort: CountSort,
+  include: (entry: Entry) => boolean,
+) {
+  const search = query.trim().toLowerCase();
+  const direction = { matches: -1, fewest: 1, alpha: 0 }[sort];
+  return entries
+    .filter(entry => include(entry) && filterLabel(entry).toLowerCase().includes(search))
+    .toSorted(
+      (left, right) =>
+        direction * (left.count - right.count) ||
+        collator.compare(filterLabel(left), filterLabel(right)),
+    );
 }
 
 /** Filter and sort regex filter entries for display. */
 export function filterAndSortRegexes(
   entries: readonly RegexFilterEntry[],
   query: string,
-  sort: RegexSort,
+  sort: CountSort,
   mode: RegexFilterMode = 'all',
 ): RegexFilterEntry[] {
-  const q = query.trim().toLowerCase();
-  const filtered = entries.filter(e => {
-    if (mode === 'zero' && (e.count !== 0 || !e.valid)) {
-      return false;
+  return filterAndSort(entries, query, sort, entry => {
+    if (mode === 'zero') {
+      return entry.valid && entry.count === 0;
     }
-    if (mode === 'invalid' && e.valid) {
-      return false;
-    }
-    return !q || e.pattern.toLowerCase().includes(q);
-  });
-  return filtered.toSorted((a, b) => {
-    if (sort === 'matches') {
-      return b.count - a.count || collator.compare(a.pattern, b.pattern);
-    }
-    if (sort === 'fewest') {
-      return a.count - b.count || collator.compare(a.pattern, b.pattern);
-    }
-    return collator.compare(a.pattern, b.pattern);
+    return mode !== 'invalid' || !entry.valid;
   });
 }
 
@@ -104,7 +113,7 @@ export function matchingLotsForPattern(pattern: string, openLots: readonly Lot[]
     return null;
   }
   return openLots
-    .filter(lot => filterMatches(compiled, { title: lot.title, brand: lot.brand }))
+    .filter(lot => filterMatches(compiled, lot))
     .toSorted((a, b) => endsAtMs(a) - endsAtMs(b) || a.id - b.id);
 }
 
@@ -143,8 +152,6 @@ export function highlightPatternParts(text: string, pattern: string): HighlightS
 // ---------------------------------------------------------------------------
 // Item type filters
 // ---------------------------------------------------------------------------
-
-export type TypeSort = 'matches' | 'alpha' | 'fewest';
 
 export interface TypeFilterEntry {
   type: string;
@@ -188,25 +195,10 @@ export function buildTypeEntries(
 export function filterAndSortTypes(
   entries: readonly TypeFilterEntry[],
   query: string,
-  sort: TypeSort,
+  sort: CountSort,
   zeroOnly = false,
 ): TypeFilterEntry[] {
-  const q = query.trim().toLowerCase();
-  const filtered = entries.filter(e => {
-    if (zeroOnly && e.count !== 0) {
-      return false;
-    }
-    return !q || e.type.toLowerCase().includes(q);
-  });
-  return filtered.toSorted((a, b) => {
-    if (sort === 'matches') {
-      return b.count - a.count || collator.compare(a.type, b.type);
-    }
-    if (sort === 'fewest') {
-      return a.count - b.count || collator.compare(a.type, b.type);
-    }
-    return collator.compare(a.type, b.type);
-  });
+  return filterAndSort(entries, query, sort, entry => !zeroOnly || entry.count === 0);
 }
 
 /** Return open lots matching `type` (case-insensitive), sorted by ending soonest. */

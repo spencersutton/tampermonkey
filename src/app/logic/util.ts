@@ -70,15 +70,6 @@ export function parseNum(s: string): number | null {
   return AMOUNT.test(text) ? Number(text.replace(/[$,\s]/g, '')) : null;
 }
 
-/**
- * `fn`, cached per argument object; an entry goes when nothing else holds its key (e.g. a lot
- * object replaced by a live update).
- */
-export function memoizeWeak<T extends object, R>(fn: (arg: T) => R): (arg: T) => R {
-  const cache = new WeakMap<T, R>();
-  return arg => cache.getOrInsertComputed(arg, fn);
-}
-
 /** `fn`, cached per argument forever: only for keys from a small or short-lived set. */
 export function memoize<T, R>(fn: (arg: T) => R): (arg: T) => R {
   const cache = new Map<T, R>();

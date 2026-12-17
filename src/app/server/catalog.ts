@@ -3,7 +3,7 @@
 // source.ts). Between pulls prices for lots on screen stay current over the
 // site's websocket (see live.ts), and opening a lot fetches just that lot
 // (cached for DETAIL_TTL).
-import { batch, signal } from '@preact/signals';
+import { batch, signal, type Signal } from '@preact/signals';
 
 import type { Attrs } from '../../shared/attrs';
 import type { BrandRating } from '../../shared/brandRatings';
@@ -110,67 +110,93 @@ const details = new Map<
     promise?: Promise<LotDetail>;
   }
 >();
-const metadata = new Map<number, LotMetadata>();
+const metadata = new Map<number, Signal<LotMetadata | undefined>>();
+const metadataFor = (id: number) => metadata.getOrInsertComputed(id, () => signal<LotMetadata>());
 const metadataRequests = new Map<number, Promise<LotMetadata | null>>();
 
 onAuthChange(() => details.clear());
 
-export const cachedMetadata = (id: number) => metadata.get(id);
+export const cachedMetadata = (id: number) => metadataFor(id).value;
 
-/** Keep the per-lot metadata cache in sync with DB-backed updates from `/api/catalog`. */
-export function syncMetadataFromCatalog(incoming: Iterable<Lot>) {
+type DetailFields = Pick<Lot, 'id' | 'brand' | 'model' | 'description' | 'quantity'>;
+
+function mergeFields<Value>(
+  cache: Signal<ReadonlyMap<number, Value | null>>,
+  incoming: readonly DetailFields[],
+  read: (lot: DetailFields) => Value | null | undefined,
+  fillOnly: boolean,
+) {
+  const current = cache.peek();
+  let next: Map<number, Value | null> | undefined;
   for (const lot of incoming) {
+    const value = read(lot);
+    const previous = next ?? current;
     if (
-      !metadata.has(lot.id) ||
-      (lot.brand === undefined &&
-        lot.model === undefined &&
-        lot.description === undefined &&
-        lot.quantity === undefined)
+      value !== undefined &&
+      !(fillOnly && previous.has(lot.id)) &&
+      previous.get(lot.id) !== value
     ) {
-      continue;
+      (next ??= new Map(current)).set(lot.id, value);
     }
-    const prev = metadata.get(lot.id)!;
-    const next: LotMetadata = {
-      description: lot.description !== undefined ? (lot.description ?? '') : prev.description,
-      brand: lot.brand !== undefined ? (lot.brand ?? null) : prev.brand,
-      model: lot.model !== undefined ? (lot.model ?? null) : prev.model,
-    };
-    const quantity = lot.quantity !== undefined ? lot.quantity : prev.quantity;
-    if (quantity !== undefined) {
-      next.quantity = quantity;
-    }
-    metadata.set(lot.id, next);
   }
+  if (next) {
+    cache.value = next;
+  }
+}
+
+const cleanField = (value: string | null | undefined) =>
+  value === undefined ? undefined : value?.trim() || null;
+
+function mergeDetails(incoming: readonly DetailFields[], fillOnly = false) {
+  batch(() => {
+    mergeFields(lotBrands, incoming, lot => cleanField(lot.brand), fillOnly);
+    mergeFields(lotModels, incoming, lot => cleanField(lot.model), fillOnly);
+    mergeFields(lotDescriptions, incoming, lot => cleanField(lot.description), fillOnly);
+    mergeFields(lotQuantities, incoming, lot => lot.quantity, fillOnly);
+  });
+}
+
+export function syncMetadataFromCatalog(incoming: readonly Lot[]) {
+  for (const { id, brand, model, description, quantity } of incoming) {
+    const saved = metadata.get(id)?.peek();
+    if (
+      saved &&
+      (brand !== undefined ||
+        model !== undefined ||
+        description !== undefined ||
+        quantity !== undefined)
+    ) {
+      metadataFor(id).value = {
+        brand: brand === undefined ? saved.brand : brand,
+        model: model === undefined ? saved.model : model,
+        description: description === undefined ? saved.description : (description ?? ''),
+        quantity: quantity === undefined ? saved.quantity : quantity,
+      };
+    }
+  }
+  mergeDetails(incoming);
 }
 
 /** Reuse the server's item metadata even after the price cache expires or a bid invalidates it. */
 export function loadMetadata(lot: Pick<Lot, 'id'>): Promise<LotMetadata | null> {
-  const hit = metadata.get(lot.id);
+  const cached = metadataFor(lot.id);
+  const hit = cached.peek();
   if (hit) {
     return Promise.resolve(hit);
   }
-  const pending = metadataRequests.get(lot.id);
-  if (pending) {
-    return pending;
-  }
-  const promise = fetchLotMetadata(lot.id)
-    .then(saved => {
-      // Saved DB metadata always wins over any concurrent live site response.
-      if (saved) {
-        metadata.set(lot.id, saved);
-        batch(() => {
-          updateDetailMap(lotBrands, lot.id, saved.brand?.trim() || null);
-          updateDetailMap(lotModels, lot.id, saved.model?.trim() || null);
-          updateDetailMap(lotDescriptions, lot.id, saved.description.trim() || null);
-          updateDetailMap(lotQuantities, lot.id, saved.quantity ?? null);
-        });
-        return saved;
-      }
-      return metadata.get(lot.id) ?? null;
-    })
-    .finally(() => metadataRequests.delete(lot.id));
-  metadataRequests.set(lot.id, promise);
-  return promise;
+  return metadataRequests.getOrInsertComputed(lot.id, id =>
+    fetchLotMetadata(id)
+      .then(saved => {
+        if (saved) {
+          batch(() => {
+            cached.value = saved;
+            mergeDetails([{ id, ...saved }]);
+          });
+        }
+        return cached.peek() ?? null;
+      })
+      .finally(() => metadataRequests.delete(id)),
+  );
 }
 
 /** Details from server-cached or newly fetched lot pages; null means the site supplied none. */
@@ -178,17 +204,6 @@ export const lotBrands = signal<ReadonlyMap<number, string | null>>(new Map());
 export const lotModels = signal<ReadonlyMap<number, string | null>>(new Map());
 export const lotDescriptions = signal<ReadonlyMap<number, string | null>>(new Map());
 export const lotQuantities = signal<ReadonlyMap<number, number | null>>(new Map());
-
-function updateDetailMap<T>(
-  sig: { peek: () => ReadonlyMap<number, T>; value: ReadonlyMap<number, T> },
-  id: number,
-  next: T,
-) {
-  const cur = sig.peek();
-  if (!cur.has(id) || cur.get(id) !== next) {
-    sig.value = new Map(cur).set(id, next);
-  }
-}
 
 /** Reject only this caller's promise if `signal` aborts, leaving the shared promise untouched. */
 function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -238,28 +253,19 @@ export function loadDetail(
       }
       const { description: cleanedDesc, quantity: parsedQty } = parseLotDescription(d.description);
       const quantity = d.quantity !== undefined ? d.quantity : parsedQty;
-      if (!metadata.has(lot.id)) {
-        metadata.set(lot.id, {
+      const cached = metadataFor(lot.id);
+      details.set(lot.id, { at: Temporal.Now.instant(), data: d });
+      batch(() => {
+        cached.value ??= {
           description: cleanedDesc ?? d.description,
           quantity,
           brand: d.brand,
           model: d.model,
-        });
-      }
-      details.set(lot.id, { at: Temporal.Now.instant(), data: d });
-      batch(() => {
-        if (!lotBrands.peek().has(lot.id)) {
-          updateDetailMap(lotBrands, lot.id, d.brand?.trim() || null);
-        }
-        if (!lotModels.peek().has(lot.id)) {
-          updateDetailMap(lotModels, lot.id, d.model?.trim() || null);
-        }
-        if (!lotDescriptions.peek().has(lot.id)) {
-          updateDetailMap(lotDescriptions, lot.id, cleanedDesc?.trim() || null);
-        }
-        if (!lotQuantities.peek().has(lot.id)) {
-          updateDetailMap(lotQuantities, lot.id, quantity);
-        }
+        };
+        mergeDetails(
+          [{ id: lot.id, brand: d.brand, model: d.model, description: cleanedDesc, quantity }],
+          true,
+        );
       });
       const cur = lots.peek().get(lot.id);
       // Detail responses are authoritative for live & account fields even at equal versions,

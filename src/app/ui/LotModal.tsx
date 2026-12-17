@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
-import { endsAtMs, type LotMetadata } from '../../shared/lot';
+import { endsAtMs } from '../../shared/lot';
 import { cleanDescription } from '../logic/catalog';
 import { categorySelection } from '../logic/categories';
 import type { Row } from '../logic/rows';
@@ -94,9 +94,7 @@ function LotContent({
 }: Props) {
   const { lot } = row;
   const [detail, setDetail] = useState<LotDetail | null>(() => cachedDetail(lot.id) ?? null);
-  const [metadata, setMetadata] = useState<LotMetadata | null>(
-    () => cachedMetadata(lot.id) ?? null,
-  );
+  const metadata = cachedMetadata(lot.id);
   const [error, setError] = useState<string | null>(null);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -109,19 +107,11 @@ function LotContent({
     setMetadataError(null);
     setRefreshing(true);
     setDetail(cachedDetail(lot.id) ?? null);
-    loadMetadata(lot).then(
-      saved => {
-        if (active && saved) {
-          setMetadata(saved);
-          setMetadataError(null);
-        }
-      },
-      e => {
-        if (active) {
-          setMetadataError(errorMessage(e));
-        }
-      },
-    );
+    loadMetadata(lot).catch(reason => {
+      if (active) {
+        setMetadataError(errorMessage(reason));
+      }
+    });
     // The cache shares this request with other callers; only detach this reader.
     loadDetail(lot).then(
       data => {
@@ -129,7 +119,6 @@ function LotContent({
           return;
         }
         setDetail(data);
-        setMetadata(cur => cur ?? cachedMetadata(lot.id) ?? null);
         setRefreshing(false);
       },
       e => {
@@ -145,24 +134,20 @@ function LotContent({
     };
   }, [lot.id, lot.version, lot.your_standing?.your_max_bid, lot.your_standing?.is_leading, authed]);
 
-  const pickField = <T,>(
-    fromMeta: T | null | undefined,
-    cache: ReadonlyMap<number, T | null>,
-    fallback: Nullable<T>,
-  ): T | null => {
-    if (metadata !== null) {
-      return fromMeta ?? null;
-    }
-    if (cache.has(lot.id)) {
-      return cache.get(lot.id) ?? null;
-    }
-    return fallback ?? null;
+  const field = <Value,>(cache: ReadonlyMap<number, Value | null>, fallback: Nullable<Value>) =>
+    (cache.has(lot.id) ? cache.get(lot.id) : fallback) ?? null;
+  const {
+    brand,
+    model,
+    quantity,
+    description: rawDescription,
+  } = metadata ?? {
+    brand: field(lotBrands.value, lot.brand),
+    model: field(lotModels.value, lot.model),
+    quantity: field(lotQuantities.value, lot.quantity),
+    description: field(lotDescriptions.value, lot.description),
   };
-  const brand = pickField(metadata?.brand, lotBrands.value, lot.brand);
-  const model = pickField(metadata?.model, lotModels.value, lot.model);
-  const quantity = pickField(metadata?.quantity, lotQuantities.value, lot.quantity);
   const images = lot.images;
-  const rawDescription = pickField(metadata?.description, lotDescriptions.value, lot.description);
   const description = rawDescription ? cleanDescription(rawDescription) : '';
   const auction = detail && detail.version >= lot.version ? detail : null;
   const gallery = useImageIndex(images.length);

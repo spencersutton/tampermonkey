@@ -8,7 +8,7 @@ import { SERVER_KEYS } from '../../shared/keys';
 import { diffSetting, type SettingPatch } from '../../shared/settingPatch';
 import { ms } from '../../shared/time';
 import { newlyOutbid } from '../logic/bid';
-import { mergeCatalogLots, mergeLotDetails, type PendingTypeEdit } from '../logic/catalog';
+import { mergeCatalogLots, type PendingTypeEdit } from '../logic/catalog';
 import { errorMessage } from '../logic/util';
 import { notifyOutbid } from './alerts';
 import {
@@ -31,10 +31,6 @@ import {
   fetchedAt,
   getBrandRatingRows,
   loaded,
-  lotBrands,
-  lotDescriptions,
-  lotModels,
-  lotQuantities,
   lots,
   progress,
   setBrandRatings,
@@ -83,17 +79,6 @@ export function applyCatalog(r: CatalogReply) {
   batch(() => {
     applyStatus(r);
     if (r.lots.length) {
-      const { brands, models, descriptions, quantities } = mergeLotDetails(
-        lotBrands.peek(),
-        lotModels.peek(),
-        lotDescriptions.peek(),
-        lotQuantities.peek(),
-        r.lots,
-      );
-      lotBrands.value = brands;
-      lotModels.value = models;
-      lotDescriptions.value = descriptions;
-      lotQuantities.value = quantities;
       syncMetadataFromCatalog(r.lots);
     }
     for (const [id, edit] of typeEdits) {

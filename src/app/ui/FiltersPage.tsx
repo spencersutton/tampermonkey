@@ -20,12 +20,14 @@ import {
   matchingLotsForType,
   parseTypeInput,
   type FiltersTab,
+  type HiddenLotEntry,
   type HiddenSort,
   type HiddenStatusFilter,
   type RegexFilterEntry,
   type RegexFilterMode,
-  type RegexSort,
-  type TypeSort,
+  type CountSort,
+  type FilterEntry,
+  filterLabel,
 } from '../logic/filtersPage';
 import { ago, timeLabel } from '../logic/util';
 import { lots } from '../server/catalog';
@@ -33,11 +35,12 @@ import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { useSetting } from '../server/settings';
 import { toast } from '../server/toast';
 import { Icon } from './icons';
+import { PatternText } from './PatternText';
 import { Toasts } from './Toasts';
 
 const PREVIEW_PAGE_SIZE = 50;
 
-const parseCountSort = (value: string): RegexSort => {
+const parseCountSort = (value: string): CountSort => {
   if (value === 'alpha' || value === 'fewest') {
     return value;
   }
@@ -51,17 +54,112 @@ const parseHiddenSort = (value: string): HiddenSort => {
   return 'recent';
 };
 
-// Each "alternative|" is its own inline-block, so long alternations wrap cleanly.
-function PatternText({ pattern }: { pattern: string }) {
-  const parts = pattern.split('|');
+function filterPill(
+  label: string,
+  count: number,
+  active: boolean,
+  onClick: () => void,
+  bad = false,
+) {
   return (
-    <span class="pattern">
-      {parts.map((p, i) => (
-        <span key={i} class="seg">
-          {i < parts.length - 1 ? `${p}|` : p}
-        </span>
-      ))}
-    </span>
+    <button
+      type="button"
+      class={bad ? 'fm-pill fm-pill-bad' : 'fm-pill'}
+      aria-pressed={active}
+      onClick={onClick}
+    >
+      {label} ({format.num(count)})
+    </button>
+  );
+}
+
+function useFilterBar(listMode?: 'filtered' | 'browse') {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<CountSort>('matches');
+  const placeholder = {
+    filtered: 'Search filtered item types…',
+    browse: 'Search unfiltered open item types…',
+    regex: 'Search saved patterns…',
+  }[listMode ?? 'regex'];
+  const filterBar = (
+    <div class="fm-filter-bar">
+      <input
+        type="search"
+        class="fm-search"
+        placeholder={placeholder}
+        aria-label={listMode ? 'Search item types' : 'Search saved regex patterns'}
+        value={query}
+        onInput={event => setQuery(event.currentTarget.value)}
+      />
+      <select
+        class="fm-sort"
+        aria-label={listMode ? 'Sort item types' : 'Sort regex patterns'}
+        value={sort}
+        onChange={event => setSort(parseCountSort(event.currentTarget.value))}
+      >
+        <option value="matches">Most matches</option>
+        <option value="alpha">A–Z</option>
+        <option value="fewest">Fewest matches</option>
+      </select>
+    </div>
+  );
+  return { query, sort, filterBar };
+}
+
+function FilterList({
+  entries,
+  selected,
+  label,
+  select,
+  adding,
+  action,
+}: {
+  entries: FilterEntry[];
+  selected: Nullable<string>;
+  label: string;
+  select: (value: string) => void;
+  adding?: boolean;
+  action: (value: string) => void;
+}) {
+  return (
+    <ul class="fm-item-list">
+      {!entries.length && <li class="muted fm-empty">No {label} match this view.</li>}
+      {entries.map(entry => {
+        const name = filterLabel(entry);
+        const current = name === selected;
+        const invalid = 'valid' in entry && !entry.valid;
+        const title = adding ? `Filter out ${name}` : `Remove ${name}`;
+        return (
+          <li
+            key={name}
+            class={`fm-item-row ${current ? 'selected' : ''} ${invalid ? 'filter-error' : ''}`}
+          >
+            <button
+              type="button"
+              class="fm-item-select"
+              aria-current={current ? 'true' : undefined}
+              onClick={() => select(name)}
+            >
+              {'pattern' in entry ? (
+                <PatternText pattern={name} />
+              ) : (
+                <span class="fm-type-name">{name}</span>
+              )}
+              <span class="fm-count">{invalid ? 'invalid' : format.num(entry.count)}</span>
+            </button>
+            <button
+              type="button"
+              class={adding ? 'icon-btn fm-row-add' : 'icon-btn fm-row-delete'}
+              title={title}
+              aria-label={title}
+              onClick={() => action(name)}
+            >
+              <Icon name={adding ? 'add' : 'delete'} size={16} />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -72,6 +170,71 @@ function HighlightedTitle({ title, pattern }: { title: string; pattern?: string 
   }
   const parts = highlightPatternParts(clean, pattern);
   return <>{parts.map((part, i) => (part.match ? <mark key={i}>{part.text}</mark> : part.text))}</>;
+}
+
+function PreviewLot({
+  lot,
+  now,
+  pattern,
+  hidden,
+}: {
+  lot: Nullable<Lot>;
+  now: number;
+  pattern?: string | undefined;
+  hidden?: HiddenLotEntry;
+}) {
+  const thumb = lot?.images[0]?.image_thumb;
+  const time = lot && timeLabel(endsAtMs(lot), now);
+  return (
+    <>
+      {thumb ? (
+        <img class="fm-thumb" src={`${CDN}/${thumb}`} alt="" loading="lazy" decoding="async" />
+      ) : (
+        <span class="fm-thumb fm-noimg" aria-hidden="true" />
+      )}
+      <div class="fm-lot-main">
+        {lot ? (
+          <a class="fm-lot-title" href={`/?lot=${lot.id}`} target="_blank" rel="noreferrer">
+            <HighlightedTitle title={lot.title} pattern={pattern} />
+          </a>
+        ) : (
+          <span class="fm-lot-title muted">{format.lotTitle(hidden?.title ?? '')}</span>
+        )}
+        <div class="fm-lot-meta">
+          {lot?.brand && <span class="fm-chip">{lot.brand}</span>}
+          {lot?.itemType && <span class="fm-chip">{lot.itemType}</span>}
+          {lot && time ? (
+            <>
+              <span class="fm-price">{format.dollars(lot.current_price)}</span>
+              {lot.estimated_retail_price > 0 && (
+                <span class="muted">retail {format.dollars(lot.estimated_retail_price)}</span>
+              )}
+              <span class={time.soon ? 'fm-soon' : 'muted'}>{time.text}</span>
+            </>
+          ) : (
+            <span class="fm-chip">Closed / unavailable</span>
+          )}
+          {hidden && (
+            <span class="muted" title={format.dateTime(hidden.ts)}>
+              Hidden {ago(hidden.ts, now)}
+            </span>
+          )}
+        </div>
+      </div>
+      {lot && (
+        <a
+          class="icon-btn"
+          href={lotHref(lot.auction_period, lot.id)}
+          target="_blank"
+          rel="noreferrer"
+          title="Open on auction site"
+          aria-label={`Open ${format.lotTitle(lot.title)} on auction site`}
+        >
+          <Icon name="open" size={16} />
+        </a>
+      )}
+    </>
+  );
 }
 
 function MatchedLotPreviewList({
@@ -105,46 +268,9 @@ function MatchedLotPreviewList({
       </div>
       <ul class="fm-lot-list">
         {shown.map(lot => {
-          const thumb = lot.images[0]?.image_thumb;
-          const time = timeLabel(endsAtMs(lot), now);
-          const catalogUrl = `/?lot=${lot.id}`;
           return (
             <li key={lot.id} class="fm-lot-row">
-              {thumb ? (
-                <img
-                  class="fm-thumb"
-                  src={`${CDN}/${thumb}`}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                />
-              ) : (
-                <span class="fm-thumb fm-noimg" aria-hidden="true" />
-              )}
-              <div class="fm-lot-main">
-                <a class="fm-lot-title" href={catalogUrl} target="_blank" rel="noreferrer">
-                  <HighlightedTitle title={lot.title} pattern={highlightPattern} />
-                </a>
-                <div class="fm-lot-meta">
-                  {lot.brand && <span class="fm-chip">{lot.brand}</span>}
-                  {lot.itemType && <span class="fm-chip">{lot.itemType}</span>}
-                  <span class="fm-price">{format.dollars(lot.current_price)}</span>
-                  {lot.estimated_retail_price > 0 && (
-                    <span class="muted">retail {format.dollars(lot.estimated_retail_price)}</span>
-                  )}
-                  <span class={time.soon ? 'fm-soon' : 'muted'}>{time.text}</span>
-                </div>
-              </div>
-              <a
-                class="icon-btn"
-                href={lotHref(lot.auction_period, lot.id)}
-                target="_blank"
-                rel="noreferrer"
-                title="Open on auction site"
-                aria-label={`Open ${format.lotTitle(lot.title)} on auction site`}
-              >
-                <Icon name="open" size={16} />
-              </a>
+              <PreviewLot lot={lot} now={now} pattern={highlightPattern} />
             </li>
           );
         })}
@@ -169,8 +295,7 @@ function MatchedLotPreviewList({
 function RegexFiltersTab({ openLots, now }: { openLots: readonly Lot[]; now: number }) {
   const [words, setWords] = useSetting(KEYS.words);
   const [draft, setDraft] = useState('');
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<RegexSort>('matches');
+  const { query, sort, filterBar } = useFilterBar();
   const [mode, setMode] = useState<RegexFilterMode>('all');
   const [selected, setSelected] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
@@ -418,96 +543,32 @@ function RegexFiltersTab({ openLots, now }: { openLots: readonly Lot[]; now: num
           </div>
           <p class={draftStatusClass}>{draftStatus}</p>
 
-          <div class="fm-filter-bar">
-            <input
-              type="search"
-              class="fm-search"
-              placeholder="Search saved patterns…"
-              aria-label="Search saved regex patterns"
-              value={query}
-              onInput={e => setQuery(e.currentTarget.value)}
-            />
-            <select
-              class="fm-sort"
-              aria-label="Sort regex patterns"
-              value={sort}
-              onChange={e => setSort(parseCountSort(e.currentTarget.value))}
-            >
-              <option value="matches">Most matches</option>
-              <option value="alpha">A–Z</option>
-              <option value="fewest">Fewest matches</option>
-            </select>
-          </div>
+          {filterBar}
 
           <div class="fm-pills" role="group" aria-label="Filter regex list">
-            <button
-              type="button"
-              class="fm-pill"
-              aria-pressed={mode === 'all'}
-              onClick={() => setMode('all')}
-            >
-              All ({format.num(entries.length)})
-            </button>
-            <button
-              type="button"
-              class="fm-pill"
-              aria-pressed={mode === 'zero'}
-              onClick={() => setMode('zero')}
-            >
-              0 matches ({format.num(zeroCount)})
-            </button>
-            {invalidCount > 0 && (
-              <button
-                type="button"
-                class="fm-pill fm-pill-bad"
-                aria-pressed={mode === 'invalid'}
-                onClick={() => setMode('invalid')}
-              >
-                Invalid ({format.num(invalidCount)})
-              </button>
-            )}
+            {filterPill('All', entries.length, mode === 'all', () => setMode('all'))}
+            {filterPill('0 matches', zeroCount, mode === 'zero', () => setMode('zero'))}
+            {invalidCount > 0 &&
+              filterPill(
+                'Invalid',
+                invalidCount,
+                mode === 'invalid',
+                () => setMode('invalid'),
+                true,
+              )}
           </div>
         </div>
 
-        <ul class="fm-item-list">
-          {visible.length === 0 ? (
-            <li class="muted fm-empty">No regex patterns match this view.</li>
-          ) : (
-            visible.map(entry => {
-              const isCurrent = !draftTrimmed && activeEntry?.pattern === entry.pattern;
-              return (
-                <li
-                  key={entry.pattern}
-                  class={`fm-item-row ${isCurrent ? 'selected' : ''} ${entry.valid ? '' : 'filter-error'}`}
-                >
-                  <button
-                    type="button"
-                    class="fm-item-select"
-                    aria-current={isCurrent ? 'true' : undefined}
-                    onClick={() => {
-                      setDraft('');
-                      setSelected(entry.pattern);
-                    }}
-                  >
-                    <PatternText pattern={entry.pattern} />
-                    <span class="fm-count">
-                      {entry.valid ? format.num(entry.count) : 'invalid'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn fm-row-delete"
-                    title={`Remove ${entry.pattern}`}
-                    aria-label={`Remove ${entry.pattern}`}
-                    onClick={() => removePattern(entry.pattern)}
-                  >
-                    <Icon name="delete" size={16} />
-                  </button>
-                </li>
-              );
-            })
-          )}
-        </ul>
+        <FilterList
+          entries={visible}
+          selected={draftTrimmed ? null : activeEntry?.pattern}
+          label="regex patterns"
+          select={pattern => {
+            setDraft('');
+            setSelected(pattern);
+          }}
+          action={removePattern}
+        />
       </section>
 
       <section class="fm-detail-pane" aria-label="Regex filter inspector">
@@ -525,8 +586,7 @@ function ItemTypeFiltersTab({ openLots, now }: { openLots: readonly Lot[]; now: 
   const [filterTypes, setFilterTypes] = useSetting(KEYS.filterTypes);
   const [input, setInput] = useState('');
   const [listMode, setListMode] = useState<'filtered' | 'browse'>('filtered');
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<TypeSort>('matches');
+  const { query, sort, filterBar } = useFilterBar(listMode);
   const [zeroOnly, setZeroOnly] = useState(false);
   const [selectedType, setSelectedType] = useState<string | null>(null);
 
@@ -623,103 +683,28 @@ function ItemTypeFiltersTab({ openLots, now }: { openLots: readonly Lot[]; now: 
           </div>
 
           <div class="fm-pills" role="group" aria-label="Item type list mode">
-            <button
-              type="button"
-              class="fm-pill"
-              aria-pressed={listMode === 'filtered'}
-              onClick={() => setListMode('filtered')}
-            >
-              Filtered ({format.num(filtered.length)})
-            </button>
-            <button
-              type="button"
-              class="fm-pill"
-              aria-pressed={listMode === 'browse'}
-              onClick={() => setListMode('browse')}
-            >
-              Unfiltered open types ({format.num(available.length)})
-            </button>
-            {listMode === 'filtered' && zeroCount > 0 && (
-              <button
-                type="button"
-                class="fm-pill"
-                aria-pressed={zeroOnly}
-                onClick={() => setZeroOnly(v => !v)}
-              >
-                0 matches ({format.num(zeroCount)})
-              </button>
+            {filterPill('Filtered', filtered.length, listMode === 'filtered', () =>
+              setListMode('filtered'),
             )}
+            {filterPill('Unfiltered open types', available.length, listMode === 'browse', () =>
+              setListMode('browse'),
+            )}
+            {listMode === 'filtered' &&
+              zeroCount > 0 &&
+              filterPill('0 matches', zeroCount, zeroOnly, () => setZeroOnly(v => !v))}
           </div>
 
-          <div class="fm-filter-bar">
-            <input
-              type="search"
-              class="fm-search"
-              placeholder={
-                listMode === 'filtered'
-                  ? 'Search filtered item types…'
-                  : 'Search unfiltered open item types…'
-              }
-              aria-label="Search item types"
-              value={query}
-              onInput={e => setQuery(e.currentTarget.value)}
-            />
-            <select
-              class="fm-sort"
-              aria-label="Sort item types"
-              value={sort}
-              onChange={e => setSort(parseCountSort(e.currentTarget.value))}
-            >
-              <option value="matches">Most matches</option>
-              <option value="alpha">A–Z</option>
-              <option value="fewest">Fewest matches</option>
-            </select>
-          </div>
+          {filterBar}
         </div>
 
-        <ul class="fm-item-list">
-          {visible.length === 0 ? (
-            <li class="muted fm-empty">No item types match this view.</li>
-          ) : (
-            visible.map(entry => {
-              const isCurrent = activeType === entry.type;
-              return (
-                <li key={entry.type} class={`fm-item-row ${isCurrent ? 'selected' : ''}`}>
-                  <button
-                    type="button"
-                    class="fm-item-select"
-                    aria-current={isCurrent ? 'true' : undefined}
-                    onClick={() => setSelectedType(entry.type)}
-                  >
-                    <span class="fm-type-name">{entry.type}</span>
-                    <span class="fm-count">{format.num(entry.count)}</span>
-                  </button>
-                  {listMode === 'filtered' ? (
-                    <button
-                      type="button"
-                      class="icon-btn fm-row-delete"
-                      title={`Remove ${entry.type}`}
-                      aria-label={`Remove ${entry.type}`}
-                      onClick={() => removeType(entry.type)}
-                    >
-                      <Icon name="delete" size={16} />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      class="icon-btn fm-row-add"
-                      title={`Filter out ${entry.type}`}
-                      aria-label={`Filter out ${entry.type}`}
-                      onClick={() => addTypes([entry.type])}
-                    >
-                      <Icon name="add" size={16} />
-                    </button>
-                  )}
-                </li>
-              );
-            })
-          )}
-        </ul>
+        <FilterList
+          entries={visible}
+          selected={activeType}
+          label="item types"
+          select={setSelectedType}
+          adding={listMode === 'browse'}
+          action={listMode === 'filtered' ? removeType : type => addTypes([type])}
+        />
       </section>
 
       <section class="fm-detail-pane" aria-label="Item type inspector">
@@ -890,32 +875,12 @@ function HiddenLotsTab({ catalog, now }: { catalog: ReadonlyMap<number, Lot>; no
         </select>
 
         <div class="fm-pills" role="group" aria-label="Filter hidden lots by status">
-          <button
-            type="button"
-            class="fm-pill"
-            aria-pressed={status === 'all'}
-            onClick={() => setStatus('all')}
-          >
-            All ({format.num(entries.length)})
-          </button>
-          <button
-            type="button"
-            class="fm-pill"
-            aria-pressed={status === 'open'}
-            onClick={() => setStatus('open')}
-          >
-            Open ({format.num(openCount)})
-          </button>
-          {closedCount > 0 && (
-            <button
-              type="button"
-              class="fm-pill"
-              aria-pressed={status === 'closed'}
-              onClick={() => setStatus('closed')}
-            >
-              Closed / gone ({format.num(closedCount)})
-            </button>
-          )}
+          {filterPill('All', entries.length, status === 'all', () => setStatus('all'))}
+          {filterPill('Open', openCount, status === 'open', () => setStatus('open'))}
+          {closedCount > 0 &&
+            filterPill('Closed / gone', closedCount, status === 'closed', () =>
+              setStatus('closed'),
+            )}
         </div>
 
         <div class="fm-hidden-actions">
@@ -955,9 +920,7 @@ function HiddenLotsTab({ catalog, now }: { catalog: ReadonlyMap<number, Lot>; no
         <ul class="fm-lot-list fm-hidden-list">
           {visible.map(entry => {
             const lot = entry.lot;
-            const thumb = lot?.images[0]?.image_thumb;
             const label = format.lotTitle(entry.title);
-            const time = lot ? timeLabel(endsAtMs(lot), now) : null;
             return (
               <li key={entry.id} class="fm-lot-row">
                 <input
@@ -967,63 +930,7 @@ function HiddenLotsTab({ catalog, now }: { catalog: ReadonlyMap<number, Lot>; no
                   aria-label={`Select ${label}`}
                   onChange={() => toggleChecked(entry.id)}
                 />
-                {thumb ? (
-                  <img
-                    class="fm-thumb"
-                    src={`${CDN}/${thumb}`}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                  />
-                ) : (
-                  <span class="fm-thumb fm-noimg" aria-hidden="true" />
-                )}
-                <div class="fm-lot-main">
-                  {lot ? (
-                    <a
-                      class="fm-lot-title"
-                      href={`/?lot=${lot.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {label}
-                    </a>
-                  ) : (
-                    <span class="fm-lot-title muted">{label}</span>
-                  )}
-                  <div class="fm-lot-meta">
-                    {lot?.brand && <span class="fm-chip">{lot.brand}</span>}
-                    {lot?.itemType && <span class="fm-chip">{lot.itemType}</span>}
-                    {lot ? (
-                      <>
-                        <span class="fm-price">{format.dollars(lot.current_price)}</span>
-                        {lot.estimated_retail_price > 0 && (
-                          <span class="muted">
-                            retail {format.dollars(lot.estimated_retail_price)}
-                          </span>
-                        )}
-                        {time && <span class={time.soon ? 'fm-soon' : 'muted'}>{time.text}</span>}
-                      </>
-                    ) : (
-                      <span class="fm-chip">Closed / unavailable</span>
-                    )}
-                    <span class="muted" title={format.dateTime(entry.ts)}>
-                      Hidden {ago(entry.ts, now)}
-                    </span>
-                  </div>
-                </div>
-                {lot && (
-                  <a
-                    class="icon-btn"
-                    href={lotHref(lot.auction_period, lot.id)}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Open on auction site"
-                    aria-label={`Open ${label} on auction site`}
-                  >
-                    <Icon name="open" size={16} />
-                  </a>
-                )}
+                <PreviewLot lot={lot} now={now} hidden={entry} />
                 <button
                   type="button"
                   class="btn btn-outline btn-small"
@@ -1071,7 +978,16 @@ export function FiltersPage() {
     history.replaceState(null, '', filtersTabUrl(next));
   };
 
-  const hiddenCount = Object.keys(hiddenLots).length;
+  const switches = [
+    ['Apply filters', filterOn, setFilterOn],
+    ['Remove filtered', removeFiltered, setRemoveFiltered],
+    ['Show hidden', showHidden, setShowHidden],
+  ] as const;
+  const tabs = [
+    ['regex', 'Regex filters', words.length],
+    ['types', 'Item types', filterTypes.length],
+    ['hidden', 'Hidden lots', Object.keys(hiddenLots).length],
+  ] as const;
 
   return (
     <div class="filters-page">
@@ -1098,63 +1014,32 @@ export function FiltersPage() {
 
       <div class="fm-bar">
         <div class="fm-tabs" role="tablist" aria-label="Filter management sections">
-          <button
-            type="button"
-            role="tab"
-            class="fm-tab"
-            aria-selected={tab === 'regex'}
-            onClick={() => selectTab('regex')}
-          >
-            Regex filters <span class="fm-tab-count">{format.num(words.length)}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="fm-tab"
-            aria-selected={tab === 'types'}
-            onClick={() => selectTab('types')}
-          >
-            Item types <span class="fm-tab-count">{format.num(filterTypes.length)}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="fm-tab"
-            aria-selected={tab === 'hidden'}
-            onClick={() => selectTab('hidden')}
-          >
-            Hidden lots <span class="fm-tab-count">{format.num(hiddenCount)}</span>
-          </button>
+          {tabs.map(([value, label, count]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              class="fm-tab"
+              aria-selected={tab === value}
+              onClick={() => selectTab(value)}
+            >
+              {label} <span class="fm-tab-count">{format.num(count)}</span>
+            </button>
+          ))}
         </div>
 
         <div class="fm-global-controls">
-          <label class="fm-switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={filterOn}
-              onChange={e => setFilterOn(e.currentTarget.checked)}
-            />
-            <span>Apply filters</span>
-          </label>
-          <label class="fm-switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={removeFiltered}
-              onChange={e => setRemoveFiltered(e.currentTarget.checked)}
-            />
-            <span>Remove filtered</span>
-          </label>
-          <label class="fm-switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={showHidden}
-              onChange={e => setShowHidden(e.currentTarget.checked)}
-            />
-            <span>Show hidden</span>
-          </label>
+          {switches.map(([label, checked, change]) => (
+            <label key={label} class="fm-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={checked}
+                onChange={event => change(event.currentTarget.checked)}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
           <a class="btn-text small" href="/?filtered=1">
             View filtered lots <Icon name="open" size={14} />
           </a>
