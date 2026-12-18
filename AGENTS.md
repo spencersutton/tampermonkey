@@ -8,8 +8,8 @@ and browser APIs freely. Don't spend effort on, or caveat changes with,
 concerns that only matter for many users or other environments (older
 browsers, broad compatibility, migration paths for other people's data).
 
-When you finish a piece of work, commit it (after typecheck, lint and tests
-pass) without waiting to be asked.
+When you finish a piece of work, commit and push it (after typecheck, lint and
+tests pass) without waiting to be asked.
 
 At the completion of any task, review what durable repository conventions,
 pitfalls, or time-saving details you learned during the session and record any
