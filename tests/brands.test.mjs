@@ -8,8 +8,9 @@ import { createTestServer } from './vite.mjs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
-const { indexBrands, brandMatches, mappingChoices, spellingRow, toggleLotSelection } =
-  await vite.ssrLoadModule('/src/app/logic/brandManager.ts');
+const { indexBrands, brandMatches, mappingChoices, toggleLotSelection } = await vite.ssrLoadModule(
+  '/src/app/logic/brandManager.ts',
+);
 
 const { lotBrands, lotModels, lotQuantities, lots } = await vite.ssrLoadModule(
   '/src/app/server/catalog.ts',
@@ -55,31 +56,11 @@ test('brand review puts unresolved names first, suggests variants and drops reso
   );
 });
 
-test('brand buttons preview the raw spelling, falling back to the unqualified source', () => {
-  const brands = ['Noah & Paw', 'Noah Paw', 'Halo (Baby)', 'New'].map((display, index) => ({
+test('either direction can be aliased, including 0-lot spellings and incoming aliases', () => {
+  const brands = ['Noah & Paw', 'Noah Paw', 'Halo (Baby)'].map((display, index) => ({
     id: index + 1,
-    display,
     name: display.split(' (')[0],
-  }));
-  const sources = ['Noah & Paw', 'NOAH PAW', 'Halo'].map(source => ({
-    source,
-    total: 5,
-    pinned: 0,
-    unresolved: 0,
-    targets: [],
-  }));
-  const { rows, byKey } = indexBrands({ brands, sources, aliases: [], rules: [] });
-  assert.equal(spellingRow(rows[0], brands[1], byKey).source, 'NOAH PAW');
-  assert.equal(spellingRow(rows[0], brands[0], byKey), rows[0]);
-  assert.equal(spellingRow(rows[0], brands[2], byKey).source, 'Halo');
-  assert.equal(spellingRow(rows[0], brands[3], byKey).total, 0);
-});
-
-test('either duplicate can be kept, using the mapped spelling and its unpinned count', () => {
-  const brands = ['Noah & Paw', 'Noah Paw'].map((name, index) => ({
-    id: index + 1,
-    name,
-    display: name,
+    display,
   }));
   const sources = ['Noah & Paw', 'NOAH PAW'].map((source, index) => ({
     source,
@@ -98,14 +79,21 @@ test('either duplicate can be kept, using the mapped spelling and its unpinned c
   assert.deepEqual(choices(0), [forward, reverse]);
   assert.deepEqual(choices(1), [reverse, forward]);
   assert.deepEqual(choices(0, brands[1]), [forward, reverse]);
+  // Qualified brand can be targeted, but not aliased away from its qualified display name.
+  assert.deepEqual(choices(0, brands[2]), [{ source: 'Noah & Paw', target: brands[2], count: 14 }]);
   data.rules.push({ source: 'NOAH PAW', target: 2 });
   assert.deepEqual(choices(0), [forward]);
   data.rules.pop();
   data.aliases.push({ source: 'NOAH PAW', target: 1 });
   assert.deepEqual(choices(0, brands[1]), []);
+  assert.deepEqual(indexBrands(data).byKey.get('noah & paw').incomingAliases, ['NOAH PAW']);
   data.aliases.pop();
+  // Even when a spelling has 0 lots, both alias directions remain available.
   sources.pop();
-  assert.deepEqual(choices(0), [forward]);
+  const zeroReverse = { source: 'Noah Paw', target: brands[0], count: 0 };
+  assert.deepEqual(choices(0), [forward, zeroReverse]);
+  const { byKey } = indexBrands(data);
+  assert.deepEqual(mappingChoices(byKey.get('noah paw'), brands[0], byKey), [zeroReverse, forward]);
 });
 
 test('toggleLotSelection handles single clicks and shift-click ranges', () => {

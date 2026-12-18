@@ -194,6 +194,57 @@
 .bm-map .btn span:last-child {
   white-space: nowrap;
 }
+.bm-pending {
+  padding: 12px 14px;
+  border: 1px solid var(--primary);
+  border-radius: 10px;
+  background: var(--primary-soft);
+}
+.bm-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 10px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--hover);
+  font-size: 13px;
+}
+.bm-inline-link {
+  padding: 0;
+  font-size: inherit;
+}
+.bm-incoming {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 13px;
+  font-size: 13px;
+}
+.bm-incoming-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+.bm-incoming-row {
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.bm-incoming-row:first-child {
+  border-top: 0;
+}
+.bm-rules-panel {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+.bm-rules-panel > summary {
+  font-size: 16px;
+  color: var(--text);
+  letter-spacing: -0.015em;
+}
 .bm-picker {
   position: relative;
 }

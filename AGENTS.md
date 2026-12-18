@@ -64,11 +64,13 @@ committing.
   and keep the Google link outside the clipped text so it stays visible.
   Card and dialog rating pills open `/brands?brand=…` in a new tab. Initialize
   both search and selection so the editor opens directly on mobile too.
-- For bidirectional mappings at `/brands`, use the chosen source row's raw
-  spelling and unpinned count, not necessarily the open editor's row. Key the
-  lots panel by the displayed source spelling and use that source for pins.
-  Pinning an automatic match changes only `brand_manual`; reselecting the
-  current dropdown option won't fire `change`, so keep an explicit pin action.
+- At `/brands`, keep Rating & notes, Alias, Matching rules, and Lots as
+  separate panels that stay scoped to the selected row. Bidirectional alias
+  choices use each source row's raw spelling and unpinned count and allow
+  0-lot spellings (for future imports), while blocking aliases from qualified
+  display names or spellings with rules. Pinning an automatic match changes
+  only `brand_manual`; reselecting the current dropdown option won't fire
+  `change`, so keep an explicit pin action.
 - Manage ratings, notes, aliases, rules and pins at `/brands`. Canonical renames
   also move brand/model item types and attributes; call `changedTypes()` after
   commit because brand IDs alone don't invalidate the item-type cache. Triggers register

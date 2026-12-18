@@ -8,6 +8,7 @@ export function indexBrands(data: BrandDirectory) {
   const names = new Map(data.brands.map(brand => [nameKey(brand.display), brand]));
   const similar = Map.groupBy(data.brands, brand => spelling(brand.name));
   const aliases = new Map(data.aliases.map(alias => [nameKey(alias.source), alias.target]));
+  const incoming = Map.groupBy(data.aliases, alias => alias.target);
   const rules = Map.groupBy(data.rules, rule => nameKey(rule.source));
   const sources = new Map(data.sources.map(row => [nameKey(row.source), row]));
   function include(source: string) {
@@ -64,6 +65,8 @@ export function indexBrands(data: BrandDirectory) {
       ...row,
       key,
       alias,
+      incomingAliases:
+        !alias && exact ? (incoming.get(exact.id) ?? []).map(item => item.source) : [],
       rules: matches,
       duplicate: suggestions.length === 1 ? suggestions[0] : undefined,
       options,
@@ -92,11 +95,6 @@ export function indexBrands(data: BrandDirectory) {
 export type BrandRow = ReturnType<typeof indexBrands>['rows'][number];
 export type BrandGroup = keyof ReturnType<typeof indexBrands>['groups'];
 
-export function spellingRow(row: BrandRow, selected: Brand, byKey: Map<string, BrandRow>) {
-  const exact = byKey.get(nameKey(selected.display));
-  return exact?.total ? exact : (byKey.get(nameKey(selected.name)) ?? exact ?? row);
-}
-
 export function mappingChoices(
   row: BrandRow,
   selected: Brand | undefined,
@@ -112,14 +110,14 @@ export function mappingChoices(
   if (!alternate || alternate.alias || alternate.key === row.key) {
     return choices;
   }
-  if (row.total) {
+  if (other.id !== row.alias) {
     choices.push({ source: row.source, target: other, count: row.total - row.pinned });
   }
   if (
     row.profile &&
     !row.alias &&
     !row.unresolved &&
-    alternate.total &&
+    other.display === other.name &&
     !alternate.rules.length &&
     !alternate.unresolved
   ) {
