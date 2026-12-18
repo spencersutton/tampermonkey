@@ -318,9 +318,7 @@ function LotContent({
             </span>
             <span>Lot #{lot.lot_number}</span>
           </div>
-          {getLot(lot.id) && (
-            <ItemTypeActions lot={lot} allowRegenerate onHide={handleHideItemType} />
-          )}
+          {getLot(lot.id) && <ItemTypeActions lot={lot} onHide={handleHideItemType} />}
           <section class="auction-summary" aria-label="Bidding">
             <div class="modal-price">
               <div>

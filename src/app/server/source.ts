@@ -15,7 +15,6 @@ import {
   fetchCatalog,
   fetchPastCloses,
   fetchServerSettings,
-  regenerateItemType,
   removeManualAttr,
   requestPull,
   saveItemType,
@@ -39,7 +38,6 @@ import {
   updateManualAttrs,
 } from './catalog';
 import { readCatalogCache, writeCatalogCache } from './catalogCache';
-import { observableSet } from './reactive';
 import { applySetting, DEFAULTS, getSetting, setSaveHook, type Key } from './settings';
 import { toast } from './toast';
 
@@ -174,25 +172,12 @@ export async function pullCatalog() {
 /** When the next full pull is allowed. */
 export const nextPullAt = () => nextAt;
 
-/** Lots with an item-type regeneration request in flight. */
-const regenerating = observableSet<number>();
-
-/** Whether item-type regeneration for this lot is in flight. */
-export const regeneratingItemType = (lotId: number) => regenerating.has(lotId);
-
-function applyItemTypeReply(
-  lotId: number,
-  reply: { lotIds: number[]; itemType: string; seq: number },
-) {
-  typeEdits.delete(lotId);
-  typeEdits.set(lotId, { lotIds: reply.lotIds, itemType: reply.itemType, seq: reply.seq });
-  updateItemType(reply.lotIds, reply.itemType);
-}
-
 /** Persist an item correction and update cards, sorting and category matching immediately. */
 export async function setItemType(lotId: number, itemType: string): Promise<string> {
   const reply = await saveItemType(lotId, itemType);
-  applyItemTypeReply(lotId, reply);
+  typeEdits.delete(lotId);
+  typeEdits.set(lotId, { lotIds: reply.lotIds, itemType: reply.itemType, seq: reply.seq });
+  updateItemType(reply.lotIds, reply.itemType);
   return reply.itemType;
 }
 
@@ -222,21 +207,6 @@ export async function addManualAttr(lotId: number, name: string, value: string):
 export async function deleteManualAttr(lotId: number, name: string, value: string): Promise<void> {
   const reply = await removeManualAttr(lotId, name, value);
   applyManualAttrReply(reply);
-}
-
-/** Ask the server to regenerate this lot's item type and update the catalog immediately. */
-export async function regenerateLotItemType(lotId: number): Promise<string> {
-  if (regenerating.has(lotId)) {
-    throw new Error('Item type regeneration is already in progress.');
-  }
-  regenerating.add(lotId);
-  try {
-    const reply = await regenerateItemType(lotId);
-    applyItemTypeReply(lotId, reply);
-    return reply.itemType;
-  } finally {
-    regenerating.delete(lotId);
-  }
 }
 
 // ---------------------------------------------------------------------------

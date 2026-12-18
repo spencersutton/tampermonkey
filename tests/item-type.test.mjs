@@ -12,8 +12,7 @@ afterEach(() => {
   applyCatalog(reply(1000, []));
 });
 const { lots, updateItemType } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
-const { applyCatalog, regenerateLotItemType, regeneratingItemType, setItemType } =
-  await vite.ssrLoadModule('/src/app/server/source.ts');
+const { applyCatalog, setItemType } = await vite.ssrLoadModule('/src/app/server/source.ts');
 const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/facets.ts');
 
 const lot = (id, title, itemType, fields = {}) => ({
@@ -155,27 +154,4 @@ test('failed saves surface the API error or connection failure and leave item ty
   };
   await assert.rejects(setItemType(1, 'drill'), /Can’t reach the tlx server/);
   assert.equal(lots.peek().get(1).itemType, 'battery');
-});
-
-test('regenerating posts to the regenerate endpoint, tracks in-flight state, and updates the catalog', async () => {
-  lots.value = new Map([catalogLot(1, 'Drill', 'battery')].map(l => [l.id, l]));
-  let resolveFetch;
-  globalThis.fetch = (path, init) => {
-    assert.equal(path, '/api/item-type/regenerate');
-    assert.equal(init.method, 'POST');
-    assert.equal(init.credentials, 'same-origin');
-    assert.equal(init.headers['X-TLX-Client'], '1');
-    assert.deepEqual(JSON.parse(init.body), { lotId: 1 });
-    return new Promise(resolve => {
-      resolveFetch = resolve;
-    });
-  };
-  const promise = regenerateLotItemType(1);
-  assert.equal(regeneratingItemType(1), true);
-  resolveFetch(Response.json({ lotIds: [1], itemType: 'drill driver', seq: 5 }));
-  assert.equal(await promise, 'drill driver');
-  assert.equal(regeneratingItemType(1), false);
-  assert.equal(lots.peek().get(1).itemType, 'drill driver');
-  applyCatalog(reply(4, [lot(1, 'Drill', 'battery')]));
-  assert.equal(lots.peek().get(1).itemType, 'drill driver');
 });

@@ -183,12 +183,11 @@ export class ItemTypeStore extends BrandManager {
 
   /**
    * Persist identity-aware labels and touch only changed effective assignments; returns the new
-   * types of the lots whose type changed, by lot id. Automatic labels never replace manual ones
-   * unless `replace` is true (explicit regeneration).
+   * types of the lots whose type changed, by lot id. Automatic labels never replace manual ones.
    */
   async saveLotTypes(
     labels: Iterable<[Item, string]>,
-    { manual = false, replace = false } = {},
+    { manual = false } = {},
   ): Promise<Map<number, string | null>> {
     const items = [...labels];
     return this.serializeCatalog(() =>
@@ -197,21 +196,13 @@ export class ItemTypeStore extends BrandManager {
         const index = await this.typeIndex(tx);
         for (const [lot, label] of items) {
           const record = index.match(lot);
-          if (!manual && !replace && record?.manual) {
+          if (!manual && record?.manual) {
             continue;
           }
           const [brand, model] = identityKeys(lot);
           const category = lot.category?.value ?? null;
           const at = this.stamp();
           if (brand !== null) {
-            if (replace && !manual) {
-              await this.run(
-                `UPDATE item_types SET manual = FALSE
-                 WHERE (brand = $1 AND model = $2) OR title = $3`,
-                [brand, model, lot.title],
-                tx,
-              );
-            }
             await this.run(
               `INSERT INTO item_types (brand, model, title, type, category, at, manual)
                VALUES ($1, $2, NULL, $3, $4, $5, $6)
@@ -221,13 +212,6 @@ export class ItemTypeStore extends BrandManager {
               tx,
             );
           } else {
-            if (replace && !manual) {
-              await this.run(
-                'UPDATE item_types SET manual = FALSE WHERE title = $1',
-                [lot.title],
-                tx,
-              );
-            }
             await this.run(
               `INSERT INTO item_types (brand, model, title, type, category, at, manual)
                VALUES (NULL, NULL, $1, $2, $3, $4, $5)

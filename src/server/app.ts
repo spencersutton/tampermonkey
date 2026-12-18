@@ -37,7 +37,6 @@ import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 //     GET  /api/settings          every synced setting, with the revision
 //     PUT  /api/settings          {"patches": {"<key>": patch, ...}} merged in one transaction under one revision
 //     PUT  /api/item-type         {"lotId", "itemType"}; correct every listing of the same item; replies with their lotIds
-//     POST /api/item-type/regenerate {"lotId"}; ask the LLM to regenerate one lot's item type; replies with their lotIds
 //     GET  /api/history?id=N      closed lots matching item N, most recent first
 //     GET  /api/health
 //
@@ -51,7 +50,6 @@ import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 import { ms, sleep } from '../shared/time';
 import type { Catalog } from './catalog';
 import { HISTORY_LIMIT, type History } from './history';
-import { LabelError, type Labeller } from './itemtypes';
 import { field, isRecord, prop } from './json';
 import { log } from './log';
 import { connectUpstream, relayData, type RelayData } from './relay';
@@ -176,7 +174,6 @@ export interface Deps {
   session: SiteSession;
   catalog: Catalog;
   history: History;
-  labeller?: Labeller | null;
   password: string | null;
   allowHosts?: string[];
   tls?: boolean;
@@ -233,7 +230,7 @@ const digest = (s: string) => createHash('sha256').update(s).digest();
 const samePassword = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 
 export function createApp(deps: Deps) {
-  const { store, session, catalog, history, labeller, password } = deps;
+  const { store, session, catalog, history, password } = deps;
   const hosts = [...LOCAL_HOSTS, ...(deps.allowHosts ?? []).map(hostname)].toSet();
   const siteFetch = deps.siteFetch ?? fetch;
   const staticDir = resolve(deps.staticDir);
@@ -631,48 +628,6 @@ export function createApp(deps: Deps) {
       return error(404, 'No such catalog lot');
     }
     return json(await store.deleteManualAttr(lot, name, value));
-  });
-  app.post('/api/item-type/regenerate', async c => {
-    const body = await readJson(c.req.raw);
-    const id = prop(body, 'lotId');
-    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0 || id > MAX_ID) {
-      throw new BadRequest('Expected a positive integer lotId');
-    }
-    if (!labeller) {
-      return error(503, 'Item type labelling is not configured');
-    }
-    const lot = await store.lot(id);
-    if (!lot) {
-      return error(404, 'No such catalog lot');
-    }
-    let itemType: string;
-    let changed: Map<number, string | null>;
-    try {
-      ({ itemType, changed } = await labeller.labelLot(lot));
-    } catch (e) {
-      if (e instanceof LabelError) {
-        return error(502, e.message);
-      }
-      throw e;
-    }
-    if (changed.size) {
-      history.wake();
-    }
-    const ids = [
-      id,
-      ...changed
-        .entries()
-        .filter(([, t]) => t === itemType)
-        .map(([i]) => i),
-    ].toSet();
-    return json({
-      lotIds: ids
-        .values()
-        .toArray()
-        .sortBy(n => n),
-      itemType,
-      seq: await store.seq(),
-    });
   });
   app.all('/api/*', () => error(404, 'Not found'));
 

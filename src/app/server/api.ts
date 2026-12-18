@@ -172,15 +172,6 @@ export const saveManualAttr = (lotId: number, name: string, value: string) =>
 export const removeManualAttr = (lotId: number, name: string, value: string) =>
   callServer<ManualAttrReply>('DELETE', '/api/manual-attr', { lotId, name, value });
 
-export const regenerateItemType = (lotId: number) =>
-  callServer<{ lotIds: number[]; itemType: string; seq: number }>(
-    'POST',
-    '/api/item-type/regenerate',
-    { lotId },
-    {},
-    65_000,
-  );
-
 export const fetchServerSettings = (since = 0) =>
   callServer<{ rev?: number; values: Record<string, unknown> }>(
     'GET',
