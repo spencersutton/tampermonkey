@@ -102,9 +102,14 @@ committing.
 - Item attributes come only from description spec blocks and `manual_attrs`
   (title-based extraction and the Wire Gauge → Gauge alias were removed); tests
   that need attributes give lots `manualAttrs` or a spec-block `description`.
-  `extractDescriptionAttrs` scans backward: an unrecognized label can hide
-  all earlier fields. Test punctuation like `Requires Hub?` and abbreviated
-  prefixes like `Max. Operating Temperature` mid-block. Apply the value length
+  `extractDescriptionAttrs` scans backward across explicit delimiters (`. `,
+  `\n`, `|`, `; `, ` - `) and undelimited space/zero-space blocks (Lowe's,
+  Target, JCPenney, `Specifications:`/`Specs:`) using the reversed-character trie
+  in `src/shared/knownAttrs.ts` plus productive patterns and structural
+  fallbacks. Reject all-uppercase headings outside the small technical acronym
+  allowlist (`CFM`, `UNSPSC`, `AC\DC`, `SKU`, `DWV`, `PAR/PPF`, etc.), keep
+  `CA Residents: Prop 65 Warning(s)` intact as one key, and never put `No` in
+  key-prefix abbreviations (or `Key: No. NextKey:` breaks). Apply the value length
   limit after splitting; lists like `Works With` can exceed 100 characters.
   In `splitDescValues`, check thousands grouping across the entire numeric run:
   `1100,1300,800` is a list, but `1,250,000` is one value.

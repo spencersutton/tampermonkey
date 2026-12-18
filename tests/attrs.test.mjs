@@ -201,4 +201,137 @@ describe('extractAttrs', () => {
     assert.deepEqual(attrs['Length'], ['50 ft']);
     assert.equal(AttrKey.of('Wire Gauge', '16'), 'wire gauge:16');
   });
+
+  it('extracts space-delimited Lowe’s specs while ignoring all-caps headings and Prop 65 prose', () => {
+    const vigo =
+      "Sleek yet functional, VIGO's Vessel Bathroom Sink Drain supports easy draining for vessel sinks. IMPORTANT: Measure your sink drain opening diameter to ensure it matches the required 1,75-in for this pop-drain to fit correctly for proper fit OVERFLOW: Designed exclusively for use with bathroom sinks that include an integrated overflow drain system to control water level and prevent spills. COMPATIBILITY NOTE: This product cannot be used with any vessel sinks or sinks without overflow. SEAMLESS DRAINING: Engineered to support quick and complete water drainage SIMPLE PRESS-SEAL: One-touch operation secures or releases the drain plug instantly for effortless water control. California Residents: See Prop 65 WARNINGS for more information. Manufacturer Color/Finish: Matte Black Type: Sink pop up drain Actual Inner Diameter (Inches): 1.25 Actual Outer Diameter (Inches): 2.5 Depth (Inches): 2.5 Height (Inches): 8 Outside Diameter (Inches): 2-1/2-in Drain Included: Yes For Use with Mobile Homes: No For Use with RVs: No Lift Rod Included: No Lift Rod Strap Included: No Material: Brass Nuts Included: Yes Package Contents: Drain Package Quantity: 1 Plunger Included: No Pop-Up Body Included: Yes Rod and Ball Included: No Sink Type: Bathroom Tailpiece Included: Yes Universal Fit: No Washers Included: Yes Brand/Model Compatibility: VIGO Bathroom sinks CA Residents: Prop 65 Warning(s): Yes UNSPSC: 30181600";
+    assert.deepEqual(extractDescriptionAttrs(vigo), {
+      'Manufacturer Color/Finish': ['Matte Black'],
+      Type: ['Sink pop up drain'],
+      'Actual Inner Diameter (Inches)': ['1.25'],
+      'Actual Outer Diameter (Inches)': ['2.5'],
+      'Depth (Inches)': ['2.5'],
+      'Height (Inches)': ['8'],
+      'Outside Diameter (Inches)': ['2-1/2-in'],
+      'Drain Included': ['Yes'],
+      'For Use with Mobile Homes': ['No'],
+      'For Use with RVs': ['No'],
+      'Lift Rod Included': ['No'],
+      'Lift Rod Strap Included': ['No'],
+      Material: ['Brass'],
+      'Nuts Included': ['Yes'],
+      'Package Contents': ['Drain'],
+      'Package Quantity': ['1'],
+      'Plunger Included': ['No'],
+      'Pop-Up Body Included': ['Yes'],
+      'Rod and Ball Included': ['No'],
+      'Sink Type': ['Bathroom'],
+      'Tailpiece Included': ['Yes'],
+      'Universal Fit': ['No'],
+      'Washers Included': ['Yes'],
+      'Brand/Model Compatibility': ['VIGO Bathroom sinks'],
+      'CA Residents: Prop 65 Warning(s)': ['Yes'],
+      UNSPSC: ['30181600'],
+    });
+  });
+
+  it('rejects all-uppercase marketing headings before a real spec block (lot 274684)', () => {
+    const desc =
+      'POP & LOCK TM: With one simple push, press to completely seal or push for immediate release. SEAMLESS DRAINING: Engineered to support quick and complete water drainage. RUBBER SEALS: Includes two rubber seal rings for additional security. ALL PARTS INCLUDED: This pop-up drain set includes two rubber seal rings, a tailpiece, and nut. CERTIFIED SAFE: cUPC certified by IAPMO. Application: Bathroom Sink. Material: Brass. Plumbing Part Type: Bath Drain/Drain Assembly.';
+    assert.deepEqual(extractDescriptionAttrs(desc), {
+      Application: ['Bathroom Sink'],
+      Material: ['Brass'],
+      'Plumbing Part Type': ['Bath Drain/Drain Assembly'],
+    });
+  });
+
+  it('extracts Target space-delimited Specifications blocks including 2-field known blocks', () => {
+    const target =
+      'Highlights: SmoothTouch Controls EasyClean Interior Specifications: Dimensions (Overall): 13.0 inches (H) x 18.6 inches (W) x 25.6 inches (D) Weight: 32.2 pounds Capacity (Volume): 1.5 cubic-ft Electronics Condition: New Required, Not Included: Trim Kit Wattage Output: 1200 watts.';
+    assert.deepEqual(extractDescriptionAttrs(target), {
+      'Dimensions (Overall)': ['13.0 inches (H) x 18.6 inches (W) x 25.6 inches (D)'],
+      Weight: ['32.2 pounds'],
+      'Capacity (Volume)': ['1.5 cubic-ft'],
+      'Electronics Condition': ['New'],
+      'Required, Not Included': ['Trim Kit'],
+      'Wattage Output': ['1200 watts'],
+    });
+
+    const twoField =
+      'Durable and Reliable: Built for daily use. Specifications: Dimensions (Overall): 11.1 inches (H) x 5.3 inches (W) x 2.4 inches (D) Weight: 1.44 pounds.';
+    assert.deepEqual(extractDescriptionAttrs(twoField), {
+      'Dimensions (Overall)': ['11.1 inches (H) x 5.3 inches (W) x 2.4 inches (D)'],
+      Weight: ['1.44 pounds'],
+    });
+  });
+
+  it('extracts zero-space concatenated JCPenney blocks without splitting compound keys', () => {
+    const jcp =
+      'Includes installation instructions.Included: 2 Finial(s), 3 Bracket(s)Features: Easy InstallationUse: IndoorWall Clearance: 3 1/4 InRod Diameter: 1"Finial Length: 1 5/8 InBase Material: 95% Steel, 5% PlasticMetal Finish: BlackCare: Wipe CleanCountry of Origin: Imported.';
+    assert.deepEqual(extractDescriptionAttrs(jcp), {
+      Included: ['2 Finial(s)', '3 Bracket(s)'],
+      Features: ['Easy Installation'],
+      Use: ['Indoor'],
+      'Wall Clearance': ['3 1/4 In'],
+      'Rod Diameter': ['1"'],
+      'Finial Length': ['1 5/8 In'],
+      'Base Material': ['95% Steel', '5% Plastic'],
+      'Metal Finish': ['Black'],
+      Care: ['Wipe Clean'],
+      'Country of Origin': ['Imported'],
+    });
+  });
+
+  it('extracts pipe-delimited, semicolon-delimited Specs, and dash-delimited blocks', () => {
+    const piped =
+      'Product Dimensions Lens Width: 54 MM (2.13 inches) | Lens Height: 40 MM (1.57 inches) | Temple Length: 145 MM (5.71 inches) | Nose Bridge: 17 MM (0.67 inches).';
+    assert.deepEqual(extractDescriptionAttrs(piped), {
+      'Lens Width': ['54 MM (2.13 inches)'],
+      'Lens Height': ['40 MM (1.57 inches)'],
+      'Temple Length': ['145 MM (5.71 inches)'],
+      'Nose Bridge': ['17 MM (0.67 inches)'],
+    });
+
+    const semi =
+      'Portable speaker. Specs: Dimensions: 41.5 x 15.9 x 5.3 in.; weight: 3.06 lbs.; power: 25W; input: 5V/2A; charging time: approximately 3.5 hours; Includes USB-C charging cable.';
+    assert.deepEqual(extractDescriptionAttrs(semi), {
+      Dimensions: ['41.5 x 15.9 x 5.3 in'],
+      weight: ['3.06 lbs'],
+      power: ['25W'],
+      input: ['5V/2A'],
+      'charging time': ['approximately 3.5 hours'],
+    });
+
+    const dashed =
+      'ENERGY STAR Certified: No - Safety Listing: UL safety listing - Title 24 Compliant: Yes - UNSPSC: 39111500';
+    assert.deepEqual(extractDescriptionAttrs(dashed), {
+      'ENERGY STAR Certified': ['No'],
+      'Safety Listing': ['UL safety listing'],
+      'Title 24 Compliant': ['Yes'],
+      UNSPSC: ['39111500'],
+    });
+  });
+
+  it('handles Home Depot edge cases that previously truncated spec blocks', () => {
+    const desc =
+      'Color Family: White. Quantity: 1. MERV Rating (Minimum Efficiency Reporting Value): MERV 13. AC\\DC: AC. Dry To Touch Time (hh:mm): 01:00. Pricing_Length x Pack Size: 75. Faucet Hole Spacing (in.): 4 in. Faucet Hole Spacing. AC Rating: AC3: Residential Heavy Traffic. Reconditioned: No. Material: Brass.';
+    assert.deepEqual(extractDescriptionAttrs(desc), {
+      'Color Family': ['White'],
+      Quantity: ['1'],
+      'MERV Rating (Minimum Efficiency Reporting Value)': ['MERV 13'],
+      'AC\\DC': ['AC'],
+      'Dry To Touch Time (hh:mm)': ['01:00'],
+      'Pricing_Length x Pack Size': ['75'],
+      'Faucet Hole Spacing (in.)': ['4 in. Faucet Hole Spacing'],
+      'AC Rating': ['AC3: Residential Heavy Traffic'],
+      Reconditioned: ['No'],
+      Material: ['Brass'],
+    });
+  });
+
+  it('rejects mixed-case Amazon marketing bullet lists', () => {
+    const prose =
+      'Versatile use: Use it as a side table, nightstand, or coffee table in any living space. Solid wood construction: Made from durable wood, this table is built to last for years. Tray top: The tray top design adds a unique touch and provides reliable everyday stability. Burnt finish: The burnt finish enhances the rustic appeal and adds warmth to your home.';
+    assert.deepEqual(extractDescriptionAttrs(prose), {});
+  });
 });
