@@ -75,23 +75,40 @@ beforeEach(() => {
   ]);
 });
 
-test('filtered page shows only rule matches, including removed and hidden lots, and restores the catalog', () => {
+test('filtered page shows only rule matches, respects manual hides, and restores the catalog', () => {
   assert.deepEqual(ids(), [2]);
   page.value = 4;
   sidebarOpen.value = true;
   openFiltered();
   assert.equal(page.value, 1);
   assert.equal(sidebarOpen.value, false);
+  assert.deepEqual(ids(), [1]);
+  assert.deepEqual(
+    gridView.value.rows.map(row => row.matched),
+    ['drill'],
+  );
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 0, hidden: 1 });
+  includeExcluded.value = true;
   assert.deepEqual(ids(), [1, 3]);
   assert.deepEqual(
     gridView.value.rows.map(row => row.matched),
     ['drill', 'saw'],
   );
+  // Changing sort on the filtered page preserves the inline Show hidden toggle.
+  setView({ sort: 'newly-listed' });
+  assert.equal(includeExcluded.value, true);
+  assert.deepEqual(ids(), [3, 1]);
+  includeExcluded.value = false;
+  assert.deepEqual(ids(), [1]);
+  applySetting(KEYS.showHidden, true);
+  assert.deepEqual(ids(), [3, 1]);
+  assert.equal(gridView.value.excludedMatches.total, 0);
   openFiltered(false);
   assert.deepEqual(ids(), [2]);
 });
 
 test('reviewing rule matches works while Apply filters is off and updates when rules change', () => {
+  applySetting(KEYS.hidden, {});
   applySetting(KEYS.filterOn, false);
   openFiltered();
   assert.deepEqual(ids(), [1, 3]);
@@ -102,6 +119,7 @@ test('reviewing rule matches works while Apply filters is off and updates when r
 });
 
 test('search and sort stay on the filtered page and My lots never admits nonmatching lots', () => {
+  applySetting(KEYS.hidden, {});
   lots.value = new Map([...lots.peek()].map(([id, item]) => [id, { ...item, has_bid: true }]));
   openFiltered();
   setView({ sort: 'newly-listed', mine: 'bid' });
@@ -200,6 +218,7 @@ test('Option/Alt-clicking a regex filter opens the Filtered lots view narrowed t
     return [node, ...nodes(node.props?.children)];
   };
 
+  applySetting(KEYS.hidden, {});
   lots.value = new Map([
     [1, lot(1, 'Cordless drill', { itemType: 'drill' })],
     [2, lot(2, 'Garden rake', { itemType: 'rake' })],
@@ -308,6 +327,7 @@ test('LotCard is dimmed in the main catalog but not in the filtered lots view', 
   assert.equal(renderCard(row).props.class, 'card dim');
   openFiltered();
   assert.equal(renderCard(row).props.class, 'card');
+  assert.equal(renderCard({ ...row, hidden: true }).props.class, 'card dim-hidden');
 });
 
 test('LotCard dims hidden lots lightly and still badges them', async () => {
@@ -523,21 +543,75 @@ test('cleanDescription strips Quantity, Lot Number, Brand, and Model lines and t
   );
 });
 
-test('Lots I bid on respects manual hides but keeps rule matches visible', () => {
+test('every My lots view respects manual hides, keeps rule matches visible, and offers the inline toggle', () => {
   applySetting(KEYS.filterTypes, ['rake']);
-  updateLot(1, { has_bid: true });
-  updateLot(2, { has_bid: true });
-  setView({ mine: 'bid' });
-  assert.deepEqual(ids().toSorted(), [1, 2]);
-  applySetting(KEYS.hidden, { 2: { ts: 1 }, 3: { ts: 1 } });
-  assert.deepEqual(ids(), [1]);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 0, hidden: 1 });
-  includeExcluded.value = true;
-  assert.deepEqual(ids().toSorted(), [1, 2]);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 0, hidden: 1 });
-  includeExcluded.value = false;
-  assert.deepEqual(ids(), [1]);
+  lots.value = new Map([
+    [
+      1,
+      lot(1, 'Winning drill', {
+        itemType: 'drill',
+        your_standing: { is_leading: true, your_max_bid: 25 },
+      }),
+    ],
+    [
+      2,
+      lot(2, 'Winning rake', {
+        itemType: 'rake',
+        your_standing: { is_leading: true, your_max_bid: 30 },
+      }),
+    ],
+    [
+      3,
+      lot(3, 'Outbid saw', {
+        itemType: 'saw',
+        your_standing: { is_leading: false, your_max_bid: 15 },
+      }),
+    ],
+    [
+      4,
+      lot(4, 'Outbid sander', {
+        itemType: 'sander',
+        your_standing: { is_leading: false, your_max_bid: 18 },
+      }),
+    ],
+    [5, lot(5, 'Watched drill', { itemType: 'drill', is_watchlisted: true })],
+    [6, lot(6, 'Watched hammer', { itemType: 'hammer', is_watchlisted: true })],
+  ]);
+
+  const cases = [
+    { mine: 'leading', visible: [1], all: [1, 2] },
+    { mine: 'outbid', visible: [3], all: [3, 4] },
+    { mine: 'watch', visible: [5], all: [5, 6] },
+    { mine: 'bid', visible: [1, 3], all: [1, 2, 3, 4] },
+    { mine: 'tracked', visible: [1, 3, 5], all: [1, 2, 3, 4, 5, 6] },
+  ];
+
+  // Hide one lot from each bucket (2 = winning, 4 = outbid, 6 = watchlisted).
+  applySetting(KEYS.hidden, { 2: { ts: 1 }, 4: { ts: 2 }, 6: { ts: 3 } });
+
+  for (const { mine, visible, all } of cases) {
+    const hiddenCount = all.length - visible.length;
+    setView({ mine });
+    assert.equal(includeExcluded.value, false, `switching to ${mine} resets inline Show`);
+    assert.deepEqual(ids().toSorted(), visible, `${mine} excludes manually hidden lots`);
+    assert.deepEqual(
+      gridView.value.excludedMatches,
+      { total: hiddenCount, filtered: 0, hidden: hiddenCount },
+      `${mine} counts only its own hidden lots in excludedMatches`,
+    );
+
+    includeExcluded.value = true;
+    assert.deepEqual(ids().toSorted(), all, `${mine} inline Show reveals hidden lots`);
+    assert.deepEqual(gridView.value.excludedMatches, {
+      total: hiddenCount,
+      filtered: 0,
+      hidden: hiddenCount,
+    });
+  }
+
+  // Global Show hidden lots reveals hidden lots across My lots views and clears excludedMatches.
   applySetting(KEYS.showHidden, true);
+  setView({ mine: 'leading' });
   assert.deepEqual(ids().toSorted(), [1, 2]);
   assert.equal(gridView.value.excludedMatches.total, 0);
 });
@@ -589,6 +663,7 @@ test('watchlist excludes bid-on lots even when the site watchlist flag remains s
 });
 
 test('filtered page round-trips through URLs and browser back/forward', () => {
+  applySetting(KEYS.hidden, {});
   assert.equal(navFromUrl('?filtered=1').filteredOnly, true);
   assert.equal(navFromUrl('?filtered=0').filteredOnly, false);
   assert.equal(navFromUrl('?closed=won&filtered=1').filteredOnly, false);
@@ -703,10 +778,15 @@ test('search reports matching filtered and hidden lots and lets the user tempora
   assert.equal(includeExcluded.value, false);
   assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
 
-  // Filtered-only and bid views without matching hidden bids report no exclusions.
+  // Filtered-only reports matching hidden rule-matches and lets the user show them; bid view without matching hidden bids reports none.
   setView({ search: 'drill' });
   openFiltered();
   assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+  setView({ search: 'saw' });
+  assert.deepEqual(ids(), []);
+  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 0, hidden: 1 });
+  includeExcluded.value = true;
+  assert.deepEqual(ids(), [3]);
   openFiltered(false);
   setView({ mine: 'bid' });
   assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });

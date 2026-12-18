@@ -272,8 +272,7 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
             <h1>Filtered lots</h1>
           </div>
           <p class="muted">
-            Only lots matching your exclusion rules, including hidden lots. Search and sidebar
-            filters still apply.
+            Only lots matching your exclusion rules. Search and sidebar filters still apply.
           </p>
         </>
       )}

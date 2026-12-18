@@ -106,7 +106,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
   }
   const href = lotHref(lot.auction_period, lot.id);
   const dim = !filteredOnly.value && Boolean(matched) && !hidden;
-  const dimHidden = !filteredOnly.value && hidden;
+  const dimHidden = hidden;
   const cardClasses = ['card', dim ? 'dim' : '', dimHidden ? 'dim-hidden' : '']
     .filter(Boolean)
     .join(' ');

@@ -47,8 +47,15 @@ const current = computed((): NavState => ({
 
 function restore(nav: Omit<NavState, 'view'> & { view: unknown }) {
   batch(() => {
+    const prev = storedView.peek();
     const next = normalizeView(nav.view);
-    if (next.search.trim() !== storedView.peek().search.trim() || activeFilterCount(next) === 0) {
+    if (
+      next.search.trim() !== prev.search.trim() ||
+      next.mine !== prev.mine ||
+      nav.filteredOnly !== filteredOnly.peek() ||
+      (nav.filteredPattern ?? null) !== filteredPattern.peek() ||
+      (activeFilterCount(next) === 0 && !nav.filteredOnly)
+    ) {
       includeExcluded.value = false;
     }
     setSetting(KEYS.view, next);

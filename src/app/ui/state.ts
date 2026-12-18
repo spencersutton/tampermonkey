@@ -213,7 +213,8 @@ export function setView(patch: Partial<ViewState>) {
     const next = { ...prev, ...patch };
     if (
       (patch.search != null && patch.search.trim() !== prev.search.trim()) ||
-      activeFilterCount(next) === 0
+      (patch.mine != null && patch.mine !== prev.mine) ||
+      (activeFilterCount(next) === 0 && !filteredOnly.peek())
     ) {
       includeExcluded.value = false;
     }
