@@ -1,6 +1,6 @@
 // oxlint-disable typescript/dot-notation
 
-// Find nonempty subsets (including equal sets) of filter matches across all stored lots.
+// Find nonempty subsets (including equal sets) and zero-match filters across all stored lots.
 //
 //   bun scripts/query.ts
 //   TLX_DB=postgres://localhost:5432/other bun scripts/query.ts
@@ -23,8 +23,10 @@ try {
   }));
 
   const result = [];
+  const unmatched = [];
   for (const subset of filters) {
     if (!subset.matches.size) {
+      unmatched.push({ word: subset.word });
       continue;
     }
     for (const superset of filters) {
@@ -43,7 +45,10 @@ try {
       }
     }
   }
+  console.log('Subsets:');
   console.table(result);
+  console.log('No matches:');
+  console.table(unmatched);
 } finally {
   await sql.close();
 }
