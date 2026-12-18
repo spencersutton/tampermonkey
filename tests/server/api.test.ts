@@ -35,7 +35,7 @@ test('brand management protects edits, preserves original spellings and respects
   expect((await edit({ ...pin, lotIds: [] })).status).toBe(400);
   const alias = { action: 'alias', source, target };
   expect((await edit(alias)).status).toBe(200);
-  expect((await store.brandLots(source, 1))[1]).toMatchObject({ id: 2, manual: false, target });
+  expect((await store.brandLots(source))[1]).toMatchObject({ id: 2, manual: false, target });
   expect((await edit(pin)).status).toBe(200);
   expect((await store.lot(1))?.brand).toBe('Acme');
   const directory = await (await request('/api/brands')).json();
@@ -92,7 +92,7 @@ test('brand manager splits ambiguous names with rules and rejects invalid patter
   expect((await store.brandDirectory()).rules).toHaveLength(0);
   expect((await edit({ ...rule, title: 'lamp' })).status).toBe(200);
   expect((await edit({ action: 'alias', source, target })).status).toBe(400);
-  const result = await store.brandLots(source, 1);
+  const result = await store.brandLots(source);
   expect(result[0]).toMatchObject({ id: 2, target: null });
   expect(result[1]).toMatchObject({ id: 1, target });
   const id = (await store.brandDirectory()).rules[0]?.id;
@@ -125,7 +125,7 @@ test('brand manager pins many lots at once and resolves all unresolved lots for 
   expect((await edit({ action: 'pin', source, lotIds: [1, 1], target: baby })).status).toBe(200);
   expect((await edit({ action: 'pinUnresolved', source, target: lighting })).status).toBe(200);
   expect((await edit({ action: 'pinUnresolved', source, target: lighting })).status).toBe(400);
-  const afterPin = await store.brandLots(source, 1);
+  const afterPin = await store.brandLots(source);
   expect(afterPin.map(item => [item.id, item.target, item.manual])).toEqual([
     [1, baby, true],
     [3, lighting, true],

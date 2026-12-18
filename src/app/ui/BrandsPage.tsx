@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 
 import { brandLabels } from '../../shared/brandRatings';
 import {
@@ -6,7 +6,6 @@ import {
   type BrandDirectory,
   type BrandEdit,
   type BrandLot,
-  brandPageSize,
   patternFields,
 } from '../../shared/brands';
 import { CDN } from '../../shared/constants';
@@ -462,20 +461,15 @@ function BrandLots({
 }) {
   const { source } = row;
   const [finding, setFinding] = useState<number>();
-  const [page, setPage] = useState(1);
   const [lots, setLots] = useState<BrandLot[]>();
   const [picked, setPicked] = useState<Set<number>>(() => new Set());
   const [anchor, setAnchor] = useState<number>();
-  const [allUnresolved, setAllUnresolved] = useState(false);
   const [bulkFinding, setBulkFinding] = useState(false);
-  const lotPanel = useRef<HTMLElement>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const pages = Math.ceil(row.total / brandPageSize);
   const clearSelection = () => {
     setPicked(new Set());
     setAnchor(undefined);
-    setAllUnresolved(false);
     setBulkFinding(false);
   };
   useEffect(() => {
@@ -485,7 +479,7 @@ function BrandLots({
     let stale = false;
     setError('');
     setRefreshing(true);
-    void fetchBrandLots(source, page)
+    void fetchBrandLots(source)
       .then(result => {
         if (!stale) {
           setLots(result);
@@ -510,44 +504,19 @@ function BrandLots({
     return () => {
       stale = true;
     };
-  }, [source, page, data.sources, row.total]);
-  function showPage(next: number) {
-    setFinding(undefined);
-    clearSelection();
-    setPage(next);
-    lotPanel.current?.scrollIntoView({ block: 'start' });
-  }
+  }, [source, data.sources, row.total]);
   const lotIds = lots ? lots.map(lot => lot.id) : [];
   const unresolvedIds = lots ? lots.filter(lot => lot.target === null).map(lot => lot.id) : [];
   const selectedLots = lots ? lots.filter(lot => picked.has(lot.id)) : [];
-  const selectedCount = allUnresolved ? row.unresolved : selectedLots.length;
-  const allPageSelected = lotIds.length > 0 && selectedLots.length === lotIds.length;
-  const somePageSelected = selectedLots.length > 0 && !allPageSelected;
-  const allPageUnresolvedSelected =
+  const selectedCount = selectedLots.length;
+  const allSelected = lotIds.length > 0 && selectedLots.length === lotIds.length;
+  const someSelected = selectedLots.length > 0 && !allSelected;
+  const allUnresolvedSelected =
     unresolvedIds.length > 0 &&
     selectedLots.length === unresolvedIds.length &&
     unresolvedIds.every(id => picked.has(id));
-  const canExpandUnresolved = allPageUnresolvedSelected && row.unresolved > unresolvedIds.length;
   const pinnedSelectedIds = selectedLots.filter(lot => lot.manual).map(lot => lot.id);
   const assignSelected = (target: Brand) => {
-    if (allUnresolved) {
-      if (
-        !confirm(
-          `Pin all ${lotCount(row.unresolved)} unresolved “${source}” lots to “${target.display}”?`,
-        )
-      ) {
-        return;
-      }
-      void save(
-        { action: 'pinUnresolved', source, target: target.id },
-        `Pinned ${lotCount(row.unresolved)} to ${target.display}`,
-      ).then(result => {
-        if (result !== undefined) {
-          clearSelection();
-        }
-      });
-      return;
-    }
     const ids = selectedLots.map(lot => lot.id);
     if (!ids.length) {
       return;
@@ -575,7 +544,7 @@ function BrandLots({
     });
   };
   return (
-    <section class="bm-panel bm-lots" ref={lotPanel} aria-busy={refreshing} inert={refreshing}>
+    <section class="bm-panel bm-lots" aria-busy={refreshing} inert={refreshing}>
       <div class="bm-line">
         <h2>Lots spelled “{source}”</h2>
         <span class="muted">{count(row.total)} total</span>
@@ -599,30 +568,28 @@ function BrandLots({
             <label class="bm-check-label">
               <input
                 type="checkbox"
-                checked={allPageSelected || allUnresolved}
+                checked={allSelected}
                 ref={element => {
                   if (element) {
-                    element.indeterminate = somePageSelected && !allUnresolved;
+                    element.indeterminate = someSelected;
                   }
                 }}
                 onClick={() => {
-                  if (allPageSelected || allUnresolved) {
+                  if (allSelected) {
                     clearSelection();
                   } else {
                     setPicked(new Set(lotIds));
-                    setAllUnresolved(false);
                     setAnchor(undefined);
                   }
                 }}
               />
-              <span>{selectedCount ? `${count(selectedCount)} selected` : 'Select page'}</span>
+              <span>{selectedCount ? `${count(selectedCount)} selected` : 'Select all'}</span>
             </label>
-            {unresolvedIds.length > 0 && !allPageUnresolvedSelected && !allUnresolved && (
+            {unresolvedIds.length > 0 && !allUnresolvedSelected && (
               <button
                 class="btn-text"
                 onClick={() => {
                   setPicked(new Set(unresolvedIds));
-                  setAllUnresolved(false);
                   setAnchor(undefined);
                   setBulkFinding(false);
                 }}
@@ -636,25 +603,6 @@ function BrandLots({
               </button>
             )}
           </div>
-          {canExpandUnresolved && (
-            <div class="bm-bulk-banner">
-              {allUnresolved ? (
-                <>
-                  All {count(row.unresolved)} unresolved lots for “{source}” are selected.{' '}
-                  <button class="btn-text" onClick={() => setAllUnresolved(false)}>
-                    Only this page
-                  </button>
-                </>
-              ) : (
-                <>
-                  All {count(unresolvedIds.length)} unresolved lots on this page are selected.{' '}
-                  <button class="btn-text" onClick={() => setAllUnresolved(true)}>
-                    Select all {count(row.unresolved)} unresolved
-                  </button>
-                </>
-              )}
-            </div>
-          )}
           {selectedCount > 0 && (
             <div class="bm-bulk-actions">
               {bulkFinding ? (
@@ -682,7 +630,7 @@ function BrandLots({
                   <button class="btn btn-small btn-outline" onClick={() => setBulkFinding(true)}>
                     Other brand…
                   </button>
-                  {!allUnresolved && pinnedSelectedIds.length > 0 && (
+                  {pinnedSelectedIds.length > 0 && (
                     <button class="btn-text" onClick={unpinSelected}>
                       Unpin ({count(pinnedSelectedIds.length)})
                     </button>
@@ -701,7 +649,6 @@ function BrandLots({
               aria-label={`Select lot ${lot.id}`}
               checked={picked.has(lot.id)}
               onClick={event => {
-                setAllUnresolved(false);
                 setPicked(current =>
                   toggleLotSelection(current, lotIds, lot.id, anchor, event.shiftKey),
                 );
@@ -788,25 +735,6 @@ function BrandLots({
           </div>
         </div>
       ))}
-      {pages > 1 && (
-        <div class="bm-line bm-pagination">
-          <button
-            class="btn btn-small btn-outline"
-            disabled={page === 1}
-            onClick={() => showPage(page - 1)}
-          >
-            Previous
-          </button>
-          {page} / {pages}
-          <button
-            class="btn btn-small btn-outline"
-            disabled={page === pages}
-            onClick={() => showPage(page + 1)}
-          >
-            Next
-          </button>
-        </div>
-      )}
     </section>
   );
 }

@@ -117,11 +117,8 @@ export const fetchCatalog = (since: number) =>
 export const fetchBrandRatings = () => callServer<BrandRating[]>('GET', '/api/brand-ratings');
 
 export const fetchBrands = () => callServer<BrandDirectory>('GET', '/api/brands');
-export const fetchBrandLots = (source: string, page: number) =>
-  callServer<BrandLot[]>(
-    'GET',
-    `/api/brands/lots?${new URLSearchParams({ source, page: String(page) })}`,
-  );
+export const fetchBrandLots = (source: string) =>
+  callServer<BrandLot[]>('GET', `/api/brands/lots?${new URLSearchParams({ source })}`);
 export const editBrand = (edit: BrandEdit) =>
   callServer<{ id: number | null }>('PUT', '/api/brands', edit);
 
