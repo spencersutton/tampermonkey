@@ -433,10 +433,11 @@ export function createApp(deps: Deps) {
   app.get('/api/brands', async () => json(await store.brandDirectory()));
   app.get('/api/brands/lots', async c => {
     const source = c.req.query('source');
-    if (!source?.trim()) {
-      throw new BadRequest('Expected a source name');
+    const page = integer(c.req.query('page') ?? '1');
+    if (!source?.trim() || !page || page < 1 || page > MAX_ID) {
+      throw new BadRequest('Expected a source name and positive page number');
     }
-    return json(await store.brandLots(source));
+    return json(await store.brandLots(source, page));
   });
   app.put('/api/brands', async c => {
     const edit = parseBrandEdit(await readJson(c.req.raw));

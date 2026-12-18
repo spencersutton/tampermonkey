@@ -43,6 +43,7 @@ export interface BrandLot {
   manual: boolean;
 }
 
+export const brandPageSize = 100;
 export type BrandEdit =
   | { action: 'rename'; target: number; name: string }
   | { action: 'create'; name: string; qualifier: string | null }
