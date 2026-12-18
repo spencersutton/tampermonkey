@@ -127,9 +127,9 @@ test('brand manager pins many lots at once and resolves all unresolved lots for 
   expect((await edit({ action: 'pinUnresolved', source, target: lighting })).status).toBe(400);
   const afterPin = await store.brandLots(source, 1);
   expect(afterPin.map(item => [item.id, item.target, item.manual])).toEqual([
+    [1, baby, true],
     [3, lighting, true],
     [2, lighting, true],
-    [1, baby, true],
   ]);
 
   // Bulk unpin restores automatic resolution (unresolved because qualified).
