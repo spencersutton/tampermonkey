@@ -167,7 +167,7 @@ export class BrandManager extends DetailStore {
       COALESCE(l.thumb, (SELECT thumb FROM lot_images WHERE lot_id = l.id ORDER BY position LIMIT 1)) AS thumb
       FROM lot_details d JOIN lots l ON l.id = d.lot_id LEFT JOIN brands b ON b.id = d.brand_id
       WHERE brand_key(d.brand) = brand_key($1)
-      ORDER BY d.brand_id IS NULL DESC, l.is_open DESC, lower(b.display_name), l.id DESC`,
+      ORDER BY d.brand_id IS NULL DESC, l.is_open DESC, lower(b.display_name), l.title, l.id DESC`,
       [source],
     );
   }
