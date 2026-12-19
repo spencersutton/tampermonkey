@@ -26,7 +26,7 @@
 import { SQL } from 'bun';
 
 import { ItemTypeStore } from './store/itemTypes';
-import { SCHEMA_STATEMENTS } from './store/schema';
+import { SCHEMA_STATEMENTS, wonLostTableSql } from './store/schema';
 import { CREATE_VIEWS_SQL } from './views';
 
 export type { CatalogMeta } from './store/db';
@@ -47,8 +47,8 @@ export interface StoreOptions {
 }
 
 export class Store extends ItemTypeStore {
-  private constructor(sql: SQL) {
-    super(sql);
+  private constructor(sql: SQL, scratchSchema = 'scratch') {
+    super(sql, scratchSchema);
   }
 
   /**
@@ -61,16 +61,19 @@ export class Store extends ItemTypeStore {
       throw new Error(`Invalid Postgres schema name: ${schema}`);
     }
     const sql = schema ? new SQL({ url, max: 1 }) : new SQL(url);
-    const store = new Store(sql);
+    const store = new Store(sql, schema ?? 'scratch');
     try {
       if (schema) {
         await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
         await sql.unsafe(`SET search_path TO "${schema}"`);
+      } else {
+        await sql.unsafe('CREATE SCHEMA IF NOT EXISTS scratch');
       }
       await store.tx(async tx => {
         for (const stmt of [...SCHEMA_STATEMENTS, ...CREATE_VIEWS_SQL]) {
           await store.run(stmt, [], tx);
         }
+        await store.run(wonLostTableSql(store.scratchSchema), [], tx);
       });
       return store;
     } catch (e) {

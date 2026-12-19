@@ -11,7 +11,7 @@ import type {
 } from '../../shared/closed';
 import type { PastClose } from '../../shared/lot';
 import { ms } from '../../shared/time';
-import { type Param, toInt, toOptInt } from './db';
+import { batches, type Param, toInt, toOptInt } from './db';
 import { LotStore } from './lots';
 import { closedRow, keySql, upsertClosedSql } from './schema';
 
@@ -593,5 +593,62 @@ export class ClosedStore extends LotStore {
         await this.bumpClosedRev(tx);
       }),
     );
+  }
+
+  /** Upsert Won/Lost control-panel rows into `scratch.won_lost` for manual querying. */
+  async saveWonLost(section: 'won' | 'lost', rows: Record<string, unknown>[]): Promise<void> {
+    const str = (v: unknown) => (typeof v === 'string' ? v : null);
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const byId = new Map<number, Param[]>();
+    for (const r of rows) {
+      const lotId = num(r['lot_id']);
+      if (lotId === null || !Number.isInteger(lotId)) {
+        continue;
+      }
+      byId.set(lotId, [
+        lotId,
+        section,
+        str(r['auction_period']),
+        str(r['title']),
+        str(r['lot_number']),
+        str(r['location_name']),
+        num(r['final_price']),
+        str(r['item_status']),
+        str(r['fulfillment_status']),
+        str(r['collect_by_date']),
+        JSON.stringify(r),
+      ]);
+    }
+    const entries = [...byId.values()];
+    if (!entries.length) {
+      return;
+    }
+    const cols =
+      'lot_id, section, auction_period, title, lot_number, location_name, final_price, item_status, fulfillment_status, collect_by_date, raw';
+    for (const chunk of batches(entries)) {
+      const placeholders = chunk
+        .map((_, i) => {
+          const base = i * 11;
+          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}::text::jsonb)`;
+        })
+        .join(', ');
+      await this.run(
+        `INSERT INTO "${this.scratchSchema}".won_lost (${cols})
+         VALUES ${placeholders}
+         ON CONFLICT (lot_id) DO UPDATE SET
+           section = EXCLUDED.section,
+           auction_period = EXCLUDED.auction_period,
+           title = EXCLUDED.title,
+           lot_number = EXCLUDED.lot_number,
+           location_name = EXCLUDED.location_name,
+           final_price = EXCLUDED.final_price,
+           item_status = EXCLUDED.item_status,
+           fulfillment_status = EXCLUDED.fulfillment_status,
+           collect_by_date = EXCLUDED.collect_by_date,
+           raw = EXCLUDED.raw,
+           updated_at = now()`,
+        chunk.flat(),
+      );
+    }
   }
 }

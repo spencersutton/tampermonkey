@@ -252,6 +252,77 @@ describe('/backend proxy', () => {
     ]);
   });
 
+  test('Won/Lost pages upsert raw rows into won_lost', async () => {
+    let status = 'awaiting_payment';
+    const { request, store } = await setup({
+      site: call => {
+        if (call.path.startsWith('/backend/v1/auctions/control-panel/closed/won/')) {
+          return Response.json({
+            count: 1,
+            results: [
+              {
+                lot_id: 90,
+                auction_period: '2026-12',
+                title: 'Cordless Drill',
+                lot_number: 'A-1',
+                location_name: 'Raleigh',
+                final_price: 42,
+                item_status: status,
+                collect_by_date: '2026-12-22',
+              },
+            ],
+          });
+        }
+        if (call.path.startsWith('/backend/v1/auctions/control-panel/closed/lost/')) {
+          return Response.json({
+            count: 1,
+            results: [{ lot_id: 91, title: 'Saw', final_price: 15 }],
+          });
+        }
+        return Response.json({}, { status: 404 });
+      },
+    });
+    await request('/backend/v1/auctions/control-panel/closed/won/?page=1');
+    await request('/backend/v1/auctions/control-panel/closed/lost/?page=1');
+    status = 'picked_up';
+    await request('/backend/v1/auctions/control-panel/closed/won/?page=1');
+
+    const saved = await store.sql.unsafe<
+      {
+        lot_id: string;
+        section: string;
+        title: string;
+        final_price: number;
+        item_status: string | null;
+        collect_by_date: string | null;
+        raw_title: string;
+      }[]
+    >(
+      `SELECT lot_id, section, title, final_price, item_status, collect_by_date, raw->>'title' AS raw_title
+       FROM won_lost ORDER BY lot_id`,
+    );
+    expect([...saved]).toEqual([
+      {
+        lot_id: '90',
+        section: 'won',
+        title: 'Cordless Drill',
+        final_price: 42,
+        item_status: 'picked_up',
+        collect_by_date: '2026-12-22',
+        raw_title: 'Cordless Drill',
+      },
+      {
+        lot_id: '91',
+        section: 'lost',
+        title: 'Saw',
+        final_price: 15,
+        item_status: null,
+        collect_by_date: null,
+        raw_title: 'Saw',
+      },
+    ]);
+  });
+
   test('an unreachable site is a 502', async () => {
     const { request } = await setup({
       site: () => {

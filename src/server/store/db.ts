@@ -56,11 +56,13 @@ function catalogMeta(v: unknown): CatalogMeta {
 
 export class Db {
   readonly sql: SQL;
+  protected readonly scratchSchema: string;
   private catalogQueue: Promise<unknown> = Promise.resolve();
   private settingsQueue: Promise<unknown> = Promise.resolve();
 
-  protected constructor(sql: SQL) {
+  protected constructor(sql: SQL, scratchSchema = 'scratch') {
     this.sql = sql;
+    this.scratchSchema = scratchSchema;
   }
 
   /**
@@ -119,7 +121,10 @@ export class Db {
     return row ? JSON.parse(row.value) : null;
   }
 
-  async getMetaMany(keys: readonly string[], q: Queryable = this.sql): Promise<Map<string, unknown>> {
+  async getMetaMany(
+    keys: readonly string[],
+    q: Queryable = this.sql,
+  ): Promise<Map<string, unknown>> {
     if (!keys.length) {
       return new Map();
     }
