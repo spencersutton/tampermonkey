@@ -432,7 +432,7 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   const { groupPendingPickups, isPendingPickup, pickupStatusLabel } = await vite.ssrLoadModule(
     '/src/app/logic/closed.ts',
   );
-  const { activeFilterCount, DEFAULT_VIEW } = await vite.ssrLoadModule(
+  const { activeFilterCount, DEFAULT_VIEW, normalizeView } = await vite.ssrLoadModule(
     '/src/app/logic/viewState.ts',
   );
   const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/facets.ts');
@@ -579,16 +579,8 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
     ),
     [10],
   );
-  assert.deepEqual(
-    computeView(
-      [lotB, lotA],
-      { ...DEFAULT_VIEW, sort: 'past-pct-asc' },
-      'Raleigh',
-      ex,
-      now,
-    ).rows.map(r => r.lot.id),
-    [10, 11],
-  );
+  assert.equal(SORTS['past-pct-asc'], undefined);
+  assert.equal(normalizeView({ ...DEFAULT_VIEW, sort: 'past-pct-asc' }).sort, DEFAULT_VIEW.sort);
 
   // URL round-trip for quick filters
   const url = navToUrl({
