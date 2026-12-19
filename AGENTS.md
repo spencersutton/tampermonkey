@@ -296,15 +296,15 @@ committing.
   camelCase aliases), and every query inside `sql.begin(async tx => ...)` must
   use `tx` rather than `this.sql` to avoid deadlocks when `max: 1`.
 
-- The `item-type` skill (`.claude/skills/item-type/`) suggests a better item
+- The `item-type` skill (`.agents/skills/item-type/`) suggests a better item
   type for a pasted lot; it reads the naming rules from `PROMPT` in
   `src/server/itemtypes.ts`, so keep rule changes there. The `manual-attrs`
-  skill (`.claude/skills/manual-attrs/`) extracts description attributes missing
+  skill (`.agents/skills/manual-attrs/`) extracts description attributes missing
   from `extractDescriptionAttrs` into `manual_attrs` on the live remote DB
   (`ssh opc@158.101.111.186 "psql tlx ..."` — forwarded via
   `ssh -L 8765:127.0.0.1:8765 -L 5432:127.0.0.1:5432 opc@158.101.111.186`,
   which a local Postgres on `*:5432` can shadow). The `rate-brands` skill
-  (`.claude/skills/rate-brands/`) rates unrated brands (1–5) and saves notes in
+  (`.agents/skills/rate-brands/`) rates unrated brands (1–5) and saves notes in
   the live `brands` table (defaulting to bid/watchlisted unrated brands). Quick
   local DB lookups:
   `/opt/homebrew/opt/postgresql@19/bin/psql tlx` (`lots.lot_number`, brand /
