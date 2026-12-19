@@ -113,10 +113,12 @@ committing.
   limit after splitting; lists like `Works With` can exceed 100 characters.
   In `splitDescValues`, check thousands grouping across the entire numeric run:
   `1100,1300,800` is a list, but `1,250,000` is one value.
-- If `$USER` is unset in the shell, Bun.SQL connects as role `postgres` and
-  every server test fails with `role "postgres" does not exist`; set
-  `TLX_TEST_DB=postgres://$(whoami)@localhost:5432/tlx_test` (scripts likewise
-  need `TLX_DB=postgres://$(whoami)@localhost:5432/tlx`).
+- Always specify role `opc` in remote/forwarded `TLX_DB` and `TLX_TEST_DB` URLs
+  (otherwise `Bun.SQL` connects as `$USER` or `postgres`, which fails on the
+  server's `opc`-owned `tlx` / `tlx_test` databases): e.g.
+  `TLX_TEST_DB=postgres://opc@localhost:5432/tlx_test` over SSH port forwarding,
+  or `postgres://opc:<pw>@tlx.tail3c1108.ts.net:5432/tlx_test?sslmode=require`
+  over Tailscale (`Bun.SQL` does not read `~/.pgpass`).
 - Watch for strict `oxlint` rules: prefer `Array#toReversed()` over
   `Array#reverse()`, avoid nested ternaries, avoid `[...arr]` in `for...of`
   (use `.slice()` if iterating a snapshot while mutating), and avoid mutating a
@@ -238,10 +240,16 @@ committing.
   name prefixes.
 - The server uses PostgreSQL via Bun's built-in `SQL` (`src/server/store.ts`,
   default `postgres://localhost:5432/tlx`, override via `--db`, `TLX_DB`, or
-  `DATABASE_URL`). Local Postgres is Homebrew `postgresql@19` (keg-only at
-  `/opt/homebrew/opt/postgresql@19/bin`, managed with `brew services`). Back up
-  and restore with `npm run db:backup` / `npm run db:restore` (`scripts/db.ts`,
-  writes gitignored `*.dump` files in the repo root).
+  `DATABASE_URL`). PostgreSQL 19 (`postgresql-19.service`) runs on the Oracle
+  Cloud Linux server (`opc@158.101.111.186`, databases `tlx` and `tlx_test`,
+  role `opc`) and is exposed over Tailscale at `tlx.tail3c1108.ts.net:5432`
+  (`100.82.45.1:5432` / `fd7a:115c:a1e0::f301:2df6`) with TLS (`sslmode=require`)
+  and `scram-sha-256` auth (credentials in local `~/.pgpass`). Port 5432 is
+  never bound or open on the public interface; localhost stays `trust` for
+  `tlx.service` and SSH port forwarding (`ssh -L 5432:127.0.0.1:5432
+  opc@158.101.111.186`). Back up and restore with `npm run db:backup` /
+  `npm run db:restore` (`scripts/db.ts`, writes gitignored `*.dump` files in the
+  repo root).
 - `all_lots_view` joins `lots`, `lot_details` and `item_types`; filter with
   `WHERE is_open` for open lots. Its `INSTEAD OF UPDATE OR DELETE` trigger and
   view live in `src/server/views.ts`. `Store.open()` creates or replaces views
@@ -300,13 +308,13 @@ committing.
   type for a pasted lot; it reads the naming rules from `PROMPT` in
   `src/server/itemtypes.ts`, so keep rule changes there. The `manual-attrs`
   skill (`.claude/skills/manual-attrs/`) extracts description attributes missing
-  from `extractDescriptionAttrs` into `manual_attrs` on the live remote DB
-  (`ssh opc@158.101.111.186 "psql tlx ..."` — forwarded via
-  `ssh -L 8765:127.0.0.1:8765 -L 5432:127.0.0.1:5432 opc@158.101.111.186`,
-  which a local Postgres on `*:5432` can shadow). Quick local DB lookups:
-  `/opt/homebrew/opt/postgresql@19/bin/psql tlx` (`lots.lot_number`, brand /
-  model / description in `lot_details`, types in `item_types` keyed by either
-  normalized `(brand, model)` or `title`, mutually exclusive).
+  from `extractDescriptionAttrs` into `manual_attrs` on the live remote DB.
+  Quick DB lookups: over Tailscale with
+  `psql "postgresql://opc@tlx.tail3c1108.ts.net:5432/tlx?sslmode=require"`
+  (uses `~/.pgpass`), or via `ssh opc@158.101.111.186 "psql tlx ..."`
+  (`lots.lot_number`, brand / model / description in `lot_details`, types in
+  `item_types` keyed by either normalized `(brand, model)` or `title`, mutually
+  exclusive).
 
 Copilot memory can't be saved for this repository. When you learn something
 durable about it (a convention, a tool, or a correction from the user), record
