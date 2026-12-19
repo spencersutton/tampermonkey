@@ -303,7 +303,10 @@ committing.
   from `extractDescriptionAttrs` into `manual_attrs` on the live remote DB
   (`ssh opc@158.101.111.186 "psql tlx ..."` — forwarded via
   `ssh -L 8765:127.0.0.1:8765 -L 5432:127.0.0.1:5432 opc@158.101.111.186`,
-  which a local Postgres on `*:5432` can shadow). Quick local DB lookups:
+  which a local Postgres on `*:5432` can shadow). The `rate-brands` skill
+  (`.claude/skills/rate-brands/`) rates unrated brands (1–5) and saves notes in
+  the live `brands` table (defaulting to bid/watchlisted unrated brands). Quick
+  local DB lookups:
   `/opt/homebrew/opt/postgresql@19/bin/psql tlx` (`lots.lot_number`, brand /
   model / description in `lot_details`, types in `item_types` keyed by either
   normalized `(brand, model)` or `title`, mutually exclusive).
