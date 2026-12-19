@@ -43,12 +43,6 @@ export const SORTS = {
       (a.retailPct ?? Infinity) - (b.retailPct ?? Infinity) ||
       b.lot.estimated_retail_price - a.lot.estimated_retail_price,
   },
-  'past-pct-asc': {
-    label: 'Best deal (% of usual)',
-    compare: (a, b) =>
-      (a.pastPct ?? Infinity) - (b.pastPct ?? Infinity) ||
-      b.lot.estimated_retail_price - a.lot.estimated_retail_price,
-  },
   'retail-desc': {
     label: 'Retail price: high to low',
     compare: (a, b) => b.lot.estimated_retail_price - a.lot.estimated_retail_price,
