@@ -11,6 +11,7 @@ import {
 } from '../../shared/brands';
 import { CDN } from '../../shared/constants';
 import { lotTitle, num as count } from '../../shared/format';
+import { KEYS } from '../../shared/keys';
 import {
   brandMatches,
   type BrandGroup,
@@ -21,6 +22,7 @@ import {
   toggleLotSelection,
 } from '../logic/brandManager';
 import { editBrand, fetchBrandLots, fetchBrands } from '../server/api';
+import { useSetting } from '../server/settings';
 
 const groups: BrandGroup[] = ['Review', 'All', 'Unrated', 'Mapped'];
 function inputValue(form: FormData, key: string) {
@@ -1076,6 +1078,11 @@ function Rules({
   save: Save;
 }) {
   const { source } = row;
+  const [collapsed, setCollapsed] = useSetting(KEYS.collapsed);
+  const open =
+    collapsed['brandRules'] === undefined
+      ? row.rules.length > 0 || row.unresolved > 0
+      : !collapsed['brandRules'];
   const [targetId, setTargetId] = useState<number | undefined>(() => row.options[0]?.id);
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
@@ -1086,7 +1093,16 @@ function Rules({
   }
   const matches = useMemo(() => brandMatches(brands, query), [brands, query]);
   return (
-    <details class="bm-rules bm-rules-panel" open={row.rules.length > 0 || row.unresolved > 0}>
+    <details
+      class="bm-rules bm-rules-panel"
+      open={open}
+      onToggle={event => {
+        const next = event.currentTarget.open;
+        if (next !== open) {
+          setCollapsed({ ...collapsed, brandRules: !next });
+        }
+      }}
+    >
       <summary>Matching rules &amp; qualifiers ({row.rules.length})</summary>
       <p>
         Use when one spelling belongs to multiple brands (e.g. Halo (Lighting) vs Halo (Baby)).
