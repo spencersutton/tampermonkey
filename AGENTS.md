@@ -26,7 +26,7 @@ committing.
   (enabled by `npm install` via `core.hooksPath`) runs typecheck, lint and
   `npm test`, so commits need Postgres running.
 - For explicitly quick, narrowly scoped fixes, follow
-  `.claude/skills/quick-fix/SKILL.md`: validate the changed behavior with
+  `.agents/skills/quick-fix/SKILL.md`: validate the changed behavior with
   focused checks and don't start unrelated services or run unrelated suites.
 - Run focused web tests quickly with `node --test tests/<file>.test.mjs`; server
   tests use `bun test ./tests/server/`. Web tests get their Vite server from
