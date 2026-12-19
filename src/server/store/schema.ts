@@ -180,6 +180,22 @@ const CLOSED_UPDATE_SET = [
 export const upsertClosedSql = (rows: number) =>
   `INSERT INTO lots (${CLOSED_COLUMNS}) VALUES ${valuePlaceholders(rows, 16)} ON CONFLICT (id) DO UPDATE SET ${CLOSED_UPDATE_SET}`;
 
+export const wonLostTableSql = (schema: string) =>
+  `CREATE TABLE IF NOT EXISTS "${schema}".won_lost (
+    lot_id BIGINT PRIMARY KEY,
+    section TEXT NOT NULL,
+    auction_period TEXT,
+    title TEXT,
+    lot_number TEXT,
+    location_name TEXT,
+    final_price DOUBLE PRECISION,
+    item_status TEXT,
+    fulfillment_status TEXT,
+    collect_by_date TEXT,
+    raw JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+
 /** Ends at, as epoch ms (or null if unparseable). */
 export const endsAtColumn = (lot: Pick<Lot, 'ends_at'>) => {
   const ms = endsAtMs(lot);

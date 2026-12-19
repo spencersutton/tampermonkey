@@ -293,8 +293,10 @@ committing.
   the voided bids in `bid_history` after it corrects `current_price`.
 - `Bun.SQL` Postgres gotchas: `BIGINT` columns are returned as JS strings (cast
   with `Number(...)`), unquoted `SELECT` aliases are lowercased (double-quote
-  camelCase aliases), and every query inside `sql.begin(async tx => ...)` must
-  use `tx` rather than `this.sql` to avoid deadlocks when `max: 1`.
+  camelCase aliases), every query inside `sql.begin(async tx => ...)` must
+  use `tx` rather than `this.sql` to avoid deadlocks when `max: 1`, and passing
+  a `JSON.stringify(...)` string to a `JSONB` parameter (`$N` or `$N::jsonb`)
+  double-encodes it as a JSONB string — cast `$N::text::jsonb` instead.
 
 - The `item-type` skill (`.claude/skills/item-type/`) suggests a better item
   type for a pasted lot; it reads the naming rules from `PROMPT` in

@@ -817,14 +817,19 @@ export function createApp(deps: Deps) {
           }
           return JSON.stringify(raw);
         }
-      } else if (CLOSED_PATH.test(path)) {
-        const payload: unknown = JSON.parse(new TextDecoder().decode(data));
-        const results = prop(payload, 'results');
-        if (Array.isArray(results)) {
-          const closed = results.filter(isRecord);
-          await store.annotateIdentities(closed, 'lot_id');
-          await history.relisted(closed);
-          return JSON.stringify(payload);
+      } else {
+        const closedMatch = CLOSED_PATH.exec(path);
+        if (closedMatch) {
+          const section = closedMatch[1] === 'won' ? 'won' : 'lost';
+          const payload: unknown = JSON.parse(new TextDecoder().decode(data));
+          const results = prop(payload, 'results');
+          if (Array.isArray(results)) {
+            const closed = results.filter(isRecord);
+            await store.saveWonLost(section, closed);
+            await store.annotateIdentities(closed, 'lot_id');
+            await history.relisted(closed);
+            return JSON.stringify(payload);
+          }
         }
       }
     } catch (e) {
