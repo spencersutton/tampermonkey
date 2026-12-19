@@ -319,6 +319,8 @@ function CreateBrandForm({
 
 function BrandEditor({ row, data, byId, byKey, save, openRow, back }: EditorProps) {
   const { source, profile } = row;
+  const [renaming, setRenaming] = useState(false);
+  const canRename = profile && profile.display === profile.name && !row.alias && !row.rules.length;
   const mapName = (from: string, target: Brand | null, affected: number) => {
     const scope = affected ? `${lotCount(affected)} and future imports` : 'future imports';
     const question = target
@@ -346,69 +348,81 @@ function BrandEditor({ row, data, byId, byKey, save, openRow, back }: EditorProp
         ← Brand list
       </button>
       <div class="bm-heading">
-        <div>
-          <div class="bm-kicker">{kicker}</div>
+        <div class="bm-title">
           <h1>{source}</h1>
+          <div class="bm-stats">
+            <span class="bm-kicker">{kicker}</span>
+            <span>·</span>
+            <span>
+              {count(row.open)} open · {count(row.total - row.open)} closed · {count(row.pinned)}{' '}
+              pinned
+            </span>
+          </div>
         </div>
         {row.issue && <span class="bm-flag">{row.issue}</span>}
       </div>
-      <div class="bm-stats">
-        {count(row.open)} open · {count(row.total - row.open)} closed · {count(row.pinned)} pinned
-      </div>
-      {profile && (
-        <section class="bm-panel">
-          <div class="bm-line">
-            <h2>Rating &amp; notes</h2>
-            {row.alias && (
-              <button class="btn-text" onClick={() => openRow(profile.display)}>
-                Shared with {profile.display} →
-              </button>
+      <div class="bm-top-grid">
+        {profile && (
+          <section class="bm-panel">
+            <div class="bm-line">
+              <h2>Rating &amp; notes</h2>
+              {row.alias && (
+                <button class="btn-text" onClick={() => openRow(profile.display)}>
+                  Shared with {profile.display} →
+                </button>
+              )}
+              {canRename && (
+                <button class="btn-text" onClick={() => setRenaming(!renaming)}>
+                  {renaming ? 'Cancel rename' : 'Rename'}
+                </button>
+              )}
+            </div>
+            <Profile key={profile.id} brand={profile} save={save} />
+            {canRename && renaming && (
+              <div class="bm-rename">
+                <p>Renames this brand everywhere and keeps “{profile.display}” as an alias.</p>
+                <form
+                  class="bm-inline"
+                  onSubmit={event => {
+                    event.preventDefault();
+                    const name = inputValue(new FormData(event.currentTarget), 'name');
+                    if (
+                      name &&
+                      name !== profile.name &&
+                      confirm(
+                        `Rename “${profile.display}” to “${name}” everywhere? The original spelling will still match.`,
+                      )
+                    ) {
+                      void save(
+                        { action: 'rename', target: profile.id, name },
+                        `Renamed ${profile.display} to ${name}`,
+                      ).then(result => {
+                        if (result !== undefined) {
+                          setRenaming(false);
+                        }
+                      });
+                    }
+                  }}
+                >
+                  <label class="field">
+                    Canonical spelling
+                    <input required name="name" defaultValue={profile.name} />
+                  </label>
+                  <button class="btn">Rename</button>
+                </form>
+              </div>
             )}
-          </div>
-          <Profile key={profile.id} brand={profile} save={save} />
-          {profile.display === profile.name && !row.alias && !row.rules.length && (
-            <details class="bm-rules">
-              <summary>Rename “{profile.display}”</summary>
-              <p>
-                Renames this brand everywhere and automatically keeps the old spelling as an alias.
-              </p>
-              <form
-                class="bm-inline"
-                onSubmit={event => {
-                  event.preventDefault();
-                  const name = inputValue(new FormData(event.currentTarget), 'name');
-                  if (
-                    name &&
-                    name !== profile.name &&
-                    confirm(
-                      `Rename “${profile.display}” to “${name}” everywhere? The original spelling will still match.`,
-                    )
-                  ) {
-                    void save(
-                      { action: 'rename', target: profile.id, name },
-                      `Renamed ${profile.display} to ${name}`,
-                    );
-                  }
-                }}
-              >
-                <label class="field">
-                  Canonical spelling
-                  <input required name="name" defaultValue={profile.name} />
-                </label>
-                <button class="btn">Rename</button>
-              </form>
-            </details>
-          )}
-        </section>
-      )}
-      <AliasPanel
-        row={row}
-        brands={data.brands}
-        byKey={byKey}
-        save={save}
-        mapName={mapName}
-        openRow={openRow}
-      />
+          </section>
+        )}
+        <AliasPanel
+          row={row}
+          brands={data.brands}
+          byKey={byKey}
+          save={save}
+          mapName={mapName}
+          openRow={openRow}
+        />
+      </div>
       {(row.total > 0 || row.rules.length > 0) && (
         <section class="bm-panel">
           <Rules row={row} brands={data.brands} byId={byId} save={save} />
@@ -592,26 +606,28 @@ function AliasPanel({
       )}
       {!row.alias && row.incomingAliases.length > 0 && (
         <div class="bm-incoming">
-          <strong>Spellings aliased to “{profile?.display}”</strong>
+          <strong>Aliased to “{profile?.display}”</strong>
           <div class="bm-incoming-list">
             {row.incomingAliases.map(aliasSource => {
               const aliasRow = byKey.get(nameKey(aliasSource));
               const affected = aliasRow ? aliasRow.total - aliasRow.pinned : 0;
               return (
-                <div class="bm-line bm-incoming-row" key={aliasSource}>
-                  <button class="btn-text" onClick={() => openRow(aliasSource)}>
+                <span class="bm-chip" key={aliasSource}>
+                  <button class="btn-text bm-chip-name" onClick={() => openRow(aliasSource)}>
                     {aliasSource}
                     {aliasRow && aliasRow.total > 0 && (
-                      <span class="muted"> ({lotCount(aliasRow.total)})</span>
+                      <span class="muted"> ({count(aliasRow.total)})</span>
                     )}
                   </button>
                   <button
-                    class="btn-text"
+                    class="btn-text bm-chip-remove"
+                    aria-label={`Remove alias ${aliasSource}`}
+                    title="Remove alias"
                     onClick={() => void mapName(aliasSource, null, affected)}
                   >
-                    Remove
+                    ×
                   </button>
-                </div>
+                </span>
               );
             })}
           </div>
@@ -1076,33 +1092,16 @@ function Rules({
         Use when one spelling belongs to multiple brands (e.g. Halo (Lighting) vs Halo (Baby)).
         Rules override aliases; all filled patterns must match.
       </p>
-      <div class="bm-line">
-        <strong>Target brand for new rule</strong>
-        <button class="btn-text" onClick={() => setCreating(!creating)}>
-          {creating ? 'Cancel' : '+ New qualified brand'}
-        </button>
-      </div>
-      {creating && (
-        <CreateBrandForm
-          defaultName={source}
-          requireQualifier
-          save={save}
-          created={(_display, id) => {
-            setCreating(false);
-            setTargetId(id);
-          }}
-        />
-      )}
       {row.rules.map(rule => (
         <div class="bm-line bm-rule" key={rule.id}>
-          <div>
+          <div class="bm-rule-info">
             <strong>{byId.get(rule.target)?.display}</strong>
             {patternFields.map(
               key =>
                 rule[key] && (
-                  <small key={key}>
+                  <span class="bm-rule-pattern" key={key}>
                     {labels[key]}: <code>{rule[key]}</code>
-                  </small>
+                  </span>
                 ),
             )}
           </div>
@@ -1118,31 +1117,47 @@ function Rules({
           </button>
         </div>
       ))}
-      <div class="bm-picker">
-        <input
-          class="search"
-          type="search"
-          placeholder="Search rule target brand…"
-          aria-label="Search rule target brand"
-          value={query}
-          onInput={event => setQuery(event.currentTarget.value)}
-        />
-        {query && (
-          <div class="bm-results">
-            {matches.map(brand => (
-              <button
-                key={brand.id}
-                onClick={() => {
-                  setTargetId(brand.id);
-                  setQuery('');
-                }}
-              >
-                {brand.display}
-              </button>
-            ))}
-          </div>
-        )}
+      <div class="bm-rule-target">
+        <div class="bm-picker">
+          <input
+            class="search"
+            type="search"
+            placeholder="Search rule target brand…"
+            aria-label="Search rule target brand"
+            value={query}
+            onInput={event => setQuery(event.currentTarget.value)}
+          />
+          {query && (
+            <div class="bm-results">
+              {matches.map(brand => (
+                <button
+                  key={brand.id}
+                  onClick={() => {
+                    setTargetId(brand.id);
+                    setQuery('');
+                  }}
+                >
+                  {brand.display}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <button class="btn-text" onClick={() => setCreating(!creating)}>
+          {creating ? 'Cancel' : '+ New qualified brand'}
+        </button>
       </div>
+      {creating && (
+        <CreateBrandForm
+          defaultName={source}
+          requireQualifier
+          save={save}
+          created={(_display, id) => {
+            setCreating(false);
+            setTargetId(id);
+          }}
+        />
+      )}
       {options.length > 0 && (
         <div class="bm-options">
           {options.map(brand => (
@@ -1158,6 +1173,7 @@ function Rules({
       )}
       {target ? (
         <form
+          class="bm-rule-form"
           onSubmit={event => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -1188,8 +1204,7 @@ function Rules({
           }}
         >
           <p>
-            Match <strong>{target.display}</strong> using case-insensitive PostgreSQL regular
-            expressions.
+            Match <strong>{target.display}</strong> (case-insensitive PostgreSQL regex):
           </p>
           <div class="bm-patterns">
             {patternFields.map(key => (
@@ -1198,8 +1213,8 @@ function Rules({
                 <input name={key} placeholder={key === 'title' ? 'e.g. mug|tumbler' : 'Any'} />
               </label>
             ))}
+            <button class="btn">Add rule</button>
           </div>
-          <button class="btn btn-small">Add rule</button>
         </form>
       ) : (
         <p>Choose or create a target brand above to add a rule.</p>
