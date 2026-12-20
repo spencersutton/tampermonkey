@@ -13,11 +13,16 @@ import { ms, within } from '../../shared/time';
 // App-wide UI state as signals, the values derived from it, and the actions
 // that change it. Components read and call these directly instead of passing
 // state and callbacks down.
-import { hideItemTypeView, rememberSearchList, unhideItemTypeView } from '../logic/catalog';
+import {
+  hideItemTypeView,
+  nextRemainingLot,
+  rememberSearchList,
+  unhideItemTypeView,
+} from '../logic/catalog';
 import { pinnedAttrsForCategories, siteCategoryLabels } from '../logic/categoryTree';
 import { computeFacets, contextualFacets } from '../logic/facets';
 import type { ClosedSection } from '../logic/history';
-import { buildLotFilterIndex, makeRow } from '../logic/rows';
+import { buildLotFilterIndex, makeRow, type Row } from '../logic/rows';
 import { savedSearchStats } from '../logic/savedSearches';
 import { suggest } from '../logic/suggest';
 import { computeView } from '../logic/view';
@@ -51,6 +56,17 @@ export const includeExcluded = signal(false);
 export const sidebarOpen = signal(false);
 
 export const openLot = (lot: Lot) => void (openId.value = lot.id);
+
+/** Open a lot from `gridView.value.rows` at `index`, expanding `page` so it is loaded in the grid. */
+export function openLotAtIndex(lotId: number, index: number) {
+  batch(() => {
+    const neededPage = Math.ceil((index + 1) / PAGE_SIZE);
+    if (neededPage > page.peek()) {
+      page.value = neededPage;
+    }
+    openId.value = lotId;
+  });
+}
 
 /** Show the Won / Lost page, or the grid again for null. */
 export function openClosed(section: ClosedSection | null) {
@@ -416,6 +432,62 @@ export const totalNew = computed(() => searchStats.value.values().sumBy(s => s.f
 
 /** How long the account's pickup location is reused before asking the site again. */
 const PICKUP_TTL = Duration.from({ days: 1 });
+
+/**
+ * Keep an open catalog lot in step with `gridView`: if a lot that matched the current filters stops
+ * matching (e.g. its item type moved to another category), advance to the next remaining match or
+ * close when none are left. Defers while an overlay modal is open on top, and leaves lots that were
+ * opened outside the current filtered list alone.
+ */
+export function watchOpenLot(onClose: () => void): () => void {
+  let matchedId: number | null = null;
+  let matchedRows: readonly Row[] = [];
+  let matchedIndex = -1;
+
+  const reset = () => {
+    matchedId = null;
+    matchedRows = [];
+    matchedIndex = -1;
+  };
+
+  return effect(() => {
+    const id = openId.value;
+    if (id == null || closed.value != null) {
+      reset();
+      return;
+    }
+    const rows = gridView.value.rows;
+    const index = rows.findIndex(r => r.lot.id === id);
+    if (index >= 0) {
+      matchedId = id;
+      matchedRows = rows;
+      matchedIndex = index;
+      return;
+    }
+    if (matchedId !== id) {
+      reset();
+      return;
+    }
+    // Wait until any stacked dialog (e.g. TypeCategory, ItemTypeEditor, FiltersModal) closes.
+    if (modal.value != null) {
+      return;
+    }
+    const target = nextRemainingLot(
+      matchedRows.map(r => r.lot.id),
+      matchedIndex,
+      rows.map(r => r.lot.id),
+    );
+    if (target) {
+      matchedId = target.id;
+      matchedRows = rows;
+      matchedIndex = target.index;
+      openLotAtIndex(target.id, target.index);
+    } else {
+      reset();
+      onClose();
+    }
+  });
+}
 
 // App initialization
 

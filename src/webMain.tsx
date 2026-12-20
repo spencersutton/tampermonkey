@@ -12,7 +12,7 @@ import { setSetting } from './app/server/settings';
 import { settingsLoaded, settingsReady, startCatalog } from './app/server/source';
 import { App } from './app/ui/App';
 import { AppLock, LoginDialog } from './app/ui/Auth';
-import { navFromUrl, startHistory } from './app/ui/history';
+import { navFromUrl, startHistory, closeLot } from './app/ui/history';
 import {
   closed,
   filteredOnly,
@@ -21,6 +21,7 @@ import {
   openId,
   page,
   startApp,
+  watchOpenLot,
 } from './app/ui/state';
 import { CDN } from './shared/constants';
 import { KEYS } from './shared/keys';
@@ -80,6 +81,7 @@ if (isBrandsPage) {
     stop?.();
     startApp();
     startHistory();
+    watchOpenLot(closeLot);
     void import('./app/server/live').then(({ startLiveWatch }) => {
       startLiveWatch(onScreen, openId);
     });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 
+import { batch } from '@preact/signals';
 import { Component, options } from 'preact';
 
 import { createTestServer } from './vite.mjs';
@@ -16,8 +17,18 @@ after(() => vite.close());
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { applySetting, getSetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
 const { lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
-const { hideItemType, storedView, page, rowOf, exclusionRules } =
-  await vite.ssrLoadModule('/src/app/ui/state.ts');
+const {
+  closed,
+  hideItemType,
+  modal,
+  PAGE_SIZE,
+  storedView,
+  page,
+  rowOf,
+  exclusionRules,
+  watchOpenLot,
+} = await vite.ssrLoadModule('/src/app/ui/state.ts');
+const { nextRemainingLot } = await vite.ssrLoadModule('/src/app/logic/catalog.ts');
 const { DEFAULT_VIEW, activeFilterCount } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
 const { navFromUrl } = await vite.ssrLoadModule('/src/app/ui/history.ts');
@@ -57,6 +68,10 @@ beforeEach(() => {
   applySetting(KEYS.filterOn, true);
   applySetting(KEYS.removeFiltered, false);
   lots.value = new Map(fixtures.map(lot => [lot.id, lot]));
+  openId.value = null;
+  modal.value = null;
+  closed.value = null;
+  page.value = 1;
 });
 
 const visibleIds = () =>
@@ -202,4 +217,104 @@ test('random sort stays stable across recomputations and lot updates', () => {
   assert.deepEqual(order(), first);
   many[0] = { ...many[0], current_price: 99 };
   assert.deepEqual(order(), first);
+});
+
+test('nextRemainingLot picks the next surviving lot, falls back backward or first, and returns null when empty', () => {
+  assert.deepEqual(nextRemainingLot([1, 2, 3, 4, 5], 1, [1, 4, 5]), { id: 4, index: 1 });
+  assert.deepEqual(nextRemainingLot([1, 2, 3], 2, [1, 2]), { id: 2, index: 1 });
+  assert.deepEqual(nextRemainingLot([1, 2, 3], 1, [1]), { id: 1, index: 0 });
+  assert.deepEqual(nextRemainingLot([1, 2], 0, [9, 10]), { id: 9, index: 0 });
+  assert.equal(nextRemainingLot([1, 2], 0, []), null);
+});
+
+test('watchOpenLot advances or closes when an open lot stops matching the current filters', t => {
+  const f = (id, itemType, category = 'tools') => ({
+    ...fixture(id, category, category === 'tools' ? 'Tools' : 'Garden', itemType),
+    ends_at: new Date(now + id * 3_600_000).toISOString(),
+  });
+  lots.value = new Map([
+    [1, f(1, 'wrench')],
+    [2, f(2, 'drill')],
+    [3, f(3, 'drill')],
+    [4, f(4, 'saw')],
+    [5, f(5, 'rake', 'garden')],
+  ]);
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, categories: ['tools'] });
+
+  let closes = 0;
+  const stop = watchOpenLot(() => {
+    closes++;
+    openId.value = null;
+  });
+  t.after(stop);
+
+  // Moving the open lot's item type to a custom category outside the filter waits for the overlay
+  // modal to close, then skips other lots of the same moved type and lands on the next match.
+  openId.value = 2;
+  modal.value = { kind: 'typeCategory', lot: lots.value.get(2) };
+  applySetting(KEYS.customCategories, [{ id: 'drills', name: 'Drills', types: ['drill'] }]);
+  assert.equal(openId.value, 2, 'defers while overlay modal is open');
+  modal.value = null;
+  assert.equal(openId.value, 4);
+  assert.equal(closes, 0);
+
+  // When the last matching lot leaves, falls back to the previous remaining lot.
+  applySetting(KEYS.customCategories, [
+    { id: 'drills', name: 'Drills', types: ['drill'] },
+    { id: 'saws', name: 'Saws', types: ['saw'] },
+  ]);
+  assert.equal(openId.value, 1);
+  assert.equal(closes, 0);
+
+  // When the only remaining lot stops matching (e.g. its item type changes), closes the popup.
+  lots.value = new Map([...lots.value, [1, { ...lots.value.get(1), itemType: 'drill' }]]);
+  assert.equal(openId.value, null);
+  assert.equal(closes, 1);
+
+  // If a change while an overlay modal is open is reverted before closing, stays on the same lot.
+  applySetting(KEYS.customCategories, []);
+  applySetting(KEYS.removeFiltered, true);
+  openId.value = 1;
+  modal.value = { kind: 'filters', lot: lots.value.get(1) };
+  applySetting(KEYS.filters, [{ id: 'r1', lotId: 1 }]);
+  assert.equal(openId.value, 1);
+  applySetting(KEYS.filters, []);
+  modal.value = null;
+  assert.equal(openId.value, 1);
+  assert.equal(closes, 1);
+
+  // Opening a lot that was already outside the current filters leaves it open across grid updates,
+  // including when switching to a non-matching preview lot while closing an overlay modal.
+  openId.value = 1;
+  modal.value = { kind: 'filters', lot: lots.value.get(1) };
+  applySetting(KEYS.filters, [{ id: 'r1', lotId: 1 }]);
+  batch(() => {
+    modal.value = null;
+    openId.value = 5;
+  });
+  assert.equal(openId.value, 5);
+  applySetting(KEYS.filters, [{ id: 'r2', lotId: 2 }]);
+  assert.equal(openId.value, 5);
+  assert.equal(closes, 1);
+
+  // Switching to the Won/Lost page does not auto-close an open lot.
+  openId.value = 1;
+  closed.value = 'won';
+  applySetting(KEYS.filters, [{ id: 'r3', lotId: 1 }]);
+  assert.equal(openId.value, 1);
+  assert.equal(closes, 1);
+  closed.value = null;
+
+  // Advancing past the currently loaded page expands `page` so the target lot is loaded.
+  const many = Array.from({ length: PAGE_SIZE + 5 }, (_, i) =>
+    f(100 + i, i === PAGE_SIZE ? 'drill' : 'wrench'),
+  );
+  lots.value = new Map(many.map(l => [l.id, l]));
+  applySetting(KEYS.filters, []);
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, categories: ['tools'] });
+  page.value = 1;
+  openId.value = 100 + PAGE_SIZE;
+  applySetting(KEYS.customCategories, [{ id: 'drills', name: 'Drills', types: ['drill'] }]);
+  assert.equal(openId.value, 100 + PAGE_SIZE + 1);
+  assert.equal(page.value, 2);
 });

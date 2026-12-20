@@ -67,6 +67,10 @@ committing.
   sync in `keepMutation`; live account events in `live.ts` arrive independently.
 - When filtering from a catalog lot popup, batch `setView(...)` with
   `openId.value = null`; normal `closeLot()` can navigate back to the old view.
+- `watchOpenLot(closeLot)` in `state.ts` (started after `startHistory()` so
+  `history.state` updates first) advances or closes an open catalog lot when it
+  leaves `gridView`, deferring while an overlay `modal` is open and leaving
+  non-matching lots opened outside the grid alone.
 - Past-sale comparisons belong in the catalog popup (`PastCloses.tsx`), not on
   cards. `row.pastPct` compares the bid alone to the prior median, whereas
   `row.retailPct` includes pre-tax fees.

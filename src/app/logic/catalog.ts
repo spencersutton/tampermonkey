@@ -169,3 +169,37 @@ export function rememberSearchList(recent: string[], text: string, limit = 8): s
   const rest = recent.filter(s => s.toLowerCase() !== q.toLowerCase());
   return [q, ...rest].slice(0, limit);
 }
+
+/**
+ * Choose which lot to show next after the open lot at `prevIndex` in `prevIds` is no longer in
+ * `nextIds`: first surviving lot after `prevIndex`, then closest surviving lot before `prevIndex`,
+ * then the first lot in `nextIds`, or null when none remain.
+ */
+export function nextRemainingLot(
+  prevIds: readonly number[],
+  prevIndex: number,
+  nextIds: readonly number[],
+): { id: number; index: number } | null {
+  if (!nextIds.length) {
+    return null;
+  }
+  const nextIndexById = new Map<number, number>();
+  for (let i = 0; i < nextIds.length; i++) {
+    nextIndexById.set(nextIds[i]!, i);
+  }
+  for (let i = prevIndex + 1; i < prevIds.length; i++) {
+    const id = prevIds[i]!;
+    const index = nextIndexById.get(id);
+    if (index !== undefined) {
+      return { id, index };
+    }
+  }
+  for (let i = prevIndex - 1; i >= 0; i--) {
+    const id = prevIds[i]!;
+    const index = nextIndexById.get(id);
+    if (index !== undefined) {
+      return { id, index };
+    }
+  }
+  return { id: nextIds[0]!, index: 0 };
+}

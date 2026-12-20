@@ -1,5 +1,3 @@
-import { batch } from '@preact/signals';
-
 import { sameItemListings } from '../logic/grouping';
 import { getLot, lots } from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
@@ -18,10 +16,8 @@ import {
   modal,
   modalActions,
   openId,
-  openLot,
+  openLotAtIndex,
   openLots,
-  page,
-  PAGE_SIZE,
   pickupName,
   rowOf,
   searchDetails,
@@ -41,16 +37,9 @@ export function AppDialogs() {
   const openIndex = openLotObj ? allRows.findIndex(r => r.lot.id === openLotObj.id) : -1;
   const openAdjacent = (index: number) => {
     const target = allRows[index];
-    if (!target) {
-      return;
+    if (target) {
+      openLotAtIndex(target.lot.id, index);
     }
-    batch(() => {
-      const neededPage = Math.ceil((index + 1) / PAGE_SIZE);
-      if (neededPage > page.peek()) {
-        page.value = neededPage;
-      }
-      openLot(target.lot);
-    });
   };
   const onPrev = openIndex > 0 ? () => openAdjacent(openIndex - 1) : undefined;
   const onNext =
