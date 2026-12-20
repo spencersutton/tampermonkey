@@ -112,3 +112,48 @@ test('a catalog update alerts only for lots that went from winning to outbid', (
     [1],
   );
 });
+
+test('BidPanel renders filtered-lot blockers in a truncatable container with a full tooltip', async () => {
+  const { BidPanel } = await vite.ssrLoadModule('/src/app/ui/BidPanel.tsx');
+  const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
+  const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
+  const prevMe = me.value;
+  me.value = {
+    version: '1',
+    app: { locked: false, password: false },
+    site: { loggedIn: true, email: null, name: null },
+  };
+  try {
+    const lot = rawLot({
+      id: 42,
+      title: 'Very long filtered item',
+      status: 'live',
+      ends_at: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    const ex = {
+      filters: [{ id: 'r1', title: 'very|long|filter|pattern' }],
+      filterOn: true,
+      removeFiltered: false,
+      customCategories: [],
+    };
+    const props = { row: makeRow(lot, 'Raleigh', ex) };
+    const vnode = h(BidPanel, props);
+    vnode.__c = new Component(props);
+    vnode.__c.__h = [];
+    options.__r(vnode);
+    const tree = vnode.type(props);
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+
+    const blocker = tree.props.children;
+    const expected = 'Bidding is disabled for filtered lots (title: /very|long|filter|pattern/)';
+    assert.equal(blocker.type, 'span');
+    assert.equal(blocker.props.class, 'btn bid-blocker');
+    assert.equal(blocker.props['aria-disabled'], 'true');
+    assert.equal(blocker.props.title, expected);
+    assert.equal(blocker.props.children.type, 'span');
+    assert.equal(blocker.props.children.props.children, expected);
+  } finally {
+    me.value = prevMe;
+  }
+});
