@@ -40,8 +40,8 @@ export function BidPanel({ row }: { row: Row }) {
     }
     return (
       <div class="bid-panel">
-        <span class="btn" aria-disabled="true">
-          {blocker}
+        <span class="btn bid-blocker" aria-disabled="true" title={blocker}>
+          <span>{blocker}</span>
         </span>
       </div>
     );

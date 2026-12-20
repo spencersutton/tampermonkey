@@ -4,6 +4,18 @@
   flex-direction: column;
   gap: 6px;
   margin-top: 14px;
+  min-width: 0;
+}
+
+.bid-blocker {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bid-blocker > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bid-row {
