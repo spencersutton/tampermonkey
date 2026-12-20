@@ -1,7 +1,7 @@
 // Catalog view: filters and sorts the cached catalog locally for the grid, with
 // counts for the status line and sidebar.
 
-import { formatRuleLabel, matchingFilterRules } from '../../shared/filters';
+import { formatRuleLabel, matchingTargetIndices, type FilterRule } from '../../shared/filters';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { buildVocabulary, correctQuery } from '../../shared/search';
@@ -10,7 +10,7 @@ import { siteCategoryLabels } from './categoryTree';
 import { emptyCounts, tallyRow, type FacetCounts } from './facets';
 import { docOf, itemIdentity } from './lotDetails';
 import { makePredicates, type Dim } from './predicates';
-import { compiledFilters, lotFilterTarget, makeRow, type Exclusions, type Row } from './rows';
+import { buildLotFilterIndex, makeRow, type Exclusions, type Row } from './rows';
 import { memoize } from './util';
 import { activeFilterCount, SORTS, type Compare, type ViewState } from './viewState';
 
@@ -39,10 +39,13 @@ export function computeView(
   includeExcluded = false,
 ): ViewResult {
   const lotList = Array.isArray(lots) ? lots : [...lots];
-  const siteLabels = ex.siteLabels ?? siteCategoryLabels(lotList);
+  const openLots = lotList.every(l => endsAtMs(l) > now)
+    ? lotList
+    : lotList.filter(l => endsAtMs(l) > now);
+  const open = openLots.length;
+  const siteLabels = ex.siteLabels ?? siteCategoryLabels(openLots);
   const exWithLabels = ex.siteLabels ? ex : { ...ex, siteLabels };
-  const matchCounts = new Map(ex.filters.map(r => [r.id, 0]));
-  const compiled = compiledFilters(ex.filters);
+  const matchCounts = new Map<string, number>();
   const rowRules = filteredOnly ? { ...exWithLabels, filterOn: true } : exWithLabels;
   const hasSearch = Boolean(view.search.trim());
   const hasFilters = activeFilterCount(view) > 0;
@@ -51,42 +54,63 @@ export function computeView(
   const isExcluded = (row: Row) =>
     !filteredOnly && !view.mine && Boolean(row.matched) && ex.removeFiltered;
 
+  // Evaluate all exclusion rules once via the memoized inverted index + per-rule cache.
+  const firstMatch: (FilterRule | null)[] = Array.from({ length: open }, () => null);
+  let focusedMask: Uint8Array | null = null;
+  let focusedRule: FilterRule | null = null;
+  let matchedTotal = 0;
+
+  if (ex.filters.length && open > 0) {
+    const filterIndex =
+      ex.filterIndex && ex.filterIndex.targets.length === open
+        ? ex.filterIndex
+        : buildLotFilterIndex(openLots, ex.customCategories, details, siteLabels);
+    for (const rule of ex.filters) {
+      const hits = matchingTargetIndices(filterIndex, rule);
+      matchCounts.set(rule.id, hits.length);
+      for (const idx of hits) {
+        if (firstMatch[idx] === null) {
+          firstMatch[idx] = rule;
+          matchedTotal++;
+        }
+      }
+      if (filteredOnly && filteredRuleId === rule.id) {
+        focusedRule = rule;
+        focusedMask = new Uint8Array(open);
+        for (const idx of hits) {
+          focusedMask[idx] = 1;
+        }
+      }
+    }
+  } else {
+    for (const rule of ex.filters) {
+      matchCounts.set(rule.id, 0);
+    }
+  }
+
   // Rows that the exclusion rules leave in, before the view's own filters.
   const candidates: Row[] = [];
   const excludedRows: Row[] = [];
-  let open = 0;
   let removed = 0;
-  let matchedTotal = 0;
-  for (const lot of lotList) {
-    if (endsAtMs(lot) <= now) {
-      continue;
-    }
-    open++;
-    const row = makeRow(lot, pickup, rowRules, details);
-    const matches = ex.filters.length
-      ? matchingFilterRules(
-          compiled,
-          lotFilterTarget(lot, row.category, details, ex.customCategories, siteLabels),
-        )
-      : [];
-    if (matches.length) {
-      matchedTotal++;
-      for (const rule of matches) {
-        matchCounts.set(rule.id, (matchCounts.get(rule.id) ?? 0) + 1);
-      }
-    }
+  for (let i = 0; i < open; i++) {
+    const lot = openLots[i]!;
+    const hit = firstMatch[i] ?? null;
     if (filteredOnly) {
-      if (!matches.length) {
+      if (!hit) {
         continue;
       }
-      if (filteredRuleId != null) {
-        const hit = matches.find(r => r.id === filteredRuleId);
-        if (!hit) {
-          continue;
-        }
-        row.matchedRule = hit;
-        row.matched = formatRuleLabel(hit);
+      if (filteredRuleId != null && !focusedMask?.[i]) {
+        continue;
       }
+    }
+    let effectiveRule: FilterRule | null = null;
+    if (rowRules.filterOn) {
+      effectiveRule = filteredOnly && filteredRuleId != null ? focusedRule : hit;
+    }
+    const row = makeRow(lot, pickup, rowRules, details, { rule: effectiveRule });
+    if (filteredOnly && filteredRuleId != null && focusedRule) {
+      row.matchedRule = focusedRule;
+      row.matched = formatRuleLabel(focusedRule);
     }
     if (isExcluded(row)) {
       if (showExcluded) {

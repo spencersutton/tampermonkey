@@ -1,5 +1,6 @@
 import { batch } from '@preact/signals';
-import { useMemo, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
 import { retailBreakdown, retailWithTax } from '../../shared/cost';
@@ -8,16 +9,20 @@ import {
   highlightPatternParts,
   isPureLotIdRule,
   normFilterValue,
+  ruleSignature,
   type FilterPropEntry,
   type FilterRule,
+  type FilterTargetIndex,
 } from '../../shared/filters';
 import * as format from '../../shared/format';
-import { KEYS, lotHref } from '../../shared/keys';
+import { KEYS, lotHref, type CustomCategory } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
+import type { ItemDetails } from '../../shared/names';
+import { ms } from '../../shared/time';
 import { categoryOf, siteCategoryLabels } from '../logic/categoryTree';
 import {
+  buildFilterSuggestionIndex,
   buildRuleEntries,
-  collectFilterSuggestions,
   countRuleCategories,
   draftError,
   draftFromLot,
@@ -26,9 +31,9 @@ import {
   draftToRule,
   EMPTY_DRAFT,
   filterAndSortRules,
-  findDuplicateRule,
   isDraftDirty,
   matchingLotsForDraft,
+  type FilterRuleEntry,
   type RuleCategoryFilter,
   type RuleDraft,
   type RuleSort,
@@ -44,7 +49,9 @@ import { Icon } from './icons';
 import { PatternText } from './PatternText';
 import { openFilteredRule, openLot, searchDetails } from './state';
 
+const RULE_PAGE_SIZE = 100;
 const PREVIEW_PAGE_SIZE = 50;
+const PREVIEW_DEBOUNCE = Duration.from({ milliseconds: 120 });
 
 const parseRuleSort = (value: string): RuleSort => {
   if (value === 'fewest' || value === 'alpha' || value === 'newest') {
@@ -97,8 +104,314 @@ function HighlightedTitle({ title, pattern }: { title: string; pattern: string }
   );
 }
 
+/** Memoized left-hand rule list: isolated from editor keystrokes and paginated for large rule sets. */
+const RuleListPane = memo(function RuleListPane({
+  entries,
+  selectedId,
+  onSelect,
+  onDelete,
+}: {
+  entries: readonly FilterRuleEntry[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onDelete: (rule: FilterRule) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<RuleSort>('matches');
+  const [category, setCategory] = useState<RuleCategoryFilter>('all');
+  const [limit, setLimit] = useState(RULE_PAGE_SIZE);
+
+  const categoryCounts = useMemo(() => countRuleCategories(entries), [entries]);
+  const visibleEntries = useMemo(
+    () => filterAndSortRules(entries, query, sort, category),
+    [entries, query, sort, category],
+  );
+  const shown = visibleEntries.slice(0, limit);
+
+  const pillDefs: [RuleCategoryFilter, string, number, boolean?][] = [
+    ['all', 'All', categoryCounts.all],
+    ['multi', 'Multi', categoryCounts.multi],
+    ['title', 'Title', categoryCounts.title],
+    ['description', 'Desc', categoryCounts.description],
+    ['brandModel', 'Brand/Model', categoryCounts.brandModel],
+    ['itemType', 'Type', categoryCounts.itemType],
+    ['facets', 'Cat/Cond/Loc', categoryCounts.facets],
+    ['lotId', 'Lot ID', categoryCounts.lotId],
+    ['zero', '0 hits', categoryCounts.zero],
+  ];
+  if (categoryCounts.invalid > 0) {
+    pillDefs.push(['invalid', 'Invalid', categoryCounts.invalid, true]);
+  }
+
+  return (
+    <section class="fm-list-pane" aria-label="Filter rules">
+      <div class="fm-pane-head">
+        <div class="fm-filter-bar">
+          <input
+            type="search"
+            class="fm-search"
+            placeholder="Search rules, values, lot ID…"
+            aria-label="Search filter rules"
+            value={query}
+            onInput={e => {
+              setQuery(e.currentTarget.value);
+              setLimit(RULE_PAGE_SIZE);
+            }}
+          />
+          <select
+            class="fm-sort"
+            aria-label="Sort filter rules"
+            value={sort}
+            onChange={e => {
+              setSort(parseRuleSort(e.currentTarget.value));
+              setLimit(RULE_PAGE_SIZE);
+            }}
+          >
+            <option value="matches">Most matches</option>
+            <option value="fewest">Fewest matches</option>
+            <option value="alpha">A–Z</option>
+            <option value="newest">Newest</option>
+          </select>
+        </div>
+        <div class="fm-pills">
+          {pillDefs.map(([key, label, count, bad]) => (
+            <button
+              key={key}
+              type="button"
+              class={bad ? 'fm-pill fm-pill-bad' : 'fm-pill'}
+              aria-pressed={category === key}
+              onClick={() => {
+                setCategory(key);
+                setLimit(RULE_PAGE_SIZE);
+              }}
+            >
+              {label} ({format.num(count)})
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <ul
+        class="fm-item-list"
+        onScroll={e => {
+          if (limit >= visibleEntries.length) {
+            return;
+          }
+          const el = e.currentTarget;
+          if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240) {
+            setLimit(n => Math.min(visibleEntries.length, n + RULE_PAGE_SIZE));
+          }
+        }}
+      >
+        {!visibleEntries.length && (
+          <li class="muted fm-empty">
+            {entries.length ? 'No rules match this view.' : 'No filter rules yet.'}
+          </li>
+        )}
+        {shown.map(entry => {
+          const { rule } = entry;
+          const current = rule.id === selectedId;
+          return (
+            <li
+              key={rule.id}
+              class={`fm-item-row ${current ? 'selected' : ''} ${entry.valid ? '' : 'filter-error'}`}
+            >
+              <button
+                type="button"
+                class="fm-item-select"
+                aria-current={current ? 'true' : undefined}
+                onClick={() => onSelect(rule.id)}
+              >
+                <div class="fm-rule-chips">
+                  <PropChips props={entry.props} />
+                  {entry.lot && <span class="fm-rule-sub">{format.lotTitle(entry.lot.title)}</span>}
+                </div>
+                <span class={`fm-count ${entry.valid ? '' : 'error'}`}>
+                  {entry.valid ? format.num(entry.count) : 'invalid'}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="icon-btn fm-row-delete"
+                title={`Delete filter (${entry.label})`}
+                aria-label={`Delete filter ${entry.label}`}
+                onClick={() => onDelete(rule)}
+              >
+                <Icon name="delete" size={16} />
+              </button>
+            </li>
+          );
+        })}
+        {visibleEntries.length > limit && (
+          <li class="fm-empty">
+            <button
+              type="button"
+              class="btn btn-outline btn-small"
+              onClick={() => setLimit(n => n + RULE_PAGE_SIZE)}
+            >
+              Show more ({format.num(visibleEntries.length - limit)} remaining)
+            </button>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+});
+
+/** Memoized datalists so typing in editor fields never re-diffs thousands of `<option>` elements. */
+const StaticDatalists = memo(function StaticDatalists({
+  brands,
+  itemTypes,
+  categories,
+}: {
+  brands: readonly string[];
+  itemTypes: readonly string[];
+  categories: readonly string[];
+}) {
+  return (
+    <>
+      <datalist id="fm-brand-options">
+        {brands.map(v => (
+          <option key={v} value={v} />
+        ))}
+      </datalist>
+      <datalist id="fm-type-options">
+        {itemTypes.map(v => (
+          <option key={v} value={v} />
+        ))}
+      </datalist>
+      <datalist id="fm-category-options">
+        {categories.map(v => (
+          <option key={v} value={v} />
+        ))}
+      </datalist>
+    </>
+  );
+});
+
+const ModelDatalist = memo(function ModelDatalist({ models }: { models: readonly string[] }) {
+  return (
+    <datalist id="fm-model-options">
+      {models.map(v => (
+        <option key={v} value={v} />
+      ))}
+    </datalist>
+  );
+});
+
+/** Memoized preview list so keystrokes before debounce don't re-render 50 lot rows. */
+const PreviewLotsSection = memo(function PreviewLotsSection({
+  previewLots,
+  titlePattern,
+  hasAnyProp,
+  customCategories,
+  siteLabels,
+  details,
+  now,
+  onOpenLot,
+}: {
+  previewLots: readonly Lot[] | null;
+  titlePattern: string;
+  hasAnyProp: boolean;
+  customCategories: CustomCategory[];
+  siteLabels: ReadonlyMap<string, string>;
+  details: ItemDetails;
+  now: number;
+  onOpenLot: (lot: Lot) => void;
+}) {
+  const [previewLimit, setPreviewLimit] = useState(PREVIEW_PAGE_SIZE);
+  useEffect(() => {
+    setPreviewLimit(PREVIEW_PAGE_SIZE);
+  }, [previewLots]);
+
+  let previewBody = (
+    <p class="muted small fm-empty-inline">
+      {hasAnyProp
+        ? 'No open lots currently match all filled properties.'
+        : 'Fill any property above to preview matching open lots.'}
+    </p>
+  );
+  if (previewLots === null) {
+    previewBody = <p class="error small">Fix the validation error above to preview matches.</p>;
+  } else if (previewLots.length > 0) {
+    previewBody = (
+      <>
+        <ul class="fm-lot-list">
+          {previewLots.slice(0, previewLimit).map(lot => {
+            const img = lot.images[0]?.image_thumb;
+            const { brand, model } = itemIdentity(lot, details);
+            const cat = categoryOf(lot, customCategories, siteLabels);
+            const time = timeLabel(endsAtMs(lot), now);
+            return (
+              <li key={lot.id} class="fm-lot-row">
+                {img ? (
+                  <img
+                    class="fm-thumb"
+                    src={`${CDN}/${img}`}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                ) : (
+                  <span class="fm-thumb fm-noimg" aria-hidden="true" />
+                )}
+                <div class="fm-lot-main">
+                  <a
+                    class="fm-lot-title"
+                    href={lotHref(lot.auction_period, lot.id)}
+                    onClick={openHandler(() => onOpenLot(lot))}
+                  >
+                    <HighlightedTitle title={lot.title} pattern={titlePattern} />
+                  </a>
+                  <div class="fm-lot-meta">
+                    <span class="fm-price">{format.dollars(lot.current_price)}</span>
+                    {lot.estimated_retail_price > 0 && (
+                      <span class="muted" title={retailBreakdown(lot.estimated_retail_price)}>
+                        Retail {format.money(retailWithTax(lot.estimated_retail_price))}
+                      </span>
+                    )}
+                    {brand && <span class="fm-chip">{brand}</span>}
+                    {model && <span class="fm-chip fm-prop-mono">{model}</span>}
+                    {lot.itemType && <span class="fm-chip">{lot.itemType}</span>}
+                    <span class="fm-chip">{lot.condition.display_name}</span>
+                    <span class="fm-chip">{cat.label}</span>
+                    <span class="fm-chip">{lot.location.name}</span>
+                    <span class="fm-chip fm-prop-mono">#{lot.id}</span>
+                    <span class={time.soon ? 'fm-soon' : 'muted'}>{time.text}</span>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {previewLots.length > previewLimit && (
+          <button
+            type="button"
+            class="btn btn-outline btn-small fm-more"
+            onClick={() => setPreviewLimit(n => n + PREVIEW_PAGE_SIZE)}
+          >
+            Show more ({format.num(previewLots.length - previewLimit)} remaining)
+          </button>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div class="fm-preview">
+      <div class="fm-preview-head">
+        <h3>Matching open lots{previewLots ? ` (${format.num(previewLots.length)})` : ''}</h3>
+        <span class="muted small">Ending soonest</span>
+      </div>
+      {previewBody}
+    </div>
+  );
+});
+
 interface Props {
   openLots: Lot[];
+  siteLabels?: ReadonlyMap<string, string> | undefined;
+  filterIndex?: FilterTargetIndex | undefined;
   matchCounts: ReadonlyMap<string, number>;
   matchedTotal: number;
   initialRuleId?: string | undefined;
@@ -110,6 +423,8 @@ interface Props {
 /** Unified multi-property exclusion filter manager modal. */
 export function FiltersModal({
   openLots,
+  siteLabels: propSiteLabels,
+  filterIndex,
   matchCounts,
   matchedTotal,
   initialRuleId,
@@ -123,12 +438,10 @@ export function FiltersModal({
   const customCategories = getSetting(KEYS.customCategories);
   const details = searchDetails.value;
   const now = clock(EVERY_30_SECONDS);
-  const siteLabels = useMemo(() => siteCategoryLabels(openLots), [openLots]);
-
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<RuleSort>('matches');
-  const [category, setCategory] = useState<RuleCategoryFilter>('all');
-  const [previewLimit, setPreviewLimit] = useState(PREVIEW_PAGE_SIZE);
+  const siteLabels = useMemo(
+    () => propSiteLabels ?? siteCategoryLabels(openLots),
+    [propSiteLabels, openLots],
+  );
 
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (initialLot || createNew) {
@@ -151,70 +464,119 @@ export function FiltersModal({
       (initialRuleId ? rules.find(r => r.id === initialRuleId) : undefined) ?? rules[0];
     return initial ? draftFromRule(initial) : EMPTY_DRAFT;
   });
+  const [previewDraft, setPreviewDraft] = useState<RuleDraft>(draft);
+  const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(previewTimer.current), []);
+
+  const commitDraftImmediate = useCallback((next: RuleDraft) => {
+    clearTimeout(previewTimer.current);
+    setDraft(next);
+    setPreviewDraft(next);
+  }, []);
+
+  const schedulePreview = useCallback((next: RuleDraft) => {
+    clearTimeout(previewTimer.current);
+    previewTimer.current = setTimeout(() => setPreviewDraft(next), ms(PREVIEW_DEBOUNCE));
+  }, []);
 
   const entries = useMemo(
-    () => buildRuleEntries(rules, openLots, customCategories, details, matchCounts),
-    [rules, openLots, customCategories, details, matchCounts],
+    () => buildRuleEntries(rules, openLots, customCategories, details, matchCounts, siteLabels),
+    [rules, openLots, customCategories, details, matchCounts, siteLabels],
   );
-  const categoryCounts = useMemo(() => countRuleCategories(entries), [entries]);
-  const visibleEntries = useMemo(
-    () => filterAndSortRules(entries, query, sort, category),
-    [entries, query, sort, category],
-  );
+  const rulesById = useMemo(() => new Map(rules.map(r => [r.id, r])), [rules]);
+  const rulesBySig = useMemo(() => {
+    const map = new Map<string, FilterRule>();
+    for (const r of rules) {
+      map.set(ruleSignature(r), r);
+    }
+    return map;
+  }, [rules]);
 
   const selectedEntry =
     selectedId === null ? null : (entries.find(e => e.rule.id === selectedId) ?? null);
   const selectedRule = selectedEntry?.rule ?? null;
   const isNew = selectedRule === null;
 
-  const suggestions = useMemo(
-    () => collectFilterSuggestions(openLots, customCategories, details, draft.brand),
-    [openLots, customCategories, details, draft.brand],
+  const suggestionIndex = useMemo(
+    () => buildFilterSuggestionIndex(openLots, customCategories, details, siteLabels),
+    [openLots, customCategories, details, siteLabels],
+  );
+  const brandKey = normFilterValue(draft.brand);
+  const modelSuggestions = useMemo(
+    () =>
+      brandKey ? (suggestionIndex.modelsByBrand.get(brandKey) ?? []) : suggestionIndex.allModels,
+    [suggestionIndex, brandKey],
   );
   const conditionOptions = useMemo(() => {
-    const base = [...suggestions.conditions];
+    const base = [...suggestionIndex.conditions];
     const cur = draft.condition.trim();
     if (cur && !base.some(v => normFilterValue(v) === normFilterValue(cur))) {
       base.unshift(cur);
     }
     return base;
-  }, [suggestions.conditions, draft.condition]);
+  }, [suggestionIndex.conditions, draft.condition]);
   const locationOptions = useMemo(() => {
-    const base = [...suggestions.locations];
+    const base = [...suggestionIndex.locations];
     const cur = draft.location.trim();
     if (cur && !base.some(v => normFilterValue(v) === normFilterValue(cur))) {
       base.unshift(cur);
     }
     return base;
-  }, [suggestions.locations, draft.location]);
+  }, [suggestionIndex.locations, draft.location]);
 
   const error = draftError(draft);
   const dirty = isDraftDirty(draft, selectedRule);
-  const duplicate = useMemo(
-    () => findDuplicateRule(draft, rules, selectedRule?.id),
-    [draft, rules, selectedRule],
-  );
+  const duplicate = useMemo(() => {
+    if (error) {
+      return null;
+    }
+    const sig = ruleSignature(draftToRule(draft, { id: 'tmp' }));
+    const hit = rulesBySig.get(sig);
+    return hit && hit.id !== selectedRule?.id ? hit : null;
+  }, [draft, error, rulesBySig, selectedRule?.id]);
+
   const previewLots = useMemo(
-    () => matchingLotsForDraft(draft, openLots, customCategories, details),
-    [draft, openLots, customCategories, details],
+    () =>
+      matchingLotsForDraft(
+        previewDraft,
+        openLots,
+        customCategories,
+        details,
+        siteLabels,
+        filterIndex,
+      ),
+    [previewDraft, openLots, customCategories, details, siteLabels, filterIndex],
   );
   const activeDraftProps = useMemo(() => draftProps(draft), [draft]);
 
-  const selectRule = (id: string | null) => {
-    setSelectedId(id);
-    setSourceLot(null);
-    setPreviewLimit(PREVIEW_PAGE_SIZE);
-    if (id === null) {
-      setDraft(EMPTY_DRAFT);
-      return;
-    }
-    const found = rules.find(r => r.id === id);
-    setDraft(found ? draftFromRule(found) : EMPTY_DRAFT);
-  };
+  const selectRule = useCallback(
+    (id: string | null) => {
+      setSelectedId(id);
+      setSourceLot(null);
+      if (id === null) {
+        commitDraftImmediate(EMPTY_DRAFT);
+        return;
+      }
+      const found = rulesById.get(id);
+      commitDraftImmediate(found ? draftFromRule(found) : EMPTY_DRAFT);
+    },
+    [rulesById, commitDraftImmediate],
+  );
 
-  const updateField = <K extends keyof RuleDraft>(key: K, value: RuleDraft[K]) => {
-    setDraft(prev => ({ ...prev, [key]: value }));
-    setPreviewLimit(PREVIEW_PAGE_SIZE);
+  const updateField = <K extends keyof RuleDraft>(
+    key: K,
+    value: RuleDraft[K],
+    immediate = false,
+  ) => {
+    const next = { ...draft, [key]: value };
+    setDraft(next);
+    if (immediate) {
+      clearTimeout(previewTimer.current);
+      setPreviewDraft(next);
+    } else {
+      schedulePreview(next);
+    }
   };
 
   const saveDraft = () => {
@@ -231,26 +593,38 @@ export function FiltersModal({
       setRules([...rules, nextRule]);
       setSelectedId(nextRule.id);
       setSourceLot(null);
-      setDraft(draftFromRule(nextRule));
+      commitDraftImmediate(draftFromRule(nextRule));
       toast('good', 'Filter added');
     } else {
       setRules(rules.map(r => (r.id === selectedRule.id ? nextRule : r)));
-      setDraft(draftFromRule(nextRule));
+      commitDraftImmediate(draftFromRule(nextRule));
       toast('good', 'Filter saved');
     }
   };
 
-  const deleteRule = (rule: FilterRule) => {
-    const next = rules.filter(r => r.id !== rule.id);
-    setRules(next);
-    if (selectedId === rule.id) {
-      const fallback = next[0];
-      setSelectedId(fallback ? fallback.id : null);
-      setSourceLot(null);
-      setDraft(fallback ? draftFromRule(fallback) : EMPTY_DRAFT);
-      setPreviewLimit(PREVIEW_PAGE_SIZE);
-    }
-  };
+  const deleteRule = useCallback(
+    (rule: FilterRule) => {
+      const next = rules.filter(r => r.id !== rule.id);
+      setRules(next);
+      if (selectedId === rule.id) {
+        const fallback = next[0];
+        setSelectedId(fallback ? fallback.id : null);
+        setSourceLot(null);
+        commitDraftImmediate(fallback ? draftFromRule(fallback) : EMPTY_DRAFT);
+      }
+    },
+    [rules, setRules, selectedId, commitDraftImmediate],
+  );
+
+  const handleOpenPreviewLot = useCallback(
+    (lot: Lot) => {
+      batch(() => {
+        onClose();
+        openLot(lot);
+      });
+    },
+    [onClose],
+  );
 
   const pureLotIdLot =
     selectedEntry && isPureLotIdRule(selectedEntry.rule) ? selectedEntry.lot : null;
@@ -287,27 +661,12 @@ export function FiltersModal({
     const cur = draft[key];
     const active =
       key === 'lotId' ? cur.trim() === val : normFilterValue(cur) === normFilterValue(val);
-    updateField(key, active ? '' : val);
+    updateField(key, active ? '' : val, true);
   };
 
   const titleInvalid = Boolean(draft.title.trim() && !compileFilter(draft.title.trim()));
   const descInvalid = Boolean(draft.description.trim() && !compileFilter(draft.description.trim()));
   const lotIdInvalid = Boolean(draft.lotId.trim() && !/^\d+$/.test(draft.lotId.trim()));
-
-  const pillDefs: [RuleCategoryFilter, string, number, boolean?][] = [
-    ['all', 'All', categoryCounts.all],
-    ['multi', 'Multi', categoryCounts.multi],
-    ['title', 'Title', categoryCounts.title],
-    ['description', 'Desc', categoryCounts.description],
-    ['brandModel', 'Brand/Model', categoryCounts.brandModel],
-    ['itemType', 'Type', categoryCounts.itemType],
-    ['facets', 'Cat/Cond/Loc', categoryCounts.facets],
-    ['lotId', 'Lot ID', categoryCounts.lotId],
-    ['zero', '0 hits', categoryCounts.zero],
-  ];
-  if (categoryCounts.invalid > 0) {
-    pillDefs.push(['invalid', 'Invalid', categoryCounts.invalid, true]);
-  }
 
   let statusLine = (
     <span class="muted small">Fill one or more fields to preview matching open lots.</span>
@@ -331,84 +690,6 @@ export function FiltersModal({
     modelBadge = 'Active';
   } else if (draft.brand.trim()) {
     modelBadge = `Scoped to ${draft.brand.trim()}`;
-  }
-
-  let previewBody = (
-    <p class="muted small fm-empty-inline">
-      {activeDraftProps.length
-        ? 'No open lots currently match all filled properties.'
-        : 'Fill any property above to preview matching open lots.'}
-    </p>
-  );
-  if (previewLots === null) {
-    previewBody = <p class="error small">Fix the validation error above to preview matches.</p>;
-  } else if (previewLots.length > 0) {
-    previewBody = (
-      <>
-        <ul class="fm-lot-list">
-          {previewLots.slice(0, previewLimit).map(lot => {
-            const img = lot.images[0]?.image_thumb;
-            const { brand, model } = itemIdentity(lot, details);
-            const cat = categoryOf(lot, customCategories, siteLabels);
-            const time = timeLabel(endsAtMs(lot), now);
-            return (
-              <li key={lot.id} class="fm-lot-row">
-                {img ? (
-                  <img
-                    class="fm-thumb"
-                    src={`${CDN}/${img}`}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                  />
-                ) : (
-                  <span class="fm-thumb fm-noimg" aria-hidden="true" />
-                )}
-                <div class="fm-lot-main">
-                  <a
-                    class="fm-lot-title"
-                    href={lotHref(lot.auction_period, lot.id)}
-                    onClick={openHandler(() => {
-                      batch(() => {
-                        onClose();
-                        openLot(lot);
-                      });
-                    })}
-                  >
-                    <HighlightedTitle title={lot.title} pattern={draft.title} />
-                  </a>
-                  <div class="fm-lot-meta">
-                    <span class="fm-price">{format.dollars(lot.current_price)}</span>
-                    {lot.estimated_retail_price > 0 && (
-                      <span class="muted" title={retailBreakdown(lot.estimated_retail_price)}>
-                        Retail {format.money(retailWithTax(lot.estimated_retail_price))}
-                      </span>
-                    )}
-                    {brand && <span class="fm-chip">{brand}</span>}
-                    {model && <span class="fm-chip fm-prop-mono">{model}</span>}
-                    {lot.itemType && <span class="fm-chip">{lot.itemType}</span>}
-                    <span class="fm-chip">{lot.condition.display_name}</span>
-                    <span class="fm-chip">{cat.label}</span>
-                    <span class="fm-chip">{lot.location.name}</span>
-                    <span class="fm-chip fm-prop-mono">#{lot.id}</span>
-                    <span class={time.soon ? 'fm-soon' : 'muted'}>{time.text}</span>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {previewLots.length > previewLimit && (
-          <button
-            type="button"
-            class="btn btn-outline btn-small fm-more"
-            onClick={() => setPreviewLimit(n => n + PREVIEW_PAGE_SIZE)}
-          >
-            Show more ({format.num(previewLots.length - previewLimit)} remaining)
-          </button>
-        )}
-      </>
-    );
   }
 
   return (
@@ -464,88 +745,12 @@ export function FiltersModal({
         </div>
 
         <div class="fm-split">
-          <section class="fm-list-pane" aria-label="Filter rules">
-            <div class="fm-pane-head">
-              <div class="fm-filter-bar">
-                <input
-                  type="search"
-                  class="fm-search"
-                  placeholder="Search rules, values, lot ID…"
-                  aria-label="Search filter rules"
-                  value={query}
-                  onInput={e => setQuery(e.currentTarget.value)}
-                />
-                <select
-                  class="fm-sort"
-                  aria-label="Sort filter rules"
-                  value={sort}
-                  onChange={e => setSort(parseRuleSort(e.currentTarget.value))}
-                >
-                  <option value="matches">Most matches</option>
-                  <option value="fewest">Fewest matches</option>
-                  <option value="alpha">A–Z</option>
-                  <option value="newest">Newest</option>
-                </select>
-              </div>
-              <div class="fm-pills">
-                {pillDefs.map(([key, label, count, bad]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    class={bad ? 'fm-pill fm-pill-bad' : 'fm-pill'}
-                    aria-pressed={category === key}
-                    onClick={() => setCategory(key)}
-                  >
-                    {label} ({format.num(count)})
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <ul class="fm-item-list">
-              {!visibleEntries.length && (
-                <li class="muted fm-empty">
-                  {rules.length ? 'No rules match this view.' : 'No filter rules yet.'}
-                </li>
-              )}
-              {visibleEntries.map(entry => {
-                const { rule } = entry;
-                const current = rule.id === selectedRule?.id;
-                return (
-                  <li
-                    key={rule.id}
-                    class={`fm-item-row ${current ? 'selected' : ''} ${entry.valid ? '' : 'filter-error'}`}
-                  >
-                    <button
-                      type="button"
-                      class="fm-item-select"
-                      aria-current={current ? 'true' : undefined}
-                      onClick={() => selectRule(rule.id)}
-                    >
-                      <div class="fm-rule-chips">
-                        <PropChips props={entry.props} />
-                        {entry.lot && (
-                          <span class="fm-rule-sub">{format.lotTitle(entry.lot.title)}</span>
-                        )}
-                      </div>
-                      <span class={`fm-count ${entry.valid ? '' : 'error'}`}>
-                        {entry.valid ? format.num(entry.count) : 'invalid'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      class="icon-btn fm-row-delete"
-                      title={`Delete filter (${entry.label})`}
-                      aria-label={`Delete filter ${entry.label}`}
-                      onClick={() => deleteRule(rule)}
-                    >
-                      <Icon name="delete" size={16} />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          <RuleListPane
+            entries={entries}
+            selectedId={selectedRule?.id ?? null}
+            onSelect={selectRule}
+            onDelete={deleteRule}
+          />
 
           <section class="fm-detail-pane" aria-label="Filter editor and preview">
             <div class="fm-inspector">
@@ -560,12 +765,11 @@ export function FiltersModal({
                       type="button"
                       class="btn btn-outline btn-small"
                       onClick={() => {
-                        setDraft({
+                        commitDraftImmediate({
                           ...EMPTY_DRAFT,
                           brand: pureLotIdentity.brand?.trim() ?? '',
                           model: pureLotIdentity.model?.trim() ?? '',
                         });
-                        setPreviewLimit(PREVIEW_PAGE_SIZE);
                       }}
                     >
                       Generalize to Brand + Model
@@ -764,7 +968,7 @@ export function FiltersModal({
                     </span>
                     <select
                       value={draft.condition}
-                      onChange={e => updateField('condition', e.currentTarget.value)}
+                      onChange={e => updateField('condition', e.currentTarget.value, true)}
                     >
                       <option value="">Any condition</option>
                       {conditionOptions.map(c => (
@@ -784,7 +988,7 @@ export function FiltersModal({
                     </span>
                     <select
                       value={draft.location}
-                      onChange={e => updateField('location', e.currentTarget.value)}
+                      onChange={e => updateField('location', e.currentTarget.value, true)}
                     >
                       <option value="">Any location</option>
                       {locationOptions.map(l => (
@@ -822,8 +1026,9 @@ export function FiltersModal({
                       class="btn btn-outline btn-small"
                       disabled={!dirty}
                       onClick={() => {
-                        setDraft(selectedRule ? draftFromRule(selectedRule) : EMPTY_DRAFT);
-                        setPreviewLimit(PREVIEW_PAGE_SIZE);
+                        commitDraftImmediate(
+                          selectedRule ? draftFromRule(selectedRule) : EMPTY_DRAFT,
+                        );
                       }}
                     >
                       Reset
@@ -835,39 +1040,26 @@ export function FiltersModal({
                 </div>
               </form>
 
-              <div class="fm-preview">
-                <div class="fm-preview-head">
-                  <h3>
-                    Matching open lots{previewLots ? ` (${format.num(previewLots.length)})` : ''}
-                  </h3>
-                  <span class="muted small">Ending soonest</span>
-                </div>
-                {previewBody}
-              </div>
+              <PreviewLotsSection
+                previewLots={previewLots}
+                titlePattern={previewDraft.title}
+                hasAnyProp={activeDraftProps.length > 0}
+                customCategories={customCategories}
+                siteLabels={siteLabels}
+                details={details}
+                now={now}
+                onOpenLot={handleOpenPreviewLot}
+              />
             </div>
           </section>
         </div>
 
-        <datalist id="fm-brand-options">
-          {suggestions.brands.map(v => (
-            <option key={v} value={v} />
-          ))}
-        </datalist>
-        <datalist id="fm-model-options">
-          {suggestions.models.map(v => (
-            <option key={v} value={v} />
-          ))}
-        </datalist>
-        <datalist id="fm-type-options">
-          {suggestions.itemTypes.map(v => (
-            <option key={v} value={v} />
-          ))}
-        </datalist>
-        <datalist id="fm-category-options">
-          {suggestions.categories.map(v => (
-            <option key={v} value={v} />
-          ))}
-        </datalist>
+        <StaticDatalists
+          brands={suggestionIndex.brands}
+          itemTypes={suggestionIndex.itemTypes}
+          categories={suggestionIndex.categories}
+        />
+        <ModelDatalist models={modelSuggestions} />
       </div>
     </Dialog>
   );

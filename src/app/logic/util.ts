@@ -77,17 +77,17 @@ export function memoize<T, R>(fn: (arg: T) => R): (arg: T) => R {
 }
 
 /**
- * `fn`, recomputed only when its argument changes (by identity), e.g. to compile a settings list
+ * `fn`, recomputed only when any argument changes (by identity), e.g. to compile a settings list
  * once.
  */
-export function memoLast<A, R>(fn: (arg: A) => R): (arg: A) => R {
-  let last: { arg: A; result: R } | null = null;
-  return arg => {
-    if (last && last.arg === arg) {
+export function memoLast<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  let last: { args: A; result: R } | null = null;
+  return (...args) => {
+    if (last && last.args.length === args.length && args.every((a, i) => a === last!.args[i])) {
       return last.result;
     }
-    const result = fn(arg);
-    last = { arg, result };
+    const result = fn(...args);
+    last = { args, result };
     return result;
   };
 }

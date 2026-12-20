@@ -378,6 +378,226 @@ export function filterRuleMatches(compiled: CompiledFilterRule, target: FilterTa
   return true;
 }
 
+/** Pre-normalized target for fast repeated evaluation with zero per-check allocations. */
+export interface PreparedFilterTarget {
+  id: number | undefined;
+  title: string;
+  description: string;
+  brand: string;
+  model: string;
+  itemType: string;
+  condition: string;
+  location: string;
+  categoryKeys: ReadonlySet<string>;
+}
+
+/** Whether `compiled` matches an already-normalized target (zero allocations). */
+export function filterRuleMatchesPrepared(
+  compiled: CompiledFilterRule,
+  target: PreparedFilterTarget,
+): boolean {
+  if (!compiled.valid) {
+    return false;
+  }
+  if (compiled.lotId !== null && target.id !== compiled.lotId) {
+    return false;
+  }
+  if (compiled.itemType !== null && target.itemType !== compiled.itemType) {
+    return false;
+  }
+  if (compiled.brand !== null && target.brand !== compiled.brand) {
+    return false;
+  }
+  if (compiled.model !== null && target.model !== compiled.model) {
+    return false;
+  }
+  if (compiled.condition !== null && target.condition !== compiled.condition) {
+    return false;
+  }
+  if (compiled.location !== null && target.location !== compiled.location) {
+    return false;
+  }
+  if (compiled.category !== null && !target.categoryKeys.has(compiled.category)) {
+    return false;
+  }
+  if (compiled.titleRe && !compiled.titleRe.test(target.title)) {
+    return false;
+  }
+  if (compiled.descRe && (!target.description || !compiled.descRe.test(target.description))) {
+    return false;
+  }
+  return true;
+}
+
+/** Inverted indices + per-rule match cache over a fixed snapshot of open-lot targets. */
+export interface FilterTargetIndex {
+  targets: readonly PreparedFilterTarget[];
+  byLotId: ReadonlyMap<number, number[]>;
+  byItemType: ReadonlyMap<string, number[]>;
+  byBrand: ReadonlyMap<string, number[]>;
+  byModel: ReadonlyMap<string, number[]>;
+  byCondition: ReadonlyMap<string, number[]>;
+  byLocation: ReadonlyMap<string, number[]>;
+  byCategory: ReadonlyMap<string, number[]>;
+  ruleCache: Map<string, readonly number[]>;
+  compiledCache: Map<string, CompiledFilterRule>;
+}
+
+const EMPTY_INDICES: readonly number[] = [];
+
+/** Build inverted indices over `targets` once per catalog snapshot. */
+export function createFilterTargetIndex(
+  targets: readonly PreparedFilterTarget[],
+): FilterTargetIndex {
+  const byLotId = new Map<number, number[]>();
+  const byItemType = new Map<string, number[]>();
+  const byBrand = new Map<string, number[]>();
+  const byModel = new Map<string, number[]>();
+  const byCondition = new Map<string, number[]>();
+  const byLocation = new Map<string, number[]>();
+  const byCategory = new Map<string, number[]>();
+
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i]!;
+    if (t.id !== undefined) {
+      byLotId.getOrInsertComputed(t.id, () => []).push(i);
+    }
+    if (t.itemType) {
+      byItemType.getOrInsertComputed(t.itemType, () => []).push(i);
+    }
+    if (t.brand) {
+      byBrand.getOrInsertComputed(t.brand, () => []).push(i);
+    }
+    if (t.model) {
+      byModel.getOrInsertComputed(t.model, () => []).push(i);
+    }
+    if (t.condition) {
+      byCondition.getOrInsertComputed(t.condition, () => []).push(i);
+    }
+    if (t.location) {
+      byLocation.getOrInsertComputed(t.location, () => []).push(i);
+    }
+    for (const key of t.categoryKeys) {
+      byCategory.getOrInsertComputed(key, () => []).push(i);
+    }
+  }
+
+  return {
+    targets,
+    byLotId,
+    byItemType,
+    byBrand,
+    byModel,
+    byCondition,
+    byLocation,
+    byCategory,
+    ruleCache: new Map(),
+    compiledCache: new Map(),
+  };
+}
+
+/**
+ * Return the indices into `index.targets` that match `rule`, using inverted indices to narrow
+ * candidates to the smallest exact-property bucket first and caching by `ruleSignature`.
+ */
+export function matchingTargetIndices(
+  index: FilterTargetIndex,
+  rule: FilterRule,
+  useCache = true,
+): readonly number[] {
+  const sig = ruleSignature(rule);
+  if (useCache) {
+    const cached = index.ruleCache.get(sig);
+    if (cached !== undefined) {
+      return cached;
+    }
+  }
+  let compiled = index.compiledCache.get(sig);
+  if (!compiled) {
+    compiled = compileFilterRule(rule, 0);
+    if (useCache) {
+      index.compiledCache.set(sig, compiled);
+    }
+  }
+  if (!compiled.valid) {
+    if (useCache) {
+      index.ruleCache.set(sig, EMPTY_INDICES);
+    }
+    return EMPTY_INDICES;
+  }
+
+  // Pick the smallest exact-property posting list as our candidate set.
+  const buckets: (readonly number[])[] = [];
+  if (compiled.lotId !== null) {
+    buckets.push(index.byLotId.get(compiled.lotId) ?? EMPTY_INDICES);
+  }
+  if (compiled.model !== null) {
+    buckets.push(index.byModel.get(compiled.model) ?? EMPTY_INDICES);
+  }
+  if (compiled.itemType !== null) {
+    buckets.push(index.byItemType.get(compiled.itemType) ?? EMPTY_INDICES);
+  }
+  if (compiled.brand !== null) {
+    buckets.push(index.byBrand.get(compiled.brand) ?? EMPTY_INDICES);
+  }
+  if (compiled.category !== null) {
+    buckets.push(index.byCategory.get(compiled.category) ?? EMPTY_INDICES);
+  }
+  if (compiled.condition !== null) {
+    buckets.push(index.byCondition.get(compiled.condition) ?? EMPTY_INDICES);
+  }
+  if (compiled.location !== null) {
+    buckets.push(index.byLocation.get(compiled.location) ?? EMPTY_INDICES);
+  }
+
+  const hasRegex = Boolean(compiled.titleRe || compiled.descRe);
+  let result: readonly number[];
+  if (buckets.length > 0) {
+    let smallest = buckets[0]!;
+    for (let i = 1; i < buckets.length; i++) {
+      const b = buckets[i]!;
+      if (b.length < smallest.length) {
+        smallest = b;
+      }
+    }
+    if (buckets.length === 1 && !hasRegex) {
+      // Single exact property: the posting list IS the exact result.
+      result = smallest;
+    } else if (smallest.length === 0) {
+      result = EMPTY_INDICES;
+    } else {
+      const hits: number[] = [];
+      for (const i of smallest) {
+        if (filterRuleMatchesPrepared(compiled, index.targets[i]!)) {
+          hits.push(i);
+        }
+      }
+      result = hits;
+    }
+  } else {
+    // Regex-only rule (title and/or description).
+    const hits: number[] = [];
+    const { targets } = index;
+    const { titleRe, descRe } = compiled;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i]!;
+      if (titleRe && !titleRe.test(t.title)) {
+        continue;
+      }
+      if (descRe && (!t.description || !descRe.test(t.description))) {
+        continue;
+      }
+      hits.push(i);
+    }
+    result = hits;
+  }
+
+  if (useCache) {
+    index.ruleCache.set(sig, result);
+  }
+  return result;
+}
+
 export interface CompiledFilterSet {
   all: CompiledFilterRule[];
   byId: ReadonlyMap<string, CompiledFilterRule>;

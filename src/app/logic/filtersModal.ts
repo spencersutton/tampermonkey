@@ -3,9 +3,9 @@
 
 import {
   compileFilterRule,
-  filterRuleMatches,
   formatRuleLabel,
   isPureLotIdRule,
+  matchingTargetIndices,
   newFilterRuleId,
   normalizeFilterRule,
   normFilterValue,
@@ -14,6 +14,7 @@ import {
   ruleSignature,
   type FilterPropEntry,
   type FilterRule,
+  type FilterTargetIndex,
 } from '../../shared/filters';
 import type { CustomCategory } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
@@ -21,7 +22,7 @@ import type { ItemDetails } from '../../shared/names';
 import { collator } from '../../shared/sortKey';
 import { categoryOf, categoryPath, siteCategoryLabels } from './categoryTree';
 import { itemIdentity } from './lotDetails';
-import { lotFilterTarget } from './rows';
+import { buildLotFilterIndex } from './rows';
 
 export type RuleCategoryFilter =
   | 'all'
@@ -218,32 +219,20 @@ export function buildRuleEntries(
   customCategories: CustomCategory[],
   details?: ItemDetails,
   precomputedCounts?: ReadonlyMap<string, number>,
+  siteLabels?: ReadonlyMap<string, string>,
 ): FilterRuleEntry[] {
-  const byLotId = new Map(openLots.map(l => [l.id, l]));
-  const siteLabels = precomputedCounts ? undefined : siteCategoryLabels(openLots);
-  const targets = precomputedCounts
+  const byLotId = new Map<number, Lot>();
+  for (const lot of openLots) {
+    byLotId.set(lot.id, lot);
+  }
+  const index = precomputedCounts
     ? null
-    : openLots.map(lot =>
-        lotFilterTarget(
-          lot,
-          categoryOf(lot, customCategories, siteLabels),
-          details,
-          customCategories,
-          siteLabels,
-        ),
-      );
-  return rules.map((rule, index) => {
-    const compiled = compileFilterRule(rule, index);
+    : buildLotFilterIndex(openLots, customCategories, details, siteLabels);
+  return rules.map((rule, i) => {
+    const compiled = compileFilterRule(rule, i);
     let count = precomputedCounts?.get(rule.id);
     if (count === undefined) {
-      count = 0;
-      if (compiled.valid && targets) {
-        for (const target of targets) {
-          if (filterRuleMatches(compiled, target)) {
-            count++;
-          }
-        }
-      }
+      count = compiled.valid && index ? matchingTargetIndices(index, rule).length : 0;
     }
     const lot =
       isPureLotIdRule(rule) && rule.lotId != null ? (byLotId.get(rule.lotId) ?? null) : null;
@@ -387,6 +376,8 @@ export function matchingLotsForDraft(
   openLots: readonly Lot[],
   customCategories: CustomCategory[],
   details?: ItemDetails,
+  siteLabels?: ReadonlyMap<string, string>,
+  precomputedIndex?: FilterTargetIndex,
 ): Lot[] | null {
   if (!draftProps(draft).length) {
     return [];
@@ -394,24 +385,14 @@ export function matchingLotsForDraft(
   if (draftError(draft)) {
     return null;
   }
-  const compiled = compileFilterRule(draftToRule(draft, { id: 'preview' }), 0);
-  if (!compiled.valid) {
-    return null;
-  }
-  const siteLabels = siteCategoryLabels(openLots);
-  return openLots
-    .filter(lot =>
-      filterRuleMatches(
-        compiled,
-        lotFilterTarget(
-          lot,
-          categoryOf(lot, customCategories, siteLabels),
-          details,
-          customCategories,
-          siteLabels,
-        ),
-      ),
-    )
+  const rule = draftToRule(draft, { id: 'preview' });
+  const index =
+    precomputedIndex && precomputedIndex.targets.length === openLots.length
+      ? precomputedIndex
+      : buildLotFilterIndex(openLots, customCategories, details, siteLabels);
+  const indices = matchingTargetIndices(index, rule, false);
+  return indices
+    .map(i => openLots[i]!)
     .toSorted((a, b) => endsAtMs(a) - endsAtMs(b) || a.id - b.id);
 }
 
@@ -424,24 +405,34 @@ export interface FilterSuggestions {
   locations: string[];
 }
 
-/** Collect autocomplete/dropdown values from open lots (scoping models to `selectedBrand` when set). */
-export function collectFilterSuggestions(
+export interface FilterSuggestionIndex {
+  brands: string[];
+  allModels: string[];
+  modelsByBrand: ReadonlyMap<string, string[]>;
+  itemTypes: string[];
+  conditions: string[];
+  categories: string[];
+  locations: string[];
+}
+
+/** Build all suggestion lists + per-brand model map once per catalog snapshot. */
+export function buildFilterSuggestionIndex(
   openLots: readonly Lot[],
   customCategories: readonly CustomCategory[],
   details?: ItemDetails,
-  selectedBrand = '',
-): FilterSuggestions {
+  siteLabels?: ReadonlyMap<string, string>,
+): FilterSuggestionIndex {
   const brandByKey = new Map<string, string>();
-  const modelByKey = new Map<string, string>();
+  const allModelByKey = new Map<string, string>();
+  const modelsByBrandMap = new Map<string, Map<string, string>>();
   const itemTypes = new Set<string>();
   const conditions = new Set<string>();
   const categories = new Set<string>();
   const locations = new Set<string>();
-  const wantBrand = normFilterValue(selectedBrand);
-  const siteLabels = siteCategoryLabels(openLots);
+  const labels = siteLabels ?? siteCategoryLabels(openLots);
 
   for (const cat of customCategories) {
-    const path = categoryPath(cat, customCategories, siteLabels);
+    const path = categoryPath(cat, customCategories, labels);
     if (path) {
       categories.add(path);
     }
@@ -450,17 +441,21 @@ export function collectFilterSuggestions(
   for (const lot of openLots) {
     const { brand, model } = itemIdentity(lot, details);
     const cleanBrand = brand?.trim();
-    if (cleanBrand) {
-      const k = normFilterValue(cleanBrand);
-      if (!brandByKey.has(k)) {
-        brandByKey.set(k, cleanBrand);
-      }
+    const bKey = cleanBrand ? normFilterValue(cleanBrand) : '';
+    if (cleanBrand && bKey && !brandByKey.has(bKey)) {
+      brandByKey.set(bKey, cleanBrand);
     }
     const cleanModel = model?.trim();
-    if (cleanModel && (!wantBrand || normFilterValue(cleanBrand) === wantBrand)) {
-      const k = normFilterValue(cleanModel);
-      if (!modelByKey.has(k)) {
-        modelByKey.set(k, cleanModel);
+    if (cleanModel) {
+      const mKey = normFilterValue(cleanModel);
+      if (mKey && !allModelByKey.has(mKey)) {
+        allModelByKey.set(mKey, cleanModel);
+      }
+      if (bKey && mKey) {
+        const bm = modelsByBrandMap.getOrInsertComputed(bKey, () => new Map());
+        if (!bm.has(mKey)) {
+          bm.set(mKey, cleanModel);
+        }
       }
     }
     if (lot.itemType?.trim()) {
@@ -477,12 +472,37 @@ export function collectFilterSuggestions(
     }
   }
 
+  const modelsByBrand = new Map<string, string[]>();
+  for (const [bKey, mMap] of modelsByBrandMap) {
+    modelsByBrand.set(bKey, [...mMap.values()].toSorted(collator.compare));
+  }
+
   return {
     brands: [...brandByKey.values()].toSorted(collator.compare),
-    models: [...modelByKey.values()].toSorted(collator.compare),
+    allModels: [...allModelByKey.values()].toSorted(collator.compare),
+    modelsByBrand,
     itemTypes: [...itemTypes].toSorted(collator.compare),
     conditions: [...conditions].toSorted(collator.compare),
     categories: [...categories].toSorted(collator.compare),
     locations: [...locations].toSorted(collator.compare),
+  };
+}
+
+/** Collect autocomplete/dropdown values from open lots (scoping models to `selectedBrand` when set). */
+export function collectFilterSuggestions(
+  openLots: readonly Lot[],
+  customCategories: readonly CustomCategory[],
+  details?: ItemDetails,
+  selectedBrand = '',
+): FilterSuggestions {
+  const idx = buildFilterSuggestionIndex(openLots, customCategories, details);
+  const wantBrand = normFilterValue(selectedBrand);
+  return {
+    brands: idx.brands,
+    models: wantBrand ? (idx.modelsByBrand.get(wantBrand) ?? []) : idx.allModels,
+    itemTypes: idx.itemTypes,
+    conditions: idx.conditions,
+    categories: idx.categories,
+    locations: idx.locations,
   };
 }

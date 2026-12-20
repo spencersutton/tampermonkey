@@ -8,6 +8,7 @@ import {
   toggleLotIdFilter,
 } from '../../shared/filters';
 import { KEYS } from '../../shared/keys';
+import { endsAtMs } from '../../shared/lot';
 import { ms, within } from '../../shared/time';
 // App-wide UI state as signals, the values derived from it, and the actions
 // that change it. Components read and call these directly instead of passing
@@ -16,7 +17,7 @@ import { hideItemTypeView, rememberSearchList, unhideItemTypeView } from '../log
 import { pinnedAttrsForCategories, siteCategoryLabels } from '../logic/categoryTree';
 import { computeFacets, contextualFacets } from '../logic/facets';
 import type { ClosedSection } from '../logic/history';
-import { makeRow } from '../logic/rows';
+import { buildLotFilterIndex, makeRow } from '../logic/rows';
 import { savedSearchStats } from '../logic/savedSearches';
 import { suggest } from '../logic/suggest';
 import { computeView } from '../logic/view';
@@ -280,7 +281,38 @@ export function hideItemType(type: string, from?: EventTarget | null, temporary 
   }
 }
 
-const catalogSiteLabels = computed(() => siteCategoryLabels(lots.value.values()));
+/** Open catalog lots (recomputed only when the catalog or 30 s clock changes, not on filter edits). */
+export const openLots = computed(() => {
+  const now = clock(EVERY_30_SECONDS);
+  return lots.value
+    .values()
+    .filter(l => endsAtMs(l) > now)
+    .toArray();
+});
+
+export const catalogSiteLabels = computed(() => siteCategoryLabels(openLots.value));
+
+// Closed lots drop out on a 30 s clock; countdowns tick on their own.
+export const searchDetails = computed(() => ({
+  brandRatings: brandRatings.value,
+  brands: lotBrands.value,
+  models: lotModels.value,
+  descriptions: lotDescriptions.value,
+  quantities: lotQuantities.value,
+}));
+
+/**
+ * Shared inverted index + per-rule match cache across open lots (survives filter edits & live price
+ * ticks).
+ */
+export const catalogFilterIndex = computed(() =>
+  buildLotFilterIndex(
+    openLots.value,
+    getSetting(KEYS.customCategories),
+    searchDetails.value,
+    catalogSiteLabels.value,
+  ),
+);
 
 export const exclusionRules = computed(() => ({
   filters: getSetting(KEYS.filters),
@@ -288,6 +320,7 @@ export const exclusionRules = computed(() => ({
   removeFiltered: getSetting(KEYS.removeFiltered),
   customCategories: getSetting(KEYS.customCategories),
   siteLabels: catalogSiteLabels.value,
+  filterIndex: catalogFilterIndex.value,
 }));
 
 // Catalog rows, facets and pagination
@@ -298,19 +331,13 @@ export const page = signal(1);
 /** Ids of the lot cards on screen or close to it, sorted. */
 export const onScreen = signal<number[]>([]);
 
-// Closed lots drop out on a 30 s clock; countdowns tick on their own.
-export const searchDetails = computed(() => ({
-  brandRatings: brandRatings.value,
-  brands: lotBrands.value,
-  models: lotModels.value,
-  descriptions: lotDescriptions.value,
-  quantities: lotQuantities.value,
-}));
 /** The grid: lots through the view's filters and sort, recomputed on every lot update. */
 export const gridView = computed(() => {
-  void rev.value; // subscribe to in-place lot updates
+  void rev.value; // subscribe to in-place lot updates (live prices, bids, watchlist)
+  const map = lots.value;
+  const liveOpen = openLots.value.map(l => map.get(l.id) ?? l);
   return computeView(
-    lots.value.values(),
+    liveOpen,
     storedView.value,
     pickupName.value,
     exclusionRules.value,
@@ -324,7 +351,7 @@ export const gridView = computed(() => {
 /** Every filter option among open lots, with catalog-wide counts; these don't follow live prices. */
 export const filterFacets = computed(() =>
   computeFacets(
-    lots.value.values(),
+    openLots.value,
     clock(EVERY_30_SECONDS),
     getSetting(KEYS.customCategories),
     searchDetails.value,
