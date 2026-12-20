@@ -14,6 +14,7 @@ import type {
   SoldFilter,
 } from '../shared/closed';
 import { SITE } from '../shared/constants';
+import { isValidFilterRule } from '../shared/filters';
 import { cleanType, MAX_TYPE_LENGTH } from '../shared/itemtype';
 import { KEYS } from '../shared/keys';
 import { parseLotDescription, type RawLotDetail } from '../shared/lot';
@@ -79,21 +80,8 @@ const WATCHLIST_PATH = /^\/backend\/v1\/auctions\/control-panel\/lots\/[^/]+\/(\
 const BID_PATH = /^\/backend\/v1\/auctions\/lots\/(\d+)\/bids\/?$/;
 const SETTING_KEY = /^[A-Za-z0-9_]{1,64}$/;
 
-function isValidHiddenLots(value: unknown): boolean {
-  if (!isRecord(value)) {
-    return false;
-  }
-  return Object.entries(value).every(([k, v]) => {
-    const id = Number(k);
-    return (
-      /^\d+$/.test(k) &&
-      Number.isInteger(id) &&
-      id > 0 &&
-      isRecord(v) &&
-      typeof v['ts'] === 'number' &&
-      Number.isFinite(v['ts'])
-    );
-  });
+function isValidFilters(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isValidFilterRule);
 }
 
 function isValidCustomCategories(value: unknown): boolean {
@@ -115,14 +103,10 @@ function isValidCustomCategories(value: unknown): boolean {
 }
 /** Reject a merged setting value that has the wrong shape for its key. */
 function checkSetting(key: string, value: unknown) {
-  if (
-    (key === KEYS.words || key === KEYS.filterTypes) &&
-    (!Array.isArray(value) || !value.every(v => typeof v === 'string'))
-  ) {
-    throw new BadRequest(`Expected an array of strings for ${key}`);
-  }
-  if (key === KEYS.hidden && !isValidHiddenLots(value)) {
-    throw new BadRequest('Expected an object of { [lotId]: { ts } } for hiddenLots');
+  if (key === KEYS.filters && !isValidFilters(value)) {
+    throw new BadRequest(
+      'Expected an array of filter rules with at least one property for filters',
+    );
   }
   if (key === KEYS.customCategories && !isValidCustomCategories(value)) {
     throw new BadRequest(
@@ -140,8 +124,6 @@ const PAGES: Record<string, string> = {
   '/closed/': 'index.html',
   '/brands': 'index.html',
   '/brands/': 'index.html',
-  '/filters': 'index.html',
-  '/filters/': 'index.html',
 };
 
 const CLOSED_SORT_LIST: readonly ClosedSort[] = [

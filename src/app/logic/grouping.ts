@@ -2,6 +2,7 @@
 
 import { isLotItemType } from '../../shared/itemtype';
 import { endsAtMs } from '../../shared/lot';
+import type { ItemDetails } from '../../shared/names';
 import { makeRow, type Exclusions, type Row } from './rows';
 
 /**
@@ -39,6 +40,7 @@ export function sameItemListings(
   pickup: string,
   ex: Exclusions,
   now: number,
+  details?: ItemDetails,
 ): Row[] {
   if (lot.groupId == null || isLotItemType(lot.itemType)) {
     return [];
@@ -48,8 +50,8 @@ export function sameItemListings(
     if (other.groupId !== lot.groupId || endsAtMs(other) <= now || isLotItemType(other.itemType)) {
       continue;
     }
-    const row = makeRow(other, pickup, ex);
-    if (other.id !== lot.id && row.hidden && !ex.showHidden) {
+    const row = makeRow(other, pickup, ex, details);
+    if (other.id !== lot.id && row.matched && ex.removeFiltered) {
       continue;
     }
     group.push(row);

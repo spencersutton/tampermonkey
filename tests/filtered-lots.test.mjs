@@ -15,16 +15,18 @@ const { lots, updateLot } = await vite.ssrLoadModule('/src/app/server/catalog.ts
 const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const {
   filteredOnly,
-  filteredPattern,
+  filteredRuleId,
   gridView,
   includeExcluded,
+  modal,
   openFiltered,
-  openFilteredPattern,
+  openFilteredRule,
   openClosed,
   closed,
   page,
   setView,
   sidebarOpen,
+  toggleHide,
 } = await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { navFromUrl, startHistory } = await vite.ssrLoadModule('/src/app/ui/history.ts');
 
@@ -50,16 +52,17 @@ const ids = () => gridView.value.rows.map(row => row.lot.id);
 
 beforeEach(() => {
   filteredOnly.value = false;
-  filteredPattern.value = null;
+  filteredRuleId.value = null;
   includeExcluded.value = false;
   closed.value = null;
+  modal.value = null;
   applySetting(KEYS.view, DEFAULT_VIEW);
-  applySetting(KEYS.words, ['drill', 'saw']);
-  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.filters, [
+    { id: 'r-drill', title: 'drill' },
+    { id: 'r-saw', title: 'saw' },
+  ]);
   applySetting(KEYS.filterOn, true);
   applySetting(KEYS.removeFiltered, true);
-  applySetting(KEYS.showHidden, false);
-  applySetting(KEYS.hidden, { 3: { ts: 1 } });
   applySetting(KEYS.customCategories, []);
   lots.value = new Map([
     [1, lot(1, 'Cordless drill', { itemType: 'drill' })],
@@ -75,51 +78,39 @@ beforeEach(() => {
   ]);
 });
 
-test('filtered page shows only rule matches, respects manual hides, and restores the catalog', () => {
+test('filtered page shows all unified rule matches (including id= hides) and restores the catalog', () => {
   assert.deepEqual(ids(), [2]);
+  // Hiding lot 2 creates an id=2 filter rule with identical behavior to every other filter.
+  toggleHide(lots.peek().get(2));
+  assert.deepEqual(ids(), []);
   page.value = 4;
   sidebarOpen.value = true;
   openFiltered();
   assert.equal(page.value, 1);
   assert.equal(sidebarOpen.value, false);
-  assert.deepEqual(ids(), [1]);
+  assert.deepEqual(ids(), [1, 2, 3]);
   assert.deepEqual(
     gridView.value.rows.map(row => row.matched),
-    ['drill'],
+    ['title: /drill/', 'id: 2', 'title: /saw/'],
   );
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 0, hidden: 1 });
-  includeExcluded.value = true;
+  // Toggling hide again removes the id=2 rule.
+  toggleHide(lots.peek().get(2));
   assert.deepEqual(ids(), [1, 3]);
-  assert.deepEqual(
-    gridView.value.rows.map(row => row.matched),
-    ['drill', 'saw'],
-  );
-  // Changing sort on the filtered page preserves the inline Show hidden toggle.
-  setView({ sort: 'newly-listed' });
-  assert.equal(includeExcluded.value, true);
-  assert.deepEqual(ids(), [3, 1]);
-  includeExcluded.value = false;
-  assert.deepEqual(ids(), [1]);
-  applySetting(KEYS.showHidden, true);
-  assert.deepEqual(ids(), [3, 1]);
-  assert.equal(gridView.value.excludedMatches.total, 0);
   openFiltered(false);
   assert.deepEqual(ids(), [2]);
 });
 
 test('reviewing rule matches works while Apply filters is off and updates when rules change', () => {
-  applySetting(KEYS.hidden, {});
   applySetting(KEYS.filterOn, false);
   openFiltered();
   assert.deepEqual(ids(), [1, 3]);
-  applySetting(KEYS.words, ['saw']);
+  applySetting(KEYS.filters, [{ id: 'r-saw', title: 'saw' }]);
   assert.deepEqual(ids(), [3]);
-  applySetting(KEYS.words, []);
+  applySetting(KEYS.filters, []);
   assert.deepEqual(ids(), []);
 });
 
 test('search and sort stay on the filtered page and My lots never admits nonmatching lots', () => {
-  applySetting(KEYS.hidden, {});
   lots.value = new Map([...lots.peek()].map(([id, item]) => [id, { ...item, has_bid: true }]));
   openFiltered();
   setView({ sort: 'newly-listed', mine: 'bid' });
@@ -134,30 +125,78 @@ test('search and sort stay on the filtered page and My lots never admits nonmatc
   assert.equal(closed.value, null);
 });
 
-test('global item type filters behave like regex filters across dimming, removal, counts, and View filtered lots', () => {
-  applySetting(KEYS.words, []);
-  applySetting(KEYS.hidden, {});
-  applySetting(KEYS.filterTypes, ['rake']);
-  applySetting(KEYS.filterOn, true);
-  applySetting(KEYS.removeFiltered, true);
+test('multi-property filters combine all supported properties with AND semantics', () => {
+  lots.value = new Map([
+    [
+      1,
+      lot(1, 'Samsung Galaxy S25 Clear Case', {
+        brand: 'Samsung',
+        model: 'EF-QS938',
+        itemType: 'phone case',
+        description: 'Open box, missing retail sleeve.',
+        condition: { value: 4, display_name: 'As-is' },
+        category: { value: 'electronics', label: 'Electronics' },
+        location: { id: 1, name: 'Raleigh' },
+      }),
+    ],
+    [
+      2,
+      lot(2, 'Samsung 65" OLED Smart TV', {
+        brand: 'Samsung',
+        model: 'QN65S90D',
+        itemType: 'tv',
+        description: 'Factory sealed new in box.',
+        condition: { value: 1, display_name: 'New' },
+        category: { value: 'electronics', label: 'Electronics' },
+        location: { id: 2, name: 'Durham' },
+      }),
+    ],
+    [
+      3,
+      lot(3, 'Apple iPhone 16 Clear Case', {
+        brand: 'Apple',
+        model: 'MYY63',
+        itemType: 'phone case',
+        description: 'Missing retail box.',
+        condition: { value: 4, display_name: 'As-is' },
+        category: { value: 'electronics', label: 'Electronics' },
+        location: { id: 1, name: 'Raleigh' },
+      }),
+    ],
+  ]);
 
-  assert.deepEqual(ids(), [1, 3]);
-  assert.equal(gridView.value.typeMatchCounts.get('rake'), 1);
+  // brand + itemType matches only Samsung phone cases (lot 1), not Samsung TV (2) or Apple case (3).
+  applySetting(KEYS.filters, [{ id: 'f1', brand: 'samsung', itemType: 'Phone Case' }]);
+  assert.deepEqual(ids(), [2, 3]);
+  assert.equal(gridView.value.matchCounts.get('f1'), 1);
+
+  // description regex + condition + location + category + model
+  applySetting(KEYS.filters, [
+    {
+      id: 'f2',
+      description: 'missing\\s+retail',
+      condition: 'as-is',
+      location: 'raleigh',
+      category: 'Electronics',
+      model: 'myy63',
+    },
+  ]);
+  assert.deepEqual(ids(), [1, 2]);
+  assert.equal(gridView.value.matchCounts.get('f2'), 1);
 
   // Grayed out rather than removed when removeFiltered is off.
   applySetting(KEYS.removeFiltered, false);
   assert.deepEqual(ids(), [1, 2, 3]);
-  assert.equal(gridView.value.rows.find(r => r.lot.id === 2).matched, 'rake');
+  assert.match(gridView.value.rows.find(r => r.lot.id === 3).matched, /model: myy63/);
 
   // Ignored when Apply filters is off, but still shown in View filtered lots.
   applySetting(KEYS.filterOn, false);
-  assert.equal(gridView.value.rows.find(r => r.lot.id === 2).matched, null);
+  assert.equal(gridView.value.rows.find(r => r.lot.id === 3).matched, null);
   openFiltered();
-  assert.deepEqual(ids(), [2]);
-  assert.equal(gridView.value.rows[0].matched, 'rake');
+  assert.deepEqual(ids(), [3]);
 });
 
-test('filtered item type suggestions omit item types that are already filtered', async () => {
+test('HideFilterSection renders compact stats and launches the unified Filters modal', async () => {
   const { HideFilterSection } = await vite.ssrLoadModule(
     '/src/app/ui/Sidebar/HideFilterSection.tsx',
   );
@@ -166,149 +205,59 @@ test('filtered item type suggestions omit item types that are already filtered',
     if (Array.isArray(node)) return node.flatMap(nodes);
     return [node, ...nodes(node.props?.children)];
   };
-  applySetting(KEYS.filterTypes, ['rake']);
-  const vnode = h(HideFilterSection, {
-    matchCounts: new Map(),
-    typeMatchCounts: new Map([['rake', 1]]),
-  });
+  applySetting(KEYS.filters, [
+    { id: 'r1', title: 'drill' },
+    { id: 'lot:2', lotId: 2 },
+  ]);
+  const vnode = h(HideFilterSection, { matchedTotal: gridView.value.matchedTotal });
   vnode.__c = new Component(vnode.props);
   vnode.__c.__h = [];
   options.__r(vnode);
   const tree = vnode.type(vnode.props);
   options.diffed(vnode);
   options.unmount?.(vnode);
-  const datalist = nodes(tree).find(
-    n => n.type === 'datalist' && n.props?.id === 'filter-type-options',
-  );
-  assert.ok(datalist);
-  const values = nodes(datalist)
-    .filter(n => n.type === 'option')
-    .map(n => n.props.value)
-    .toSorted();
-  assert.deepEqual(values, ['drill', 'saw']);
 
-  // Clicking a filtered item type opens the Filtered lots view narrowed to that type.
-  const rakeBtn = nodes(tree).find(
-    n => n.type === 'button' && n.props?.class === 'filter-pattern filter-type-btn',
+  const manageBtn = nodes(tree).find(
+    n => n.type === 'button' && n.props?.children === 'Manage filters…',
   );
-  assert.ok(rakeBtn);
-  rakeBtn.props.onClick();
-  assert.equal(filteredOnly.value, true);
-  assert.equal(filteredPattern.value, null);
-  assert.deepEqual(ids(), [2]);
+  const newBtn = nodes(tree).find(n => n.type === 'button' && n.props?.children === '+ New');
+  assert.ok(manageBtn);
+  assert.ok(newBtn);
+
+  manageBtn.props.onClick();
+  assert.deepEqual(modal.value, { kind: 'filters' });
+  newBtn.props.onClick();
+  assert.deepEqual(modal.value, { kind: 'filters', createNew: true });
 });
 
-test('Option/Alt-clicking a regex filter opens the Filtered lots view narrowed to that pattern', async () => {
-  const { HideFilterSection } = await vite.ssrLoadModule(
-    '/src/app/ui/Sidebar/HideFilterSection.tsx',
-  );
-  const render = (component, props) => {
-    const vnode = h(component, props);
-    vnode.__c = new Component(vnode.props);
-    vnode.__c.__h = [];
-    options.__r(vnode);
-    const tree = vnode.type(vnode.props);
-    options.diffed(vnode);
-    options.unmount?.(vnode);
-    return tree;
-  };
-  const nodes = node => {
-    if (node == null || typeof node !== 'object') return [];
-    if (Array.isArray(node)) return node.flatMap(nodes);
-    return [node, ...nodes(node.props?.children)];
-  };
-
-  applySetting(KEYS.hidden, {});
+test('openFilteredRule narrows Filtered lots to one unified rule even when Apply filters is off', () => {
   lots.value = new Map([
     [1, lot(1, 'Cordless drill', { itemType: 'drill' })],
     [2, lot(2, 'Garden rake', { itemType: 'rake' })],
     [3, lot(3, 'Circular saw and drill kit', { itemType: 'saw' })],
   ]);
-  applySetting(KEYS.words, ['drill', 'saw', '[bad']);
-  applySetting(KEYS.filterTypes, ['rake']);
+  applySetting(KEYS.filters, [
+    { id: 'r-drill', title: 'drill' },
+    { id: 'r-saw', title: 'saw' },
+    { id: 'r-bad', title: '[bad' },
+    { id: 'type:rake', itemType: 'rake' },
+  ]);
   applySetting(KEYS.filterOn, false);
 
-  const tree = render(HideFilterSection, {
-    matchCounts: gridView.value.matchCounts,
-    typeMatchCounts: gridView.value.typeMatchCounts,
-  });
-  const filterRows = nodes(tree).filter(n => typeof n.type === 'function' && n.props?.pattern);
-  const sawRow = filterRows.find(n => n.props.pattern === 'saw');
-  const badRow = filterRows.find(n => n.props.pattern === '[bad');
-  assert.ok(sawRow);
-  assert.ok(badRow);
-
-  const sawBtn = nodes(render(sawRow.type, sawRow.props)).find(
-    n => n.type === 'button' && n.props?.class === 'filter-pattern',
-  );
-  const badBtn = nodes(render(badRow.type, badRow.props)).find(
-    n => n.type === 'button' && n.props?.class === 'filter-pattern',
-  );
-  assert.ok(sawBtn);
-  assert.ok(badBtn);
-
-  // Plain click starts inline editing rather than opening filtered lots.
-  sawBtn.props.onClick({ altKey: false });
-  assert.equal(filteredOnly.value, false);
-
-  // Option/Alt-click on an invalid regex does not open filtered lots.
-  badBtn.props.onClick({ altKey: true });
-  assert.equal(filteredOnly.value, false);
-
-  // Option/Alt-click on a valid regex opens filtered lots for just that pattern (even if a lot also matches an earlier regex or Apply filters is off).
-  sawBtn.props.onClick({ altKey: true });
+  openFilteredRule('r-saw');
   assert.equal(filteredOnly.value, true);
-  assert.equal(filteredPattern.value, 'saw');
+  assert.equal(filteredRuleId.value, 'r-saw');
   assert.deepEqual(ids(), [3]);
-  assert.equal(gridView.value.rows[0].matched, 'saw');
+  assert.equal(gridView.value.rows[0].matched, 'title: /saw/');
 
-  // Clearing filteredPattern returns to all filtered lots; openFiltered(false) returns to the catalog.
-  filteredPattern.value = null;
+  filteredRuleId.value = null;
   assert.deepEqual(ids(), [1, 2, 3]);
   openFiltered(false);
   assert.equal(filteredOnly.value, false);
-  assert.equal(filteredPattern.value, null);
+  assert.equal(filteredRuleId.value, null);
 });
 
-test('HideFilterSection renders the regex filter input and Add button outside the words collapsible', async () => {
-  const { HideFilterSection } = await vite.ssrLoadModule(
-    '/src/app/ui/Sidebar/HideFilterSection.tsx',
-  );
-  const { Collapsible } = await vite.ssrLoadModule('/src/app/ui/Sidebar/Collapsible.tsx');
-  const vnode = h(HideFilterSection, {
-    matchCounts: gridView.value.matchCounts,
-    typeMatchCounts: gridView.value.typeMatchCounts,
-  });
-  vnode.__c = new Component(vnode.props);
-  vnode.__c.__h = [];
-  options.__r(vnode);
-  const tree = vnode.type(vnode.props);
-  options.diffed(vnode);
-  options.unmount?.(vnode);
-
-  const nodes = node => {
-    if (node == null || typeof node !== 'object') return [];
-    if (Array.isArray(node)) return node.flatMap(nodes);
-    return [node, ...nodes(node.props?.children)];
-  };
-
-  const wordsCollapsible = nodes(tree).find(n => n.type === Collapsible && n.props?.id === 'words');
-  assert.ok(wordsCollapsible);
-
-  const allInputs = nodes(tree).filter(
-    n => n.type === 'input' && n.props?.['aria-label'] === 'Add filter regex',
-  );
-  assert.equal(allInputs.length, 1);
-
-  const insideWords = nodes(wordsCollapsible.props.children);
-  assert.equal(
-    insideWords.find(n => n.type === 'input' && n.props?.['aria-label'] === 'Add filter regex'),
-    undefined,
-  );
-  assert.ok(insideWords.find(n => n.type === 'ul'));
-});
-
-test('LotCard is dimmed in the main catalog but not in the filtered lots view', async () => {
+test('LotCard is dimmed in the main catalog for any filter (including id=) and undimmed in Filtered lots', async () => {
   const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
   const renderCard = row => {
     const vnode = h(LotCard.type, { row });
@@ -321,29 +270,17 @@ test('LotCard is dimmed in the main catalog but not in the filtered lots view', 
     return tree;
   };
   applySetting(KEYS.removeFiltered, false);
-  const row = gridView.value.rows.find(r => r.lot.id === 1);
-  assert.ok(row?.matched);
+  toggleHide(lots.peek().get(2));
+  const row1 = gridView.value.rows.find(r => r.lot.id === 1);
+  const row2 = gridView.value.rows.find(r => r.lot.id === 2);
+  assert.ok(row1?.matched);
+  assert.equal(row2?.matched, 'id: 2');
 
-  assert.equal(renderCard(row).props.class, 'card dim');
+  assert.equal(renderCard(row1).props.class, 'card dim');
+  assert.equal(renderCard(row2).props.class, 'card dim');
   openFiltered();
-  assert.equal(renderCard(row).props.class, 'card');
-  assert.equal(renderCard({ ...row, hidden: true }).props.class, 'card dim-hidden');
-});
-
-test('LotCard dims hidden lots lightly and still badges them', async () => {
-  const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
-  const vnode = h(LotCard.type, { row: { ...gridView.value.rows[0], hidden: true } });
-  vnode.__c = new Component(vnode.props);
-  vnode.__c.__h = [];
-  options.__r(vnode);
-  const tree = vnode.type(vnode.props);
-  options.diffed(vnode);
-  options.unmount?.(vnode);
-  assert.equal(tree.props.class, 'card dim-hidden');
-  assert.match(
-    JSON.stringify(tree, (k, v) => (k.startsWith('_') ? undefined : v)),
-    /"Hidden"/,
-  );
+  assert.equal(renderCard(row1).props.class, 'card');
+  assert.equal(renderCard(row2).props.class, 'card');
 });
 
 const washerHose = id =>
@@ -543,8 +480,13 @@ test('cleanDescription strips Quantity, Lot Number, Brand, and Model lines and t
   );
 });
 
-test('every My lots view respects manual hides, keeps rule matches visible, and offers the inline toggle', () => {
-  applySetting(KEYS.filterTypes, ['rake']);
+test('My lots views keep rule matches (including id= hides) visible when removeFiltered is on', () => {
+  applySetting(KEYS.filters, [
+    { id: 'type:rake', itemType: 'rake' },
+    { id: 'lot:2', lotId: 2 },
+    { id: 'lot:4', lotId: 4 },
+    { id: 'lot:6', lotId: 6 },
+  ]);
   lots.value = new Map([
     [
       1,
@@ -579,45 +521,22 @@ test('every My lots view respects manual hides, keeps rule matches visible, and 
   ]);
 
   const cases = [
-    { mine: 'leading', visible: [1], all: [1, 2] },
-    { mine: 'outbid', visible: [3], all: [3, 4] },
-    { mine: 'watch', visible: [5], all: [5, 6] },
-    { mine: 'bid', visible: [1, 3], all: [1, 2, 3, 4] },
-    { mine: 'tracked', visible: [1, 3, 5], all: [1, 2, 3, 4, 5, 6] },
+    { mine: 'leading', all: [1, 2] },
+    { mine: 'outbid', all: [3, 4] },
+    { mine: 'watch', all: [5, 6] },
+    { mine: 'bid', all: [1, 2, 3, 4] },
+    { mine: 'tracked', all: [1, 2, 3, 4, 5, 6] },
   ];
 
-  // Hide one lot from each bucket (2 = winning, 4 = outbid, 6 = watchlisted).
-  applySetting(KEYS.hidden, { 2: { ts: 1 }, 4: { ts: 2 }, 6: { ts: 3 } });
-
-  for (const { mine, visible, all } of cases) {
-    const hiddenCount = all.length - visible.length;
+  for (const { mine, all } of cases) {
     setView({ mine });
-    assert.equal(includeExcluded.value, false, `switching to ${mine} resets inline Show`);
-    assert.deepEqual(ids().toSorted(), visible, `${mine} excludes manually hidden lots`);
-    assert.deepEqual(
-      gridView.value.excludedMatches,
-      { total: hiddenCount, filtered: 0, hidden: hiddenCount },
-      `${mine} counts only its own hidden lots in excludedMatches`,
-    );
-
-    includeExcluded.value = true;
-    assert.deepEqual(ids().toSorted(), all, `${mine} inline Show reveals hidden lots`);
-    assert.deepEqual(gridView.value.excludedMatches, {
-      total: hiddenCount,
-      filtered: 0,
-      hidden: hiddenCount,
-    });
+    assert.deepEqual(ids().toSorted(), all, `${mine} keeps tracked lots visible`);
+    assert.equal(gridView.value.excludedMatches, 0);
   }
-
-  // Global Show hidden lots reveals hidden lots across My lots views and clears excludedMatches.
-  applySetting(KEYS.showHidden, true);
-  setView({ mine: 'leading' });
-  assert.deepEqual(ids().toSorted(), [1, 2]);
-  assert.equal(gridView.value.excludedMatches.total, 0);
 });
 
-test('Watchlist & bids shows each tracked lot once and respects manual hides', () => {
-  applySetting(KEYS.hidden, {});
+test('Watchlist & bids shows each tracked lot once', () => {
+  applySetting(KEYS.filters, []);
   lots.value = new Map([
     [1, lot(1, 'Watched drill', { is_watchlisted: true })],
     [2, lot(2, 'Bid only', { has_bid: true })],
@@ -628,12 +547,10 @@ test('Watchlist & bids shows each tracked lot once and respects manual hides', (
   assert.deepEqual(ids().toSorted(), [1, 2, 3]);
   updateLot(1, { has_bid: true });
   assert.deepEqual(ids().toSorted(), [1, 2, 3]);
-  applySetting(KEYS.hidden, { 2: { ts: 1 } });
-  assert.deepEqual(ids().toSorted(), [1, 3]);
 });
 
 test('watchlist excludes bid-on lots even when the site watchlist flag remains set', () => {
-  applySetting(KEYS.hidden, {});
+  applySetting(KEYS.filters, []);
   lots.value = new Map([
     [1, lot(1, 'Watched drill', { is_watchlisted: true, bid_count: 3 })],
     [2, lot(2, 'Bid-on rake', { is_watchlisted: true, has_bid: true })],
@@ -663,7 +580,6 @@ test('watchlist excludes bid-on lots even when the site watchlist flag remains s
 });
 
 test('filtered page round-trips through URLs and browser back/forward', () => {
-  applySetting(KEYS.hidden, {});
   assert.equal(navFromUrl('?filtered=1').filteredOnly, true);
   assert.equal(navFromUrl('?filtered=0').filteredOnly, false);
   assert.equal(navFromUrl('?closed=won&filtered=1').filteredOnly, false);
@@ -693,26 +609,26 @@ test('filtered page round-trips through URLs and browser back/forward', () => {
   openFiltered();
   const filtered = history.state;
   assert.equal(entries.at(-1).url, '/tlx?filtered=1');
-  openFilteredPattern('saw');
+  openFilteredRule('r-saw');
   const filteredSaw = history.state;
-  assert.equal(entries.at(-1).url, '/tlx?filtered=1&filteredPattern=saw');
-  assert.equal(navFromUrl('?filtered=1&filteredPattern=saw').filteredPattern, 'saw');
-  assert.equal(navFromUrl('?filtered=0&filteredPattern=saw').filteredPattern, null);
+  assert.equal(entries.at(-1).url, '/tlx?filtered=1&filteredRule=r-saw');
+  assert.equal(navFromUrl('?filtered=1&filteredRule=r-saw').filteredRuleId, 'r-saw');
+  assert.equal(navFromUrl('?filtered=0&filteredRule=r-saw').filteredRuleId, null);
   listeners.popstate({ state: catalog });
   assert.equal(filteredOnly.value, false);
-  assert.equal(filteredPattern.value, null);
+  assert.equal(filteredRuleId.value, null);
   assert.deepEqual(ids(), [2]);
   listeners.popstate({ state: filtered });
   assert.equal(filteredOnly.value, true);
-  assert.equal(filteredPattern.value, null);
+  assert.equal(filteredRuleId.value, null);
   assert.deepEqual(ids(), [1, 3]);
   listeners.popstate({ state: filteredSaw });
   assert.equal(filteredOnly.value, true);
-  assert.equal(filteredPattern.value, 'saw');
+  assert.equal(filteredRuleId.value, 'r-saw');
   assert.deepEqual(ids(), [3]);
 });
 
-test('search reports matching filtered and hidden lots and lets the user temporarily show them', () => {
+test('search reports matching filtered lots (including id= rules) and lets the user temporarily show them', () => {
   lots.value = new Map([
     [1, lot(1, 'Cordless drill', { itemType: 'drill', current_price: 20 })],
     [2, lot(2, 'Cordless vacuum', { itemType: 'vacuum', current_price: 30 })],
@@ -720,54 +636,57 @@ test('search reports matching filtered and hidden lots and lets the user tempora
     [4, lot(4, 'Cordless sander', { itemType: 'sander', current_price: 50 })],
     [5, lot(5, 'Cordless grill', { itemType: 'grill', current_price: 15 })],
   ]);
-  applySetting(KEYS.words, ['drill']);
-  applySetting(KEYS.filterTypes, ['saw']);
-  applySetting(KEYS.hidden, { 3: { ts: 1 }, 4: { ts: 2 } });
+  applySetting(KEYS.filters, [
+    { id: 't-drill', title: 'drill' },
+    { id: 'type:saw', itemType: 'saw' },
+    { id: 'lot:3', lotId: 3 },
+    { id: 'lot:4', lotId: 4 },
+  ]);
 
   // No filters -> no excludedMatches reported.
-  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 0);
   assert.deepEqual(ids(), [2, 5]);
 
   // Non-search filters also report excludedMatches and let the user show them.
   setView({ priceMax: 35 });
   assert.deepEqual(ids(), [2, 5]);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 1);
   includeExcluded.value = true;
   assert.deepEqual(ids().toSorted(), [1, 2, 5]);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 1);
 
   // Clearing the last filter resets includeExcluded.
   setView({ priceMax: null });
   assert.equal(includeExcluded.value, false);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 0);
 
-  // Search matching visible, filtered (1, 3), and hidden (3, 4) lots; lot 3 is counted once.
+  // Search matching visible (2, 5) and filtered (1, 3, 4) lots; lot 3 is counted once.
   setView({ search: 'cordless' });
   assert.deepEqual(ids(), [2, 5]);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 3, filtered: 2, hidden: 2 });
+  assert.equal(gridView.value.excludedMatches, 3);
 
   // Active view filters also constrain excludedMatches so the count matches what Show will add.
   setView({ priceMax: 35 });
   assert.deepEqual(ids(), [2, 5]);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 1);
 
   // Showing excluded lots includes the matching filtered lot while keeping other view filters.
   includeExcluded.value = true;
   assert.deepEqual(ids().toSorted(), [1, 2, 5]);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 1);
 
   // Changing a non-search filter preserves includeExcluded.
   setView({ priceMax: null });
   assert.equal(includeExcluded.value, true);
   assert.deepEqual(ids().toSorted(), [1, 2, 3, 4, 5]);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 3, filtered: 2, hidden: 2 });
+  assert.equal(gridView.value.excludedMatches, 3);
 
   // Changing the search query resets includeExcluded; exact matches in excluded lots prevent false spell-correction (e.g. "drill" -> "grill").
   setView({ search: 'drill' });
   assert.equal(includeExcluded.value, false);
   assert.deepEqual(ids(), []);
   assert.equal(gridView.value.correctedSearch, null);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 1, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 1);
 
   // Showing reveals the filtered drill.
   includeExcluded.value = true;
@@ -776,20 +695,13 @@ test('search reports matching filtered and hidden lots and lets the user tempora
   // Clearing the search resets includeExcluded.
   setView({ search: '' });
   assert.equal(includeExcluded.value, false);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 0);
 
-  // Filtered-only reports matching hidden rule-matches and lets the user show them; bid view without matching hidden bids reports none.
-  setView({ search: 'drill' });
-  openFiltered();
-  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+  // Filtered-only shows all filtered lots directly (no separate hidden exclusion).
   setView({ search: 'saw' });
-  assert.deepEqual(ids(), []);
-  assert.deepEqual(gridView.value.excludedMatches, { total: 1, filtered: 0, hidden: 1 });
-  includeExcluded.value = true;
+  openFiltered();
   assert.deepEqual(ids(), [3]);
-  openFiltered(false);
-  setView({ mine: 'bid' });
-  assert.deepEqual(gridView.value.excludedMatches, { total: 0, filtered: 0, hidden: 0 });
+  assert.equal(gridView.value.excludedMatches, 0);
 });
 
 test('LotModal navigates prev/next lots via buttons and ArrowLeft/ArrowRight, and Shift+arrows step images', async () => {
@@ -897,7 +809,7 @@ test('LotModal navigates prev/next lots via buttons and ArrowLeft/ArrowRight, an
     openId: 60,
     closed: null,
     filteredOnly: false,
-    filteredPattern: null,
+    filteredRuleId: null,
     scrollY: 420,
   };
   const action = nextHistoryAction(prevEntry, {
@@ -906,7 +818,7 @@ test('LotModal navigates prev/next lots via buttons and ArrowLeft/ArrowRight, an
     openId: 61,
     closed: null,
     filteredOnly: false,
-    filteredPattern: null,
+    filteredRuleId: null,
   });
   assert.equal(action.mode, 'replace');
   assert.equal(action.entry.kind, 'lot');
@@ -1097,7 +1009,7 @@ test('goHome clears all filters, search draft, special views, and open overlays'
 
   setView({ search: 'drill', categories: ['tools'], priceMax: 50, sort: 'price-asc' });
   filteredOnly.value = true;
-  filteredPattern.value = 'saw';
+  filteredRuleId.value = 'r-saw';
   includeExcluded.value = true;
   closed.value = 'won';
   highlight.value = { id: 'saved-1', since: 123 };
@@ -1110,7 +1022,7 @@ test('goHome clears all filters, search draft, special views, and open overlays'
   assert.deepEqual(storedView.value, DEFAULT_VIEW);
   assert.equal(searchDraft.value, '');
   assert.equal(filteredOnly.value, false);
-  assert.equal(filteredPattern.value, null);
+  assert.equal(filteredRuleId.value, null);
   assert.equal(includeExcluded.value, false);
   assert.equal(closed.value, null);
   assert.equal(highlight.value, null);
@@ -1118,4 +1030,93 @@ test('goHome clears all filters, search draft, special views, and open overlays'
   assert.equal(modal.value, null);
   assert.equal(sidebarOpen.value, false);
   assert.equal(page.value, 1);
+});
+
+test('filtersModal helpers build counts, filter/sort rules, validate drafts, and scope model suggestions', async () => {
+  const {
+    buildRuleEntries,
+    collectFilterSuggestions,
+    countRuleCategories,
+    draftError,
+    draftFromLot,
+    draftToRule,
+    EMPTY_DRAFT,
+    filterAndSortRules,
+    findDuplicateRule,
+    matchingLotsForDraft,
+  } = await vite.ssrLoadModule('/src/app/logic/filtersModal.ts');
+
+  const openLots = [
+    lot(10, 'Samsung S25 Case', {
+      brand: 'Samsung',
+      model: 'EF-QS938',
+      itemType: 'phone case',
+      condition: { value: 1, display_name: 'New' },
+      location: { id: 1, name: 'Raleigh' },
+    }),
+    lot(11, 'DeWalt Drill Kit', {
+      brand: 'DeWalt',
+      model: 'DCD771C2',
+      itemType: 'cordless drill',
+      condition: { value: 4, display_name: 'As-is' },
+      location: { id: 2, name: 'Durham' },
+    }),
+  ];
+  const rules = [
+    { id: 'r1', brand: 'Samsung', itemType: 'phone case', createdAt: 10 },
+    { id: 'r2', title: '[invalid', createdAt: 20 },
+    { id: 'lot:11', lotId: 11, createdAt: 30 },
+  ];
+
+  const entries = buildRuleEntries(rules, openLots, []);
+  assert.deepEqual(
+    entries.map(e => [e.rule.id, e.count, e.valid, e.lot?.id ?? null]),
+    [
+      ['r1', 1, true, null],
+      ['r2', 0, false, null],
+      ['lot:11', 1, true, 11],
+    ],
+  );
+  const counts = countRuleCategories(entries);
+  assert.equal(counts.multi, 1);
+  assert.equal(counts.invalid, 1);
+  assert.equal(counts.lotId, 1);
+
+  assert.deepEqual(
+    filterAndSortRules(entries, 'dewalt', 'matches', 'all').map(e => e.rule.id),
+    ['lot:11'],
+  );
+  assert.deepEqual(
+    filterAndSortRules(entries, '', 'newest', 'all').map(e => e.rule.id),
+    ['lot:11', 'r2', 'r1'],
+  );
+
+  // Validation and duplicate detection.
+  assert.equal(draftError(EMPTY_DRAFT), 'Fill at least one property');
+  assert.equal(draftError({ ...EMPTY_DRAFT, description: '[bad' }), 'Invalid description regex');
+  assert.equal(draftError({ ...EMPTY_DRAFT, lotId: 'abc' }), 'Lot ID must be a positive integer');
+  const dupDraft = { ...EMPTY_DRAFT, brand: 'SAMSUNG', itemType: 'Phone Case' };
+  assert.equal(findDuplicateRule(dupDraft, rules)?.id, 'r1');
+  assert.equal(findDuplicateRule(dupDraft, rules, 'r1'), null);
+
+  // Lot seeding and scoped model suggestions.
+  assert.deepEqual(draftFromLot(openLots[1], []), {
+    ...EMPTY_DRAFT,
+    brand: 'DeWalt',
+    model: 'DCD771C2',
+  });
+  assert.deepEqual(
+    matchingLotsForDraft(draftFromLot(openLots[1], []), openLots, []).map(l => l.id),
+    [11],
+  );
+  const saved = draftToRule({ ...EMPTY_DRAFT, brand: ' DeWalt ', model: ' DCD771C2 ' });
+  assert.equal(saved.brand, 'DeWalt');
+  assert.equal(saved.model, 'DCD771C2');
+  assert.deepEqual(collectFilterSuggestions(openLots, [], undefined, 'Samsung').models, [
+    'EF-QS938',
+  ]);
+  assert.deepEqual(collectFilterSuggestions(openLots, [], undefined, '').models, [
+    'DCD771C2',
+    'EF-QS938',
+  ]);
 });

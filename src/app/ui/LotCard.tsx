@@ -25,6 +25,7 @@ import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import {
   filteredOnly,
   filterFacets,
+  isLotHidden,
   modalActions,
   openLot,
   setView,
@@ -80,7 +81,8 @@ interface Props {
 
 /** One lot in the grid: image, title, price, total, time left and actions. */
 export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
-  const { lot, matched, hidden, category } = row;
+  const { lot, matched, category } = row;
+  const hidden = isLotHidden(lot.id);
   const [imgIdx, setImgIdx] = useState(0);
   const [placeholder, setPlaceholder] = useState<number | null>(deferred ? 0 : null);
   const observe = useCallback(
@@ -106,11 +108,8 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
     );
   }
   const href = lotHref(lot.auction_period, lot.id);
-  const dim = !filteredOnly.value && Boolean(matched) && !hidden;
-  const dimHidden = hidden;
-  const cardClasses = ['card', dim ? 'dim' : '', dimHidden ? 'dim-hidden' : '']
-    .filter(Boolean)
-    .join(' ');
+  const dim = !filteredOnly.value && Boolean(matched);
+  const cardClasses = ['card', dim ? 'dim' : ''].filter(Boolean).join(' ');
   const images = lot.images;
   const idx = images.length ? ((imgIdx % images.length) + images.length) % images.length : 0;
   const img = images[idx];
@@ -183,9 +182,9 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
           <WatchStar lot={lot} />
           <StandingBadge lot={lot} />
         </div>
-        {(hidden || matched) && (
-          <span class="media-badge" title={hidden ? 'Hidden' : `Filtered: ${matched}`}>
-            {hidden ? 'Hidden' : `Filtered: ${matched}`}
+        {matched && (
+          <span class="media-badge" title={`Filtered: ${matched}`}>
+            Filtered: {matched}
           </span>
         )}
       </div>
@@ -274,7 +273,7 @@ function CardBidButton({ row }: { row: Row }) {
   const pending = bidPending(lot.id);
   const authed = isAuthenticated();
   const blocker = bidBlocker(row, authed);
-  if (blocker && !authed && !row.hidden && !row.matched) {
+  if (blocker && !authed && !row.matched) {
     return (
       <LoginLink class="btn btn-small" title="Log in to Triangle Liquidators to bid here">
         Bid

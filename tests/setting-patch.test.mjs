@@ -15,25 +15,26 @@ const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const merge = (key, base, mine, theirs) =>
   applySettingPatch(key, theirs, diffSetting(key, base, mine));
 
-test('hidden lots merge by lot id', () => {
-  const base = { 1: { ts: 1 }, 2: { ts: 2 } };
-  const mine = { 1: { ts: 1 }, 3: { ts: 3 } }; // unhid 2, hid 3
-  const theirs = { 1: { ts: 1 }, 2: { ts: 2 }, 4: { ts: 4 } }; // hid 4
-  assert.deepEqual(merge(KEYS.hidden, base, mine, theirs), {
-    1: { ts: 1 },
-    3: { ts: 3 },
-    4: { ts: 4 },
-  });
-});
-
-test('string sets keep additions and removals from both sides', () => {
-  for (const key of [KEYS.words, KEYS.filterTypes]) {
-    assert.deepEqual(
-      merge(key, ['a', 'b'], ['a', 'c'], ['a', 'b', 'd']).toSorted(),
-      ['a', 'c', 'd'],
-      key,
-    );
-  }
+test('unified filters merge by rule id across devices', () => {
+  const r = (id, props) => ({ id, ...props });
+  const base = [r('lot:1', { lotId: 1 }), r('lot:2', { lotId: 2 }), r('f1', { title: 'drill' })];
+  const mine = [
+    r('lot:1', { lotId: 1 }),
+    r('f1', { title: 'drill', brand: 'Acme' }),
+    r('lot:3', { lotId: 3 }),
+  ];
+  const theirs = [
+    r('lot:1', { lotId: 1 }),
+    r('lot:2', { lotId: 2 }),
+    r('f1', { title: 'drill' }),
+    r('lot:4', { lotId: 4 }),
+  ];
+  assert.deepEqual(merge(KEYS.filters, base, mine, theirs), [
+    r('lot:1', { lotId: 1 }),
+    r('f1', { title: 'drill', brand: 'Acme' }),
+    r('lot:4', { lotId: 4 }),
+    r('lot:3', { lotId: 3 }),
+  ]);
 });
 
 test('lists merge by id, keeping order and putting new entries last', () => {
@@ -66,13 +67,18 @@ test('lists merge by id, keeping order and putting new entries last', () => {
 test('other settings are replaced whole, and unchanged ones send nothing', () => {
   assert.deepEqual(diffSetting(KEYS.syncMinutes, 5, 10), { value: 10 });
   assert.equal(applySettingPatch(KEYS.syncMinutes, 5, { value: 10 }), 10);
-  assert.equal(diffSetting(KEYS.words, ['a'], ['a']), null);
-  assert.deepEqual(diffSetting(KEYS.words, undefined, ['a']), { put: [['a', 'a']], remove: [] });
+  const rule = { id: 'f1', title: 'a' };
+  assert.equal(diffSetting(KEYS.filters, [rule], [rule]), null);
+  assert.deepEqual(diffSetting(KEYS.filters, undefined, [rule]), {
+    put: [['f1', rule]],
+    remove: [],
+  });
   assert.deepEqual(
-    applySettingPatch(KEYS.hidden, undefined, { put: [['7', { ts: 1 }]], remove: [] }),
-    {
-      7: { ts: 1 },
-    },
+    applySettingPatch(KEYS.filters, undefined, {
+      put: [['lot:7', { id: 'lot:7', lotId: 7 }]],
+      remove: [],
+    }),
+    [{ id: 'lot:7', lotId: 7 }],
   );
 });
 

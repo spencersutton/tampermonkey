@@ -439,7 +439,8 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
   const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
   const { navFromUrl, navToUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');
-  const { countFilterMatches } = await vite.ssrLoadModule('/src/shared/filters.ts');
+  const { compileFilterRule, filterRuleMatches } =
+    await vite.ssrLoadModule('/src/shared/filters.ts');
 
   const bid50 = maxBidForTotal(50, 0);
   assert.ok(totalCost(bid50, 0) <= 50);
@@ -518,20 +519,21 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
     quantity: 1,
   });
   assert.deepEqual(
-    closingSoonLots([lotA, lotB, lotC], now, { 12: { ts: now } }).map(l => l.id),
+    closingSoonLots([lotA, lotB, lotC], now, [{ id: 'lot:12', lotId: 12 }]).map(l => l.id),
     [10],
   );
   assert.deepEqual(
-    closingSoonLots([lotA, lotB, lotC], now, { 10: { ts: now }, 12: { ts: now } }).map(l => l.id),
+    closingSoonLots([lotA, lotB, lotC], now, [
+      { id: 'lot:10', lotId: 10 },
+      { id: 'lot:12', lotId: 12 },
+    ]).map(l => l.id),
     [],
   );
 
   const ex = {
-    words: [],
+    filters: [],
     filterOn: false,
     removeFiltered: false,
-    hidden: {},
-    showHidden: false,
     customCategories: [],
   };
   assert.deepEqual(
@@ -604,17 +606,15 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   assert.equal(parsed.view.excludeWatchlisted, true);
   assert.equal(parsed.view.retailPctMax, 25);
 
-  // Live regex preview count
-  assert.equal(countFilterMatches('drill', [{ title: 'Alpha Drill' }, { title: 'Beta Saw' }]), 1);
-  assert.equal(countFilterMatches('[bad', [{ title: 'Alpha Drill' }]), null);
-  // Brands must match the whole pattern.
-  const branded = [
-    { title: 'Earbuds', brand: 'Sony' },
-    { title: 'Phone', brand: 'Sony Ericsson' },
-    { title: 'Cable', brand: null },
-  ];
-  assert.equal(countFilterMatches('sony', branded), 1);
-  assert.equal(countFilterMatches('sony.*', branded), 2);
+  // Unified filter rule matching (title regex + exact case-insensitive brand)
+  const titleDrill = compileFilterRule({ id: 't1', title: 'drill' });
+  assert.equal(filterRuleMatches(titleDrill, { title: 'Alpha Drill' }), true);
+  assert.equal(filterRuleMatches(titleDrill, { title: 'Beta Saw' }), false);
+  assert.equal(compileFilterRule({ id: 'bad', title: '[bad' }).valid, false);
+  const brandSony = compileFilterRule({ id: 'b1', brand: 'sony' });
+  assert.equal(filterRuleMatches(brandSony, { title: 'Earbuds', brand: 'Sony' }), true);
+  assert.equal(filterRuleMatches(brandSony, { title: 'Phone', brand: 'Sony Ericsson' }), false);
+  assert.equal(filterRuleMatches(brandSony, { title: 'Cable', brand: null }), false);
 
   // Pickup grouping on Won lots
   const groups = groupPendingPickups(
@@ -800,7 +800,7 @@ test('alerts suppress outbid and ending-soon toasts and notifications for hidden
   try {
     toasts.value = [];
     applySetting(KEYS.alertsEnabled, true);
-    applySetting(KEYS.hidden, { 501: { ts: Date.now() } });
+    applySetting(KEYS.filters, [{ id: 'lot:501', lotId: 501, createdAt: Date.now() }]);
     me.value = {
       version: 'test',
       app: { locked: false, password: false },
@@ -851,7 +851,7 @@ test('alerts suppress outbid and ending-soon toasts and notifications for hidden
     me.value = prevMe;
     lots.value = prevLots;
     toasts.value = [];
-    applySetting(KEYS.hidden, {});
+    applySetting(KEYS.filters, []);
     applySetting(KEYS.alertsEnabled, false);
     globalThis.Notification = prevNotification;
   }

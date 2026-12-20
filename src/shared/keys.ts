@@ -2,13 +2,10 @@
 import { SITE } from './constants';
 
 export const KEYS = {
-  hidden: 'hiddenLots', // { [lotId]: { ts } }
-  words: 'filterWords', // string[]
-  filterTypes: 'filterTypes', // string[] – item types filtered out globally, like filterWords
+  filters: 'filters', // FilterRule[] – unified multi-property exclusion rules (title, description, brand, model, itemType, condition, category, location, lotId)
   filterOn: 'filterEnabled', // boolean
-  showHidden: 'showHidden', // boolean
   removeFiltered: 'removeFiltered', // boolean – drop filtered lots entirely instead of graying out
-  collapsed: 'collapsedLists', // { words: boolean, filterTypes: boolean, hidden: boolean }
+  collapsed: 'collapsedLists', // Record<string, boolean>
   syncMinutes: 'tlxSyncMinutes', // number – minimum minutes between full catalog pulls
   view: 'tlxView', // persisted catalog view state (sort, filters)
   savedSearches: 'tlxSavedSearches', // SavedSearch[] (see app/logic/savedSearches.ts)
@@ -25,20 +22,13 @@ export const KEYS = {
  * per browser.
  */
 export const SERVER_KEYS = [
-  KEYS.hidden,
-  KEYS.words,
-  KEYS.filterTypes,
+  KEYS.filters,
   KEYS.filterOn,
-  KEYS.showHidden,
   KEYS.removeFiltered,
   KEYS.syncMinutes, // the server's own pull interval
   KEYS.savedSearches,
   KEYS.customCategories,
 ] as const;
-
-export interface HiddenLot {
-  ts: number;
-}
 
 /**
  * A category of my own: lots whose item type is one of `types` go in it instead of their site

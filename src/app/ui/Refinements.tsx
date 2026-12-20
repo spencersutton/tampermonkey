@@ -4,14 +4,17 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AttrKey } from '../../shared/attrs';
+import { formatRuleLabel } from '../../shared/filters';
 import * as format from '../../shared/format';
+import { KEYS } from '../../shared/keys';
 import type { Facet } from '../logic/facets';
 import { chipsFor, type Chip } from '../logic/refinements';
 import { DEFAULT_VIEW } from '../logic/viewState';
+import { getSetting } from '../server/settings';
 import { Icon } from './icons';
 import {
   filteredOnly,
-  filteredPattern,
+  filteredRuleId,
   gridView,
   setView,
   sidebarFacets,
@@ -133,15 +136,20 @@ export function Refinements() {
   const view = storedView.value;
   const result = gridView.value;
   const facets = sidebarFacets.value;
-  const activePattern = filteredOnly.value ? filteredPattern.value : null;
+  const activeRuleId = filteredOnly.value ? filteredRuleId.value : null;
+  const activeRule =
+    activeRuleId != null
+      ? (getSetting(KEYS.filters).find(r => r.id === activeRuleId) ?? null)
+      : null;
+  const activeRuleLabel = activeRule ? formatRuleLabel(activeRule) : activeRuleId;
   const chips = chipsFor(view, facets);
   const isCategory = (c: Chip) => c.key.startsWith('cat:');
   const isExcludedType = (c: Chip) => c.key.startsWith('exType:');
   const catChips = chips.filter(isCategory);
   const exTypeChips = chips.filter(isExcludedType);
   const otherChips = chips.filter(c => !isCategory(c) && !isExcludedType(c));
-  const totalChips = chips.length + (activePattern != null ? 1 : 0);
-  const clearableChips = otherChips.length + exTypeChips.length + (activePattern != null ? 1 : 0);
+  const totalChips = chips.length + (activeRuleLabel != null ? 1 : 0);
+  const clearableChips = otherChips.length + exTypeChips.length + (activeRuleLabel != null ? 1 : 0);
   const showClearAll = clearableChips > 0 && totalChips > 1;
   const chipButton = (c: Chip) => (
     <button
@@ -190,17 +198,17 @@ export function Refinements() {
           {exTypeChips.map(chipButton)}
         </div>
       )}
-      {(otherChips.length > 0 || activePattern != null || showClearAll) && (
+      {(otherChips.length > 0 || activeRuleLabel != null || showClearAll) && (
         <div class="chips" aria-label="Active filters">
-          {activePattern != null && (
+          {activeRuleLabel != null && (
             <button
               type="button"
-              key="filteredPattern"
+              key="filteredRule"
               class="chip"
-              title={`Show all filtered lots (clear /${activePattern}/)`}
-              onClick={() => (filteredPattern.value = null)}
+              title={`Show all filtered lots (clear ${activeRuleLabel})`}
+              onClick={() => (filteredRuleId.value = null)}
             >
-              <span>Filter: /{activePattern}/</span>
+              <span>Filter: {activeRuleLabel}</span>
               <Icon name="close" size={14} />
             </button>
           )}
@@ -210,7 +218,7 @@ export function Refinements() {
               type="button"
               class="btn-text chips-clear"
               onClick={() => {
-                filteredPattern.value = null;
+                filteredRuleId.value = null;
                 setView({ ...DEFAULT_VIEW, sort: view.sort, categories: view.categories });
               }}
             >

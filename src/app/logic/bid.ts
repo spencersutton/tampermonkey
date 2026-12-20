@@ -1,5 +1,5 @@
+import { hasLotIdFilter, type FilterRule } from '../../shared/filters';
 import * as format from '../../shared/format';
-import type { HiddenLot } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 
 export interface BidOutcome {
@@ -51,13 +51,10 @@ export function minMaxBid(lot: Lot): number {
 
 /** Why bidding is unavailable for this row, or null if it's allowed. */
 export function bidBlocker(
-  row: { lot: Lot; hidden: boolean; matched: string | null },
+  row: { lot: Lot; matched: string | null },
   authenticated: boolean,
   now = Date.now(),
 ): string | null {
-  if (row.hidden) {
-    return 'Bidding is disabled for hidden lots';
-  }
   if (row.matched) {
     return `Bidding is disabled for filtered lots (${row.matched})`;
   }
@@ -113,18 +110,18 @@ export function shortTitle(raw: string) {
 }
 
 /**
- * Bid or watchlisted open lots closing within `windowMs`, ending soonest first, skipping hidden
- * lots.
+ * Bid or watchlisted open lots closing within `windowMs`, ending soonest first, skipping lots with
+ * a lot-ID hide filter.
  */
 export function closingSoonLots(
   lots: Iterable<Lot>,
   now: number,
-  hidden: Readonly<Record<string, HiddenLot>> = {},
+  filters: readonly FilterRule[] = [],
   windowMs = 30 * 60_000,
 ): Lot[] {
   const out: Lot[] = [];
   for (const lot of lots) {
-    if (hidden[lot.id] || (!hasBidOn(lot) && !lot.is_watchlisted)) {
+    if (hasLotIdFilter(filters, lot.id) || (!hasBidOn(lot) && !lot.is_watchlisted)) {
       continue;
     }
     const left = endsAtMs(lot) - now;

@@ -18,7 +18,7 @@ import { HistorySync } from './historySync';
 import {
   closed,
   filteredOnly,
-  filteredPattern,
+  filteredRuleId,
   includeExcluded,
   modal,
   openId,
@@ -42,7 +42,7 @@ const current = computed((): NavState => ({
   openId: openId.value,
   closed: closed.value,
   filteredOnly: filteredOnly.value,
-  filteredPattern: filteredPattern.value,
+  filteredRuleId: filteredRuleId.value,
 }));
 
 function restore(nav: Omit<NavState, 'view'> & { view: unknown }) {
@@ -53,7 +53,7 @@ function restore(nav: Omit<NavState, 'view'> & { view: unknown }) {
       next.search.trim() !== prev.search.trim() ||
       next.mine !== prev.mine ||
       nav.filteredOnly !== filteredOnly.peek() ||
-      (nav.filteredPattern ?? null) !== filteredPattern.peek() ||
+      (nav.filteredRuleId ?? null) !== filteredRuleId.peek() ||
       (activeFilterCount(next) === 0 && !nav.filteredOnly)
     ) {
       includeExcluded.value = false;
@@ -63,7 +63,7 @@ function restore(nav: Omit<NavState, 'view'> & { view: unknown }) {
     openId.value = nav.openId;
     closed.value = nav.closed;
     filteredOnly.value = nav.filteredOnly;
-    filteredPattern.value = nav.filteredPattern ?? null;
+    filteredRuleId.value = nav.filteredRuleId ?? null;
     modal.value = null;
   });
 }

@@ -392,8 +392,13 @@ describe('settings and sessions', () => {
     const store = await db.openStore();
     const revs = await Promise.all([
       store.putSetting('a', 1),
-      store.putSetting(KEYS.words, ['saw']),
-      store.patchSettings([[KEYS.filterTypes, { put: [['drill', 'drill']], remove: [] }]]),
+      store.putSetting(KEYS.filters, [{ id: 'f1', title: 'saw' }]),
+      store.patchSettings([
+        [
+          KEYS.customCategories,
+          { put: [['c1', { id: 'c1', name: 'Tools', types: ['drill'] }]], remove: [] },
+        ],
+      ]),
       store.putSetting('b', 2),
     ]);
     const numbers = revs.map(r => (typeof r === 'number' ? r : r.rev));
@@ -405,61 +410,72 @@ describe('settings and sessions', () => {
   test('patches merge into the current value and reply with it as saved', async () => {
     const store = await db.openStore();
     await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 }), rawLot({ id: 3 })]);
-    await store.putSetting(KEYS.hidden, { 1: { ts: 1 }, 2: { ts: 2 } });
-    // Two devices that both saw lots 1 and 2 hidden: one unhides 1, the other hides 3.
+    await store.putSetting(KEYS.filters, [
+      { id: 'lot:1', lotId: 1, createdAt: 1 },
+      { id: 'lot:2', lotId: 2, createdAt: 2 },
+    ]);
+    // Two devices that both saw lots 1 and 2 hidden: one unhides 1, the other hides 3 (and a stale closed 99).
     const [a, b] = await Promise.all([
-      store.patchSettings([[KEYS.hidden, { put: [], remove: ['1'] }]]),
+      store.patchSettings([[KEYS.filters, { put: [], remove: ['lot:1'] }]]),
       store.patchSettings([
         [
-          KEYS.hidden,
+          KEYS.filters,
           {
             put: [
-              ['3', { ts: 3 }],
-              ['99', { ts: 9 }],
+              ['lot:3', { id: 'lot:3', lotId: 3, createdAt: 3 }],
+              ['lot:99', { id: 'lot:99', lotId: 99, createdAt: 9 }],
             ],
             remove: [],
           },
         ],
       ]),
     ]);
-    expect(a.values[KEYS.hidden]).toEqual({ 2: { ts: 2 } });
-    expect(b.values[KEYS.hidden]).toEqual({ 2: { ts: 2 }, 3: { ts: 3 } }); // 99 isn't an open lot
-    expect(await store.hiddenLots()).toEqual({ 2: { ts: 2 }, 3: { ts: 3 } });
+    expect(a.values[KEYS.filters]).toEqual([{ id: 'lot:2', lotId: 2, createdAt: 2 }]);
+    expect(b.values[KEYS.filters]).toEqual([
+      { id: 'lot:2', lotId: 2, createdAt: 2 },
+      { id: 'lot:3', lotId: 3, createdAt: 3 },
+    ]); // 99 isn't an open lot
+    expect(await store.filters()).toEqual([
+      { id: 'lot:2', lotId: 2, createdAt: 2 },
+      { id: 'lot:3', lotId: 3, createdAt: 3 },
+    ]);
     expect(b.rev).toBe(a.rev + 1);
     let checked: unknown;
     await expect(
-      store.patchSettings([[KEYS.words, { value: 'bad' }]], (_, value) => {
+      store.patchSettings([[KEYS.filters, { value: 'bad' }]], (_, value) => {
         checked = value;
         throw new Error('rejected');
       }),
     ).rejects.toThrow('rejected');
     expect(checked).toBe('bad');
-    expect(await store.setting(KEYS.words)).toBeUndefined();
+    expect(await store.filters()).toHaveLength(2);
   });
 
   test('a batch of patches saves every key under one revision, or none', async () => {
     const store = await db.openStore();
     await store.putSetting('a', 1);
+    const rule = { id: 'r1', title: 'saw', brand: 'Acme', createdAt: 10 };
+    const cat = { id: 'c1', name: 'Drills', types: ['drill'] };
     const res = await store.patchSettings([
-      [KEYS.words, { value: ['saw'] }],
-      [KEYS.filterTypes, { put: [['drill', 'drill']], remove: [] }],
+      [KEYS.filters, { value: [rule] }],
+      [KEYS.customCategories, { put: [['c1', cat]], remove: [] }],
       ['view', { value: { search: 'x' } }],
     ]);
     expect(res).toEqual({
       rev: 2,
-      values: { [KEYS.words]: ['saw'], [KEYS.filterTypes]: ['drill'], view: { search: 'x' } },
+      values: { [KEYS.filters]: [rule], [KEYS.customCategories]: [cat], view: { search: 'x' } },
     });
     expect(Object.keys((await store.settings(1)).values).toSorted()).toEqual(
-      [KEYS.filterTypes, KEYS.words, 'view'].toSorted(),
+      [KEYS.customCategories, KEYS.filters, 'view'].toSorted(),
     );
     await expect(
       store.patchSettings(
         [
           ['b', { value: 2 }],
-          [KEYS.words, { value: 'bad' }],
+          [KEYS.filters, { value: 'bad' }],
         ],
         (key, v) => {
-          if (key === KEYS.words && !Array.isArray(v)) {
+          if (key === KEYS.filters && !Array.isArray(v)) {
             throw new Error('rejected');
           }
         },
@@ -469,77 +485,91 @@ describe('settings and sessions', () => {
     expect(await store.settingsRev()).toBe(2);
   });
 
-  test('filterWords is stored in its own filter_words table with revision tracking', async () => {
+  test('unified filters are stored in the filters table with revision tracking', async () => {
     const store = await db.openStore();
-    expect(await store.setting(KEYS.words)).toBeUndefined();
+    expect(await store.setting(KEYS.filters)).toBeUndefined();
     expect(await store.settings()).toEqual({ rev: 0, values: {} });
-    expect(await store.filterWords()).toEqual([]);
+    expect(await store.filters()).toEqual([]);
+    await store.replaceAll([rawLot({ id: 101 })]);
 
-    expect(
-      await store.putSetting(KEYS.words, [' batter(y|ies) ', 'iPhone\\S+', 'iPhone\\S+', '']),
-    ).toBe(1);
-    expect(await store.filterWords()).toEqual(['batter(y|ies)', 'iPhone\\S+']);
-    expect(await store.setting(KEYS.words)).toEqual(['batter(y|ies)', 'iPhone\\S+']);
-    expect(await store.settings(0)).toEqual({
-      rev: 1,
-      values: { filterWords: ['batter(y|ies)', 'iPhone\\S+'] },
-    });
+    const input = [
+      {
+        id: 'r1',
+        title: ' batter(y|ies) ',
+        description: ' missing\\s+parts ',
+        brand: ' DeWalt ',
+        model: ' DCD771C2 ',
+        itemType: ' Cordless Drill ',
+        condition: ' As-is ',
+        category: ' Tools ',
+        location: ' Raleigh ',
+        createdAt: 100,
+      },
+      { id: 'lot:101', lotId: 101, createdAt: 200 },
+    ];
+    const expected = [
+      {
+        id: 'r1',
+        title: 'batter(y|ies)',
+        description: 'missing\\s+parts',
+        brand: 'DeWalt',
+        model: 'DCD771C2',
+        itemType: 'cordless drill',
+        condition: 'As-is',
+        category: 'Tools',
+        location: 'Raleigh',
+        createdAt: 100,
+      },
+      { id: 'lot:101', lotId: 101, createdAt: 200 },
+    ];
+
+    expect(await store.putSetting(KEYS.filters, input)).toBe(1);
+    expect(await store.filters()).toEqual(expected);
+    expect(await store.setting(KEYS.filters)).toEqual(expected);
+    expect(await store.settings(0)).toEqual({ rev: 1, values: { filters: expected } });
     expect(await store.settings(1)).toEqual({ rev: 1, values: {} });
-    expect(await store.settings(99)).toEqual({
-      rev: 1,
-      values: { filterWords: ['batter(y|ies)', 'iPhone\\S+'] },
-    });
-    // Must live in filter_words, not in the settings blob table.
+    expect(await store.settings(99)).toEqual({ rev: 1, values: { filters: expected } });
+    // Must live in filters, not in the settings blob table.
     expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.words]),
+      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.filters]),
     ).toHaveLength(0);
-    expect([...(await store.sql.unsafe('SELECT word FROM filter_words ORDER BY word'))]).toEqual([
-      { word: 'batter(y|ies)' },
-      { word: 'iPhone\\S+' },
+    expect([...(await store.sql.unsafe('SELECT id FROM filters ORDER BY id'))]).toEqual([
+      { id: 'lot:101' },
+      { id: 'r1' },
     ]);
 
-    expect(await store.putSetting(KEYS.words, [])).toBe(2);
-    expect(await store.setting(KEYS.words)).toEqual([]);
-    expect(await store.settings(1)).toEqual({ rev: 2, values: { filterWords: [] } });
+    expect(await store.putSetting(KEYS.filters, [])).toBe(2);
+    expect(await store.setting(KEYS.filters)).toEqual([]);
+    expect(await store.settings(1)).toEqual({ rev: 2, values: { filters: [] } });
   });
 
   test('updating normalized settings preserves extra columns on kept rows', async () => {
     const store = await db.openStore();
-    await store.putSetting(KEYS.words, ['alpha', 'beta']);
-    await store.sql.unsafe('ALTER TABLE filter_words ADD COLUMN note TEXT');
-    await store.sql.unsafe("UPDATE filter_words SET note = 'keep me' WHERE word = 'alpha'");
-
-    await store.putSetting(KEYS.words, ['alpha', 'gamma']);
-    expect([
-      ...(await store.sql.unsafe('SELECT word, note FROM filter_words ORDER BY word')),
-    ]).toEqual([
-      { word: 'alpha', note: 'keep me' },
-      { word: 'gamma', note: null },
-    ]);
-
-    await store.putSetting(KEYS.filterTypes, ['drill', 'saw']);
-    await store.sql.unsafe('ALTER TABLE filter_types ADD COLUMN note TEXT');
-    await store.sql.unsafe("UPDATE filter_types SET note = 'kept' WHERE type = 'drill'");
-    await store.putSetting(KEYS.filterTypes, ['drill', 'lamp']);
-    expect([
-      ...(await store.sql.unsafe('SELECT type, note FROM filter_types ORDER BY type')),
-    ]).toEqual([
-      { type: 'drill', note: 'kept' },
-      { type: 'lamp', note: null },
-    ]);
-
     await store.replaceAll([10, 20, 30].map(id => rawLot({ id })));
-    await store.putSetting(KEYS.hidden, { '10': { ts: 100 }, '20': { ts: 200 } });
-    await store.sql.unsafe('ALTER TABLE hidden_lots ADD COLUMN note TEXT');
-    await store.sql.unsafe("UPDATE hidden_lots SET note = 'kept' WHERE lot_id = 10");
-    await store.putSetting(KEYS.hidden, { '10': { ts: 150 }, '30': { ts: 300 } });
+    await store.putSetting(KEYS.filters, [
+      { id: 'f1', title: 'alpha', createdAt: 1 },
+      { id: 'f2', title: 'beta', createdAt: 2 },
+      { id: 'lot:10', lotId: 10, createdAt: 100 },
+      { id: 'lot:20', lotId: 20, createdAt: 200 },
+    ]);
+    await store.sql.unsafe('ALTER TABLE filters ADD COLUMN note TEXT');
+    await store.sql.unsafe("UPDATE filters SET note = 'keep me' WHERE id IN ('f1', 'lot:10')");
+
+    await store.putSetting(KEYS.filters, [
+      { id: 'f1', title: 'alpha', brand: 'Acme', createdAt: 1 },
+      { id: 'f3', itemType: 'lamp', createdAt: 3 },
+      { id: 'lot:10', lotId: 10, createdAt: 150 },
+      { id: 'lot:30', lotId: 30, createdAt: 300 },
+    ]);
     expect([
       ...(await store.sql.unsafe(
-        'SELECT lot_id::int AS id, ts::int AS ts, note FROM hidden_lots ORDER BY lot_id',
+        'SELECT id, title, brand, item_type, lot_id::int AS lot_id, note FROM filters ORDER BY id',
       )),
     ]).toEqual([
-      { id: 10, ts: 150, note: 'kept' },
-      { id: 30, ts: 300, note: null },
+      { id: 'f1', title: 'alpha', brand: 'Acme', item_type: null, lot_id: null, note: 'keep me' },
+      { id: 'f3', title: null, brand: null, item_type: 'lamp', lot_id: null, note: null },
+      { id: 'lot:10', title: null, brand: null, item_type: null, lot_id: 10, note: 'keep me' },
+      { id: 'lot:30', title: null, brand: null, item_type: null, lot_id: 30, note: null },
     ]);
 
     await store.putSetting(KEYS.customCategories, [
@@ -557,71 +587,6 @@ describe('settings and sessions', () => {
     expect(await store.customCategories()).toEqual([
       { id: 'c1', name: 'One Renamed', types: ['drill', 'router'], pinnedAttrs: ['brand'] },
     ]);
-  });
-
-  test('filterTypes is stored in its own filter_types table with revision tracking', async () => {
-    const store = await db.openStore();
-    expect(await store.setting(KEYS.filterTypes)).toBeUndefined();
-    expect(await store.settings()).toEqual({ rev: 0, values: {} });
-    expect(await store.filterTypes()).toEqual([]);
-
-    expect(await store.putSetting(KEYS.filterTypes, [' Saw ', 'drill', 'DRILL', ''])).toBe(1);
-    expect(await store.filterTypes()).toEqual(['drill', 'saw']);
-    expect(await store.setting(KEYS.filterTypes)).toEqual(['drill', 'saw']);
-    expect(await store.settings(0)).toEqual({ rev: 1, values: { filterTypes: ['drill', 'saw'] } });
-    expect(await store.settings(1)).toEqual({ rev: 1, values: {} });
-    expect(await store.settings(99)).toEqual({ rev: 1, values: { filterTypes: ['drill', 'saw'] } });
-    // Must live in filter_types, not in the settings blob table.
-    expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.filterTypes]),
-    ).toHaveLength(0);
-    expect([...(await store.sql.unsafe('SELECT type FROM filter_types ORDER BY type'))]).toEqual([
-      { type: 'drill' },
-      { type: 'saw' },
-    ]);
-
-    expect(await store.putSetting(KEYS.filterTypes, [])).toBe(2);
-    expect(await store.setting(KEYS.filterTypes)).toEqual([]);
-    expect(await store.settings(1)).toEqual({ rev: 2, values: { filterTypes: [] } });
-  });
-
-  test('hiddenLots is stored in its own hidden_lots table with revision tracking', async () => {
-    const store = await db.openStore();
-    expect(await store.setting(KEYS.hidden)).toBeUndefined();
-    expect(await store.settings()).toEqual({ rev: 0, values: {} });
-    expect(await store.hiddenLots()).toEqual({});
-    await store.replaceAll([rawLot({ id: 101 }), rawLot({ id: 202 })]);
-
-    const sample = {
-      '101': { ts: 1_795_471_903_166 },
-      '202': { ts: 1_795_471_999_000 },
-    };
-    expect(await store.putSetting(KEYS.hidden, sample)).toBe(1);
-    expect(await store.hiddenLots()).toEqual(sample);
-    expect(await store.setting(KEYS.hidden)).toEqual(sample);
-    expect(await store.settings(0)).toEqual({ rev: 1, values: { hiddenLots: sample } });
-    expect(await store.settings(1)).toEqual({ rev: 1, values: {} });
-    expect(await store.settings(99)).toEqual({ rev: 1, values: { hiddenLots: sample } });
-    // Must live in hidden_lots, not in the settings blob table.
-    expect(
-      await store.sql.unsafe('SELECT 1 FROM settings WHERE key = $1', [KEYS.hidden]),
-    ).toHaveLength(0);
-    expect([
-      ...(await store.sql.unsafe('SELECT lot_id, ts FROM hidden_lots ORDER BY lot_id')),
-    ]).toEqual([
-      {
-        lot_id: '101',
-        ts: '1795471903166',
-      },
-      {
-        lot_id: '202',
-        ts: '1795471999000',
-      },
-    ]);
-
-    expect(await store.putSetting(KEYS.hidden, {})).toBe(2);
-    expect(await store.setting(KEYS.hidden)).toEqual({});
-    expect(await store.settings(1)).toEqual({ rev: 2, values: { hiddenLots: {} } });
   });
 
   test('customCategories is stored in its own normalized tables with revision tracking', async () => {
@@ -756,20 +721,30 @@ describe('settings and sessions', () => {
     expect(remaining.map(r => r.id)).toEqual(['fresh-sess']);
 
     await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 }), rawLot({ id: 3 })]);
-    await store.putSetting(KEYS.hidden, { '1': { ts: 1 }, '2': { ts: 2 } });
+    await store.putSetting(KEYS.filters, [
+      { id: 'lot:1', lotId: 1, createdAt: 1 },
+      { id: 'lot:2', lotId: 2, createdAt: 2 },
+    ]);
     let revBefore = await store.settingsRev();
     await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 })]);
-    expect(await store.settingsRev()).toBe(revBefore); // closing an unhidden lot
+    expect(await store.settingsRev()).toBe(revBefore); // closing an unfiltered lot
     await store.replaceAll([rawLot({ id: 1 })]);
-    expect(await store.hiddenLots()).toEqual({ '1': { ts: 1 } });
+    expect(await store.filters()).toEqual([{ id: 'lot:1', lotId: 1, createdAt: 1 }]);
     expect(await store.settingsRev()).toBe(revBefore + 1);
 
-    // A client still holding the closed lot can keep syncing its hidden set,
+    // A client still holding the closed lot can keep syncing its filter list,
     // e.g. hiding another lot while lots are closing.
     revBefore = await store.settingsRev();
     await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 4 })]);
-    await store.putSetting(KEYS.hidden, { '1': { ts: 1 }, '2': { ts: 2 }, '4': { ts: 4 } });
-    expect(await store.hiddenLots()).toEqual({ '1': { ts: 1 }, '4': { ts: 4 } });
+    await store.putSetting(KEYS.filters, [
+      { id: 'lot:1', lotId: 1, createdAt: 1 },
+      { id: 'lot:2', lotId: 2, createdAt: 2 },
+      { id: 'lot:4', lotId: 4, createdAt: 4 },
+    ]);
+    expect(await store.filters()).toEqual([
+      { id: 'lot:1', lotId: 1, createdAt: 1 },
+      { id: 'lot:4', lotId: 4, createdAt: 4 },
+    ]);
   });
 
   test('attaches manual_attrs by lot_id, brand+model, and title and bumps seq via trigger', async () => {

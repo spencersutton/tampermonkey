@@ -370,13 +370,13 @@ export class LotStore extends ItemStore {
       return this.tx(async tx => {
         if (changed.length || gone.length) {
           await this.writeLots(changed, await this.nextCounter('seq', tx), tx);
-          // Closing lots unhides them; delete explicitly to know whether
-          // clients need the new hidden set.
+          // Closing lots drops any lot-ID filter targeting them; delete explicitly
+          // so clients sync the updated filters list.
           const unhidden = gone.length
-            ? await this.run('DELETE FROM hidden_lots WHERE lot_id = ANY($1::bigint[])', [gone], tx)
+            ? await this.run('DELETE FROM filters WHERE lot_id = ANY($1::bigint[])', [gone], tx)
             : 0;
           if (unhidden > 0) {
-            await this.setMeta('hiddenLotsRev', await this.nextCounter('settingsRev', tx), tx);
+            await this.setMeta('filtersRev', await this.nextCounter('settingsRev', tx), tx);
           }
           await this.clearOpenChildren(gone, tx);
         }

@@ -95,8 +95,8 @@ export function savedSearchStats(
     if (endsAtMs(lot) <= now) {
       continue;
     }
-    const row = makeRow(lot, pickup, ex);
-    if (row.hidden || row.matched) {
+    const row = makeRow(lot, pickup, ex, details);
+    if (row.matched) {
       continue;
     }
     for (const { since, matches, stats } of matchers) {

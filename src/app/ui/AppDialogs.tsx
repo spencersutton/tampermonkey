@@ -7,6 +7,7 @@ import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { BidConfirm } from './BidConfirm';
 import { CategoryEditor } from './CategoryEditor';
 import { Dialog } from './Dialog';
+import { FiltersModal } from './FiltersModal';
 import { closeLot } from './history';
 import { ItemTypeEditor } from './ItemType';
 import { LotModal } from './LotModal';
@@ -21,6 +22,7 @@ import {
   PAGE_SIZE,
   pickupName,
   rowOf,
+  searchDetails,
   storedView,
 } from './state';
 import { TypeCategory } from './TypeCategory';
@@ -83,7 +85,14 @@ export function AppDialogs() {
   const position =
     openIndex >= 0 && allRows.length > 1 ? { index: openIndex, total: allRows.length } : undefined;
   const sameItemGroup = openLotObj
-    ? sameItemListings(openLotObj, lots.value.values(), pickup, exclusionRules.value, now30)
+    ? sameItemListings(
+        openLotObj,
+        lots.value.values(),
+        pickup,
+        exclusionRules.value,
+        now30,
+        searchDetails.value,
+      )
     : undefined;
 
   const openLots = () =>
@@ -119,6 +128,17 @@ export function AppDialogs() {
           lots={openLots()}
           visibleCategories={storedView.value.categories}
           initialCategory={curModal.category}
+          onClose={() => modalActions.close(curModal)}
+        />
+      )}
+      {curModal?.kind === 'filters' && (
+        <FiltersModal
+          openLots={openLots()}
+          matchCounts={gridView.value.matchCounts}
+          matchedTotal={gridView.value.matchedTotal}
+          initialRuleId={curModal.ruleId}
+          createNew={curModal.createNew}
+          initialLot={curModal.lot}
           onClose={() => modalActions.close(curModal)}
         />
       )}
@@ -159,10 +179,6 @@ export function AppDialogs() {
                   <kbd>Alt+Shift+R</kbd>
                 </dt>
                 <dd>Toggle “Remove filtered lots”</dd>
-                <dt>
-                  <kbd>Alt+Shift+H</kbd>
-                </dt>
-                <dd>Toggle “Show hidden lots”</dd>
                 <dt>
                   <kbd>Alt+Shift+V</kbd>
                 </dt>
@@ -206,6 +222,10 @@ export function AppDialogs() {
                   <kbd>h</kbd>
                 </dt>
                 <dd>Hide lot and advance / unhide lot</dd>
+                <dt>
+                  <kbd>f</kbd>
+                </dt>
+                <dd>Create filter from lot</dd>
                 <dt>
                   <kbd>x</kbd> / <kbd>Shift+X</kbd>
                 </dt>

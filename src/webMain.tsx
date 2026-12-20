@@ -5,7 +5,6 @@ import { render, type ComponentType } from 'preact';
 
 import './app/ui/app.css';
 import { isClosedBrowsePath } from './app/logic/closedBrowse';
-import { isFiltersPath } from './app/logic/filtersPage';
 import { fetchBrandRatings } from './app/server/api';
 import { appUnlocked, me, startAuth } from './app/server/auth';
 import { error, lots, setBrandRatings } from './app/server/catalog';
@@ -17,7 +16,7 @@ import { navFromUrl, startHistory } from './app/ui/history';
 import {
   closed,
   filteredOnly,
-  filteredPattern,
+  filteredRuleId,
   onScreen,
   openId,
   page,
@@ -28,7 +27,6 @@ import { KEYS } from './shared/keys';
 
 const isClosedPage = isClosedBrowsePath(location.pathname);
 const isBrandsPage = /^\/brands\/?$/.test(location.pathname);
-const isFiltersPage = isFiltersPath(location.pathname);
 const routePage = signal<ComponentType | null>(null);
 
 void appUnlocked
@@ -48,14 +46,6 @@ if (isBrandsPage) {
   void import('./app/ui/ClosedBrowsePage').then(m => {
     routePage.value = m.ClosedBrowsePage;
   });
-} else if (isFiltersPage) {
-  document.title = 'Filters – TL Catalog';
-  void import('./app/ui/FiltersPage').then(m => {
-    routePage.value = m.FiltersPage;
-  });
-  void appUnlocked.then(() => {
-    startCatalog();
-  });
 } else {
   // A URL with parameters (/tlx?search=foo&sort=...) overrides the saved view, pages shown and open lot.
   const fromUrl = navFromUrl();
@@ -68,7 +58,7 @@ if (isBrandsPage) {
     openId.value = fromUrl.openId;
     closed.value = fromUrl.closed;
     filteredOnly.value = fromUrl.filteredOnly;
-    filteredPattern.value = fromUrl.filteredPattern ?? null;
+    filteredRuleId.value = fromUrl.filteredRuleId ?? null;
   }
 
   // The app starts once the server is unlocked, so its first requests aren't refused.
@@ -118,9 +108,6 @@ function Root() {
   }
   if (!settingsLoaded.value) {
     return <p class="muted lock-page">{error.value || 'Loading settings…'}</p>;
-  }
-  if (isFiltersPage) {
-    return Page ? <Page /> : <p class="muted lock-page">Loading…</p>;
   }
   return (
     <>

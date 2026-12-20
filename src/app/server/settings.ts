@@ -3,18 +3,16 @@
 import { batch, signal, type Signal } from '@preact/signals';
 
 import { DEFAULT_SYNC_MINUTES, DEFAULT_TITLE_LINES } from '../../shared/constants';
-import { KEYS, SERVER_KEYS, type CustomCategory, type HiddenLot } from '../../shared/keys';
+import type { FilterRule } from '../../shared/filters';
+import { KEYS, SERVER_KEYS, type CustomCategory } from '../../shared/keys';
 import type { SavedSearch } from '../logic/savedSearches';
 
 /** Value returned for each setting when nothing has been saved yet. */
 export const DEFAULTS = {
-  [KEYS.hidden]: {} as Record<string, HiddenLot>,
-  [KEYS.words]: [] as string[],
-  [KEYS.filterTypes]: [] as string[],
+  [KEYS.filters]: [] as FilterRule[],
   [KEYS.filterOn]: true,
-  [KEYS.showHidden]: false,
   [KEYS.removeFiltered]: false,
-  [KEYS.collapsed]: { words: false, filterTypes: false, hidden: false } as Record<string, boolean>,
+  [KEYS.collapsed]: {} as Record<string, boolean>,
   [KEYS.syncMinutes]: DEFAULT_SYNC_MINUTES,
   [KEYS.view]: null as unknown,
   [KEYS.savedSearches]: [] as SavedSearch[],

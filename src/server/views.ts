@@ -66,7 +66,12 @@ SELECT
   l.is_leading,
   l.your_max_bid,
   l.is_watchlisted,
-  h.lot_id IS NOT NULL AS is_hidden,
+  EXISTS (
+    SELECT 1 FROM filters f
+    WHERE f.lot_id = l.id
+      AND f.title IS NULL AND f.description IS NULL AND f.brand IS NULL AND f.model IS NULL
+      AND f.item_type IS NULL AND f.condition IS NULL AND f.category IS NULL AND f.location IS NULL
+  ) AS is_hidden,
   l.group_id,
   CASE WHEN l.is_open THEN l.past_close_count ELSE NULL END AS past_close_count,
   CASE
@@ -83,7 +88,6 @@ LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
 LEFT JOIN categories cat ON cat.value = l.category
 LEFT JOIN conditions cond ON cond.value = l.condition
 LEFT JOIN locations loc ON loc.id = l.location
-LEFT JOIN hidden_lots h ON h.lot_id = l.id
 CROSS JOIN LATERAL (
   SELECT
     NULLIF(lower(regexp_replace(btrim(d.brand), '\\s+', ' ', 'g')), '') AS brand,
@@ -435,23 +439,33 @@ BEGIN
       SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text;
   END IF;
 
-  -- 4. hidden_lots
+  -- 4. filters (lot_id hide rules)
   IF NEW.is_hidden IS DISTINCT FROM OLD.is_hidden THEN
     IF NEW.is_hidden THEN
       IF NOT OLD.is_open THEN
         RAISE EXCEPTION 'Cannot hide a closed lot';
       END IF;
-      INSERT INTO hidden_lots (lot_id, ts)
-      VALUES (OLD.id, (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
-      ON CONFLICT (lot_id) DO NOTHING;
+      IF NOT EXISTS (
+        SELECT 1 FROM filters f
+        WHERE f.lot_id = OLD.id
+          AND f.title IS NULL AND f.description IS NULL AND f.brand IS NULL AND f.model IS NULL
+          AND f.item_type IS NULL AND f.condition IS NULL AND f.category IS NULL AND f.location IS NULL
+      ) THEN
+        INSERT INTO filters (id, lot_id, created_at)
+        VALUES ('lot:' || OLD.id, OLD.id, (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
+        ON CONFLICT (id) DO NOTHING;
+      END IF;
     ELSE
-      DELETE FROM hidden_lots WHERE lot_id = OLD.id;
+      DELETE FROM filters
+      WHERE lot_id = OLD.id
+        AND title IS NULL AND description IS NULL AND brand IS NULL AND model IS NULL
+        AND item_type IS NULL AND condition IS NULL AND category IS NULL AND location IS NULL;
     END IF;
     INSERT INTO meta (key, value) VALUES ('settingsRev', '1')
       ON CONFLICT (key) DO UPDATE
       SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
       RETURNING value::bigint INTO v_rev;
-    INSERT INTO meta (key, value) VALUES ('hiddenLotsRev', v_rev::text)
+    INSERT INTO meta (key, value) VALUES ('filtersRev', v_rev::text)
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
   END IF;
 

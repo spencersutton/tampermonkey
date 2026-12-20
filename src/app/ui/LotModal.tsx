@@ -50,8 +50,9 @@ import {
   closed,
   filterFacets,
   filteredOnly,
-  filteredPattern,
+  filteredRuleId,
   highlight,
+  isLotHidden,
   modal,
   modalActions,
   openId,
@@ -163,8 +164,10 @@ function LotContent({
     }
   };
 
+  const hidden = isLotHidden(lot.id);
+
   const handleToggleHide = () => {
-    const hiding = !row.hidden;
+    const hiding = !hidden;
     batch(() => {
       toggleHide(lot);
       if (hiding) {
@@ -220,11 +223,14 @@ function LotContent({
       handleToggleWatch();
     } else if (e.key === 'h' || (e.key === 'H' && e.shiftKey)) {
       e.preventDefault();
-      if (e.shiftKey && row.hidden) {
+      if (e.shiftKey && hidden) {
         advanceOrClose();
       } else {
         handleToggleHide();
       }
+    } else if (e.key === 'f' && !e.shiftKey) {
+      e.preventDefault();
+      modalActions.openFilters({ lot });
     } else if ((e.key === 'x' || (e.key === 'X' && e.shiftKey)) && lot.itemType) {
       e.preventDefault();
       handleHideItemType(e.shiftKey);
@@ -269,12 +275,20 @@ function LotContent({
           <button
             type="button"
             class="btn btn-text"
-            title={row.hidden ? 'Unhide lot (h)' : 'Hide lot (h)'}
+            title={hidden ? 'Unhide lot (h)' : 'Hide lot (h)'}
             aria-keyshortcuts="h"
             onClick={handleToggleHide}
           >
-            <Icon name={row.hidden ? 'visibility' : 'visibilityOff'} />{' '}
-            {row.hidden ? 'Unhide' : 'Hide'}
+            <Icon name={hidden ? 'visibility' : 'visibilityOff'} /> {hidden ? 'Unhide' : 'Hide'}
+          </button>
+          <button
+            type="button"
+            class="btn btn-text"
+            title="Create filter from this lot (f)"
+            aria-keyshortcuts="f"
+            onClick={() => modalActions.openFilters({ lot })}
+          >
+            <Icon name="filter" size={16} /> Filter…
           </button>
         </>
       }
@@ -309,7 +323,7 @@ function LotContent({
                     });
                     openId.value = null;
                     filteredOnly.value = false;
-                    filteredPattern.value = null;
+                    filteredRuleId.value = null;
                     highlight.value = null;
                   })
                 }

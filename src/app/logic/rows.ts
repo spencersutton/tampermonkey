@@ -2,11 +2,21 @@
 // match computed once for the view.
 
 import { DEFAULT_LOT_FEE, preTaxCost, totalCost } from '../../shared/cost';
-import { buildRegexes, filterMatches } from '../../shared/filters';
-import type { CustomCategory, HiddenLot } from '../../shared/keys';
+import {
+  compileFilters,
+  firstMatchingFilterRule,
+  formatRuleLabel,
+  matchingFilterRules,
+  type CompiledFilterSet,
+  type FilterRule,
+  type FilterTarget,
+} from '../../shared/filters';
+import type { CustomCategory } from '../../shared/keys';
+import type { ItemDetails } from '../../shared/names';
 import { pastPrice } from './catalog';
 import { categoryOf } from './categoryTree';
-import { memoize, memoLast } from './util';
+import { itemDescription, itemIdentity } from './lotDetails';
+import { memoLast } from './util';
 
 /** A lot with everything the grid needs computed once. */
 export interface Row {
@@ -18,56 +28,61 @@ export interface Row {
   total: number;
   retailPct: number | null;
   pastPct: number | null; // current bid as a share of usual past sold median
-  matched: string | null; // regex filter that matched the title or brand
-  hidden: boolean;
+  matchedRule: FilterRule | null; // first unified filter rule that matched
+  matched: string | null; // formatted summary of matchedRule
   score: number; // search relevance (0 without a search)
 }
 
 export interface Exclusions {
-  words: string[];
-  filterTypes?: string[];
+  filters: FilterRule[];
   filterOn: boolean;
   removeFiltered: boolean;
-  hidden: Record<string, HiddenLot>;
-  showHidden: boolean;
   customCategories: CustomCategory[];
 }
 
-/**
- * The filter words whose regex matches a lot's title or brand (in filter order), cached by title
- * and brand until the filter words change, so view changes don't re-run every regex on every lot.
- */
-export const lotMatcher = memoLast((words: string[]) => {
-  const compiled = buildRegexes(words);
-  const byKey = memoize((key: string) => {
-    const cut = key.indexOf('\n');
-    const brand = key.slice(0, cut);
-    const title = key.slice(cut + 1);
-    return compiled.filter(f => filterMatches(f, { title, brand })).map(({ word }) => word);
-  });
-  return (lot: Lot) => byKey(`${lot.brand?.trim() ?? ''}\n${lot.title}`);
-});
-
-const typeFilterSet = memoLast((types: readonly string[]) =>
-  types
-    .map(t => t.trim().toLowerCase())
-    .filter(Boolean)
-    .toSet(),
-);
-
-function matchedType(lot: Lot, filterTypes?: string[]): string | null {
-  if (!filterTypes?.length || !lot.itemType) {
-    return null;
-  }
-  const key = lot.itemType.trim().toLowerCase();
-  return typeFilterSet(filterTypes).has(key) ? lot.itemType : null;
+/** Build the unified filter target for a lot, respecting detail caches and custom categories. */
+export function lotFilterTarget(
+  lot: Lot,
+  category: Lot['category'],
+  details?: ItemDetails,
+): FilterTarget {
+  const { brand, model } = itemIdentity(lot, details);
+  return {
+    id: lot.id,
+    title: lot.title,
+    description: itemDescription(lot, details),
+    brand,
+    model,
+    itemType: lot.itemType,
+    condition: lot.condition.display_name,
+    categoryValue: category.value,
+    categoryLabel: category.label,
+    siteCategoryValue: lot.category.value,
+    siteCategoryLabel: lot.category.label,
+    location: lot.location.name,
+  };
 }
 
-/**
- * Build the grid row for a lot: pickup/transfer cost, total, % of retail, filter match and hidden
- * state.
- */
-export function makeRow(lot: Lot, pickup: string, ex: Exclusions): Row {
+/** Compiled unified filter set, memoized by array reference so view changes don't recompile regexes. */
+export const compiledFilters = memoLast((filters: readonly FilterRule[]): CompiledFilterSet =>
+  compileFilters(filters),
+);
+
+/** All rules matching a lot, in rule order. */
+export function matchedRulesForLot(
+  lot: Lot,
+  category: Lot['category'],
+  filters: readonly FilterRule[],
+  details?: ItemDetails,
+): FilterRule[] {
+  if (!filters.length) {
+    return [];
+  }
+  return matchingFilterRules(compiledFilters(filters), lotFilterTarget(lot, category, details));
+}
+
+/** Build the grid row for a lot: pickup/transfer cost, total, % of retail, and unified filter match. */
+export function makeRow(lot: Lot, pickup: string, ex: Exclusions, details?: ItemDetails): Row {
   const elsewhere = lot.location.name !== pickup;
   const transferFee = elsewhere && lot.is_transferable ? lot.transfer_fee : 0;
   const lotFee = lot.lot_fee ?? DEFAULT_LOT_FEE;
@@ -81,21 +96,25 @@ export function makeRow(lot: Lot, pickup: string, ex: Exclusions): Row {
   const past = pastPrice(lot);
   const pastPct =
     past && past.median > 0 ? Math.round((lot.current_price / past.median) * 100) / 100 : null;
-  let matched: string | null = null;
-  if (ex.filterOn) {
-    matched = lotMatcher(ex.words)(lot)[0] ?? matchedType(lot, ex.filterTypes);
+  const category = categoryOf(lot, ex.customCategories);
+  let matchedRule: FilterRule | null = null;
+  if (ex.filterOn && ex.filters.length) {
+    matchedRule = firstMatchingFilterRule(
+      compiledFilters(ex.filters),
+      lotFilterTarget(lot, category, details),
+    );
   }
   return {
     lot,
-    category: categoryOf(lot, ex.customCategories),
+    category,
     transferFee,
     lotFee,
     pickupOnly: elsewhere && !lot.is_transferable,
     total: totalCost(lot.current_price, transferFee, lotFee),
     retailPct,
     pastPct,
-    matched,
-    hidden: Boolean(ex.hidden[lot.id]),
+    matchedRule,
+    matched: matchedRule ? formatRuleLabel(matchedRule) : null,
     score: 0,
   };
 }

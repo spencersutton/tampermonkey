@@ -10,7 +10,7 @@ export interface NavState {
   openId: number | null;
   closed: ClosedSection | null; // the Won / Lost page shown instead of the grid
   filteredOnly: boolean;
-  filteredPattern?: string | null;
+  filteredRuleId?: string | null;
 }
 
 /**
@@ -49,7 +49,7 @@ const LIST_PARAM = {
 
 /** The URL (path and query) that shows `nav`. */
 export function navToUrl(
-  { view, page, openId, closed, filteredOnly, filteredPattern }: NavState,
+  { view, page, openId, closed, filteredOnly, filteredRuleId }: NavState,
   pathname = '/',
 ): string {
   const q = new URLSearchParams();
@@ -76,7 +76,7 @@ export function navToUrl(
   put('lot', openId);
   put('closed', closed);
   put('filtered', filteredOnly ? 1 : null);
-  put('filteredPattern', filteredOnly ? filteredPattern : null);
+  put('filteredRule', filteredOnly ? filteredRuleId : null);
   const qs = q.toString();
   return pathname + (qs ? `?${qs}` : '');
 }
@@ -125,7 +125,7 @@ export function navFromUrl(search: string): NavState | null {
     openId: num('lot'),
     closed: closed === 'won' || closed === 'lost' ? closed : null,
     filteredOnly,
-    filteredPattern: filteredOnly ? q.get('filteredPattern') || null : null,
+    filteredRuleId: filteredOnly ? q.get('filteredRule') || null : null,
   };
 }
 
@@ -133,16 +133,16 @@ export const isHistoryEntry = (s: unknown): s is HistoryEntry =>
   s !== null && typeof s === 'object' && 'tlx' in s && s.tlx === true;
 
 export const navKey = (n: Omit<NavState, 'view'> & { view: unknown }) =>
-  JSON.stringify([n.view, n.page, n.openId, n.closed, n.filteredOnly, n.filteredPattern ?? null]);
+  JSON.stringify([n.view, n.page, n.openId, n.closed, n.filteredOnly, n.filteredRuleId ?? null]);
 
 /** Same view on the same page (the grid, or one of the closed-lot pages). */
 const sameView = (
-  a: Pick<NavState, 'closed' | 'filteredOnly' | 'filteredPattern'> & { view: unknown },
-  b: Pick<NavState, 'closed' | 'filteredOnly' | 'filteredPattern'> & { view: unknown },
+  a: Pick<NavState, 'closed' | 'filteredOnly' | 'filteredRuleId'> & { view: unknown },
+  b: Pick<NavState, 'closed' | 'filteredOnly' | 'filteredRuleId'> & { view: unknown },
 ) =>
   a.closed === b.closed &&
   a.filteredOnly === b.filteredOnly &&
-  (a.filteredPattern ?? null) === (b.filteredPattern ?? null) &&
+  (a.filteredRuleId ?? null) === (b.filteredRuleId ?? null) &&
   JSON.stringify(a.view) === JSON.stringify(b.view);
 
 /** Decide whether a navigation change should push or replace the current history entry. */

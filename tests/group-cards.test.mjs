@@ -11,12 +11,9 @@ const { sameItemListings } = await vite.ssrLoadModule('/src/app/logic/grouping.t
 
 const NOW = Date.UTC(2026, 6, 1, 12, 0, 0);
 const EX = {
-  words: [],
-  filterTypes: [],
+  filters: [],
   filterOn: false,
   removeFiltered: false,
-  hidden: {},
-  showHidden: false,
   customCategories: [],
 };
 
@@ -74,9 +71,14 @@ test('sameItemListings includes bid-on lots, skips closed/hidden/"[x] lot" items
     lot(5, { itemType: 'tool lot', groupId: 5 }),
     lot(6, { itemType: 'tool lot', groupId: 5 }),
   ];
-  const ex = { ...EX, hidden: { 3: {} } };
+  const ex = {
+    ...EX,
+    filters: [{ id: 'lot:3', lotId: 3 }],
+    filterOn: true,
+    removeFiltered: true,
+  };
 
-  // Lot 3 is hidden (and showHidden is false), lot 4 is closed; lots 1 and 2 remain (bid-on lot included).
+  // Lot 3 matches a filter (with removeFiltered on), lot 4 is closed; lots 1 and 2 remain (bid-on lot included).
   assert.deepEqual(
     sameItemListings(items[0], items, 'Raleigh', ex, NOW).map(r => r.lot.id),
     [2, 1],

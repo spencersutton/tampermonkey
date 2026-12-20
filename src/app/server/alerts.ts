@@ -1,6 +1,7 @@
 // In-app and optional browser notifications for real-time outbid events and ending-soon lots.
 import { effect } from '@preact/signals';
 
+import { hasLotIdFilter } from '../../shared/filters';
 import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
@@ -70,7 +71,7 @@ function sendBrowserNotification(title: string, body: string, tag: string, lot?:
 
 /** Notify the user that they were just outbid on `lot`. */
 export function notifyOutbid(lot: Lot) {
-  if (getSetting(KEYS.hidden)[lot.id]) {
+  if (hasLotIdFilter(getSetting(KEYS.filters), lot.id)) {
     return;
   }
   const title = shortTitle(lot.title);
@@ -89,7 +90,7 @@ export function startAlerts(open: (lot: Lot) => void): () => void {
     if (!isAuthenticated()) {
       return;
     }
-    const hidden = getSetting(KEYS.hidden);
+    const filters = getSetting(KEYS.filters);
     const all = lots.value;
     for (const id of warnedEnding) {
       const lot = all.get(id);
@@ -97,7 +98,7 @@ export function startAlerts(open: (lot: Lot) => void): () => void {
         warnedEnding.delete(id);
       }
     }
-    for (const lot of closingSoonLots(all.values(), now, hidden, windowMs)) {
+    for (const lot of closingSoonLots(all.values(), now, filters, windowMs)) {
       if (!warnedEnding.has(lot.id)) {
         warnedEnding.add(lot.id);
         const { text } = timeLabel(endsAtMs(lot), now);

@@ -13,9 +13,7 @@ import { KEYS } from './keys';
 type Kind = 'record' | 'set' | 'list';
 
 const KINDS: Readonly<Record<string, Kind>> = {
-  [KEYS.hidden]: 'record',
-  [KEYS.words]: 'set',
-  [KEYS.filterTypes]: 'set',
+  [KEYS.filters]: 'list',
   [KEYS.savedSearches]: 'list',
   [KEYS.customCategories]: 'list',
 };
