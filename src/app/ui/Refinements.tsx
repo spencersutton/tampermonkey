@@ -1,14 +1,21 @@
 // Above the grid, as on a shop's results page: the spelling correction used
-// for a search that matched nothing, a removable chip per active filter,
-// brand and contextual attribute dropdowns, and the item types among the results.
+// for a search that matched nothing, a category breadcrumb for navigating up
+// the hierarchy, removable chips per active filter, brand and contextual
+// attribute dropdowns, and the item types among the results.
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AttrKey } from '../../shared/attrs';
 import { formatRuleLabel } from '../../shared/filters';
 import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
+import { CATEGORY_PATH_SEP } from '../logic/categoryTree';
 import type { Facet } from '../logic/facets';
-import { chipsFor, type Chip } from '../logic/refinements';
+import {
+  categoryBreadcrumbs,
+  chipsFor,
+  type CategoryBreadcrumb,
+  type Chip,
+} from '../logic/refinements';
 import { DEFAULT_VIEW } from '../logic/viewState';
 import { getSetting } from '../server/settings';
 import { Icon } from './icons';
@@ -132,6 +139,92 @@ function AttrMenu({
   );
 }
 
+function CategoryBreadcrumbs({ breadcrumbs }: { breadcrumbs: CategoryBreadcrumb[] }) {
+  if (breadcrumbs.length === 1) {
+    const [trail] = breadcrumbs;
+    return (
+      <nav class="cat-breadcrumb" aria-label="Category">
+        <ol class="cat-breadcrumb-list">
+          <li class="cat-breadcrumb-item">
+            <button
+              type="button"
+              class="cat-breadcrumb-btn"
+              title="Show all categories"
+              onClick={() => setView({ categories: [] })}
+            >
+              All categories
+            </button>
+          </li>
+          {trail!.steps.map(step => {
+            const { select } = step;
+            return (
+              <li key={step.key} class="cat-breadcrumb-item">
+                <Icon name="chevronRight" size={15} />
+                {select ? (
+                  <button
+                    type="button"
+                    class="cat-breadcrumb-btn"
+                    title={`Show all ${step.label}`}
+                    onClick={() => setView(select)}
+                  >
+                    {step.label}
+                  </button>
+                ) : (
+                  <span class="cat-breadcrumb-current" aria-current="page">
+                    {step.label}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+    );
+  }
+  return (
+    <nav class="cat-breadcrumb cat-breadcrumb-multi-list" aria-label="Categories">
+      {breadcrumbs.map(trail => {
+        const fullLabel = trail.steps.map(s => s.label).join(CATEGORY_PATH_SEP);
+        return (
+          <ol key={trail.key} class="cat-breadcrumb-list cat-breadcrumb-multi">
+            {trail.steps.map((step, i) => {
+              const { select } = step;
+              return (
+                <li key={step.key} class="cat-breadcrumb-item">
+                  {i > 0 && <Icon name="chevronRight" size={14} />}
+                  {select ? (
+                    <button
+                      type="button"
+                      class="cat-breadcrumb-btn"
+                      title={`Show all ${step.label}`}
+                      onClick={() => setView(select)}
+                    >
+                      {step.label}
+                    </button>
+                  ) : (
+                    <span class="cat-breadcrumb-current">{step.label}</span>
+                  )}
+                </li>
+              );
+            })}
+            <li class="cat-breadcrumb-item">
+              <button
+                type="button"
+                class="cat-breadcrumb-remove"
+                title={`Remove category: ${fullLabel}`}
+                aria-label={`Remove category: ${fullLabel}`}
+                onClick={() => setView(trail.remove)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </li>
+          </ol>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function Refinements() {
   const view = storedView.value;
   const result = gridView.value;
@@ -142,13 +235,12 @@ export function Refinements() {
       ? (getSetting(KEYS.filters).find(r => r.id === activeRuleId) ?? null)
       : null;
   const activeRuleLabel = activeRule ? formatRuleLabel(activeRule) : activeRuleId;
+  const breadcrumbs = categoryBreadcrumbs(view, facets, getSetting(KEYS.customCategories));
   const chips = chipsFor(view, facets);
-  const isCategory = (c: Chip) => c.key.startsWith('cat:');
   const isExcludedType = (c: Chip) => c.key.startsWith('exType:');
-  const catChips = chips.filter(isCategory);
   const exTypeChips = chips.filter(isExcludedType);
-  const otherChips = chips.filter(c => !isCategory(c) && !isExcludedType(c));
-  const totalChips = chips.length + (activeRuleLabel != null ? 1 : 0);
+  const otherChips = chips.filter(c => !isExcludedType(c));
+  const totalChips = breadcrumbs.length + chips.length + (activeRuleLabel != null ? 1 : 0);
   const clearableChips = otherChips.length + exTypeChips.length + (activeRuleLabel != null ? 1 : 0);
   const showClearAll = clearableChips > 0 && totalChips > 1;
   const chipButton = (c: Chip) => (
@@ -186,12 +278,7 @@ export function Refinements() {
           .
         </p>
       )}
-      {catChips.length > 0 && (
-        // Hiding categories can select dozens, so they share one row that scrolls sideways.
-        <div class="chips chips-scroll" aria-label="Category filters">
-          {catChips.map(chipButton)}
-        </div>
-      )}
+      {breadcrumbs.length > 0 && <CategoryBreadcrumbs breadcrumbs={breadcrumbs} />}
       {exTypeChips.length > 0 && (
         // Hiding item types can accumulate dozens, so they share one row that scrolls sideways.
         <div class="chips chips-scroll" aria-label="Hidden item types">

@@ -1,7 +1,8 @@
 import { AttrKey } from '../../shared/attrs';
 import * as format from '../../shared/format';
+import type { CustomCategory } from '../../shared/keys';
 import { groupCategories, groupFacets, type CategoryGroup } from './categories';
-import { CATEGORY_PATH_SEP } from './categoryTree';
+import { categoriesByValue, isCustomCategory } from './categoryTree';
 import type { Facets } from './facets';
 import { ENDING, MINE, type ViewState } from './viewState';
 
@@ -11,7 +12,177 @@ export interface Chip {
   remove: Partial<ViewState>;
 }
 
-/** One chip per active filter, each removing just that selection. */
+export interface BreadcrumbStep {
+  key: string;
+  label: string;
+  /** View patch selecting this ancestor category, or null for the current step. */
+  select: Partial<ViewState> | null;
+}
+
+export interface CategoryBreadcrumb {
+  key: string;
+  steps: BreadcrumbStep[];
+  remove: Partial<ViewState>;
+}
+
+/**
+ * Active category selections as breadcrumb trails, where each ancestor step selects that
+ * intermediate category branch and the final step is the active selection.
+ */
+export function categoryBreadcrumbs(
+  v: ViewState,
+  facets: Facets,
+  customCategories: readonly CustomCategory[] = [],
+): CategoryBreadcrumb[] {
+  if (!v.categories.length) {
+    return [];
+  }
+  const groups = groupCategories(facets);
+  const groupByValue = new Map<string, CategoryGroup>();
+  const indexGroups = (list: readonly CategoryGroup[]) => {
+    for (const g of list) {
+      groupByValue.set(g.facet.value, g);
+      indexGroups(g.subs);
+    }
+  };
+  indexGroups(groups);
+
+  // A parent category gets one breadcrumb only when all its subcategories are selected;
+  // otherwise each selected subcategory gets its own trail.
+  const pending = v.categories.toSet();
+  const breadcrumbs: CategoryBreadcrumb[] = [];
+  const addGroup = (g: CategoryGroup, ancestors: BreadcrumbStep[] = []) => {
+    const { value, label } = g.facet;
+    const values = groupFacets(g).map(f => f.value);
+    const selfStep: BreadcrumbStep = {
+      key: `cat:${value}`,
+      label,
+      select: { categories: values },
+    };
+    if (!g.subs.length || values.every(x => pending.has(x))) {
+      if (pending.has(value)) {
+        for (const x of values) {
+          pending.delete(x);
+        }
+        breadcrumbs.push({
+          key: `cat:${value}`,
+          steps: [...ancestors, { key: `cat:${value}`, label, select: null }],
+          remove: { categories: v.categories.filter(x => !values.includes(x)) },
+        });
+      }
+      return;
+    }
+    const nextAncestors = [...ancestors, selfStep];
+    if (pending.has(value)) {
+      pending.delete(value);
+      breadcrumbs.push({
+        key: `cat:${value}`,
+        steps: [...nextAncestors, { key: `cat:${value}:other`, label: 'Other', select: null }],
+        remove: { categories: v.categories.filter(x => x !== value) },
+      });
+    }
+    for (const sub of g.subs) {
+      addGroup(sub, nextAncestors);
+    }
+  };
+  for (const g of groups) {
+    addGroup(g);
+  }
+
+  // Selections with no open lots right now: recover names and clickable ancestors from
+  // customCategories / siteCategories when possible.
+  if (pending.size > 0) {
+    const byCustom = categoriesByValue(customCategories);
+    const allFacets = [...facets.categories, ...facets.siteCategories];
+    const siteLabels = new Map(facets.siteCategories.map(f => [f.value, f.label]));
+    const hasPendingAncestor = (value: string) => {
+      const seen = new Set([value]);
+      let parent = isCustomCategory(value) ? byCustom.get(value)?.parent : undefined;
+      while (parent && !seen.has(parent)) {
+        if (pending.has(parent)) {
+          return true;
+        }
+        seen.add(parent);
+        parent = isCustomCategory(parent) ? byCustom.get(parent)?.parent : undefined;
+      }
+      return false;
+    };
+    const descendantsInPending = (root: string): string[] => {
+      const drop = [root];
+      for (const candidate of pending) {
+        if (candidate === root || !isCustomCategory(candidate)) {
+          continue;
+        }
+        const seen = new Set([candidate]);
+        let parent = byCustom.get(candidate)?.parent;
+        while (parent && !seen.has(parent)) {
+          if (parent === root) {
+            drop.push(candidate);
+            break;
+          }
+          seen.add(parent);
+          parent = isCustomCategory(parent) ? byCustom.get(parent)?.parent : undefined;
+        }
+      }
+      return drop;
+    };
+
+    for (const c of pending) {
+      if (hasPendingAncestor(c)) {
+        continue;
+      }
+      const custom = isCustomCategory(c) ? byCustom.get(c) : undefined;
+      if (!custom) {
+        const label = allFacets.find(f => f.value === c)?.label ?? c;
+        breadcrumbs.push({
+          key: `cat:${c}`,
+          steps: [{ key: `cat:${c}`, label, select: null }],
+          remove: { categories: v.categories.filter(x => x !== c) },
+        });
+        continue;
+      }
+      const chain: { value: string; label: string }[] = [];
+      const seen = new Set([c]);
+      let parent = custom.parent;
+      while (parent && !seen.has(parent)) {
+        seen.add(parent);
+        const pCustom = isCustomCategory(parent) ? byCustom.get(parent) : undefined;
+        if (pCustom) {
+          chain.push({ value: parent, label: pCustom.name.trim() });
+          parent = pCustom.parent;
+        } else {
+          const g = groupByValue.get(parent);
+          const label = g?.facet.label ?? siteLabels.get(parent);
+          if (label) {
+            chain.push({ value: parent, label });
+          }
+          break;
+        }
+      }
+      const drop = descendantsInPending(c);
+      const steps: BreadcrumbStep[] = [
+        ...chain.toReversed().map(({ value, label }) => {
+          const g = groupByValue.get(value);
+          return {
+            key: `cat:${value}`,
+            label,
+            select: { categories: g ? groupFacets(g).map(f => f.value) : [value] },
+          };
+        }),
+        { key: `cat:${c}`, label: custom.name.trim(), select: null },
+      ];
+      breadcrumbs.push({
+        key: `cat:${c}`,
+        steps,
+        remove: { categories: v.categories.filter(x => !drop.includes(x)) },
+      });
+    }
+  }
+
+  return breadcrumbs;
+}
+
+/** One chip per active non-category filter, each removing just that selection. */
 export function chipsFor(v: ViewState, facets: Facets): Chip[] {
   const labelOf = <T>(list: { value: T; label: string }[], value: T) =>
     list.find(f => f.value === value)?.label ?? String(value);
@@ -20,40 +191,6 @@ export function chipsFor(v: ViewState, facets: Facets): Chip[] {
   const chips: Chip[] = [];
   if (v.search.trim()) {
     chips.push({ key: 'search', label: `“${v.search.trim()}”`, remove: { search: '' } });
-  }
-  // A parent category gets one chip only when all its subcategories are selected;
-  // otherwise each selected subcategory gets its own.
-  const pending = v.categories.toSet();
-  const categoryChip = (value: string, label: string, values: string[]) => {
-    for (const x of values) {
-      pending.delete(x);
-    }
-    chips.push({
-      key: `cat:${value}`,
-      label,
-      remove: { categories: v.categories.filter(x => !values.includes(x)) },
-    });
-  };
-  const addGroup = (g: CategoryGroup, ancestors: string[] = []) => {
-    const { value } = g.facet;
-    const path = [...ancestors, g.facet.label];
-    const full = path.join(CATEGORY_PATH_SEP);
-    const values = groupFacets(g).map(f => f.value);
-    if (!g.subs.length || values.every(x => pending.has(x))) {
-      if (pending.has(value)) {
-        categoryChip(value, full, values);
-      }
-      return;
-    }
-    if (pending.has(value)) {
-      categoryChip(value, `${full} (other)`, [value]);
-    }
-    g.subs.forEach(sub => addGroup(sub, path));
-  };
-  groupCategories(facets).forEach(g => addGroup(g));
-  // Selections no longer among the lots' categories.
-  for (const c of pending) {
-    categoryChip(c, labelOf(facets.categories, c), [c]);
   }
   for (const t of v.types) {
     chips.push({ key: `type:${t}`, label: t, remove: { types: without(v.types, t) } });

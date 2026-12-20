@@ -94,6 +94,89 @@
   margin-bottom: 10px;
 }
 
+.cat-breadcrumb-multi-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cat-breadcrumb-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13.5px;
+}
+
+.cat-breadcrumb-list:not(.cat-breadcrumb-multi)
+  > .cat-breadcrumb-item:first-child
+  .cat-breadcrumb-btn {
+  margin-left: -7px;
+}
+
+.cat-breadcrumb-multi {
+  padding: 1px 4px 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: 13px;
+}
+
+.cat-breadcrumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cat-breadcrumb-item > svg {
+  flex: none;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.cat-breadcrumb-btn {
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--primary);
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.cat-breadcrumb-btn:hover {
+  background: var(--primary-soft);
+}
+
+.cat-breadcrumb-current {
+  padding: 3px 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cat-breadcrumb-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cat-breadcrumb-remove:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .did-you-mean {
   margin: 0;
   padding: 8px 12px;
