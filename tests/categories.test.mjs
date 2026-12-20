@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
+import { Component, options } from 'preact';
+
 import { createTestServer } from './vite.mjs';
 
 const storage = new Map();
@@ -15,6 +17,7 @@ const { saveCustomCategories } = await vite.ssrLoadModule('/src/app/server/categ
 const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
   '/src/app/server/settings.ts',
 );
+const { lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const { computeFacets } = await vite.ssrLoadModule('/src/app/logic/facets.ts');
@@ -22,7 +25,9 @@ const { suggestName } = await vite.ssrLoadModule('/src/app/logic/savedSearches.t
 const { groupCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
   '/src/app/logic/categories.ts',
 );
-const { chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
+const { categoryBreadcrumbs, chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
+const { Refinements } = await vite.ssrLoadModule('/src/app/ui/Refinements.tsx');
+const { storedView } = await vite.ssrLoadModule('/src/app/ui/state.ts');
 
 function setup(categories, selected) {
   storage.clear();
@@ -317,37 +322,198 @@ test('facets retain empty custom ancestors via parent links but not unrelated em
   assert.equal(groups[0].subs[0].subs[0].facet.label, 'Cordless');
 });
 
-test('chips and saved-search names collapse a full parent branch and format subcategory paths', () => {
+test('categoryBreadcrumbs and saved-search names collapse full branches and provide selectable intermediate steps', () => {
   const facets = facetsFor(
     [
       facet('Tools', 2, 'tools'),
       facet('Drills', 1, 'custom:drills', 'tools'),
       facet('Cordless', 3, 'custom:cordless', 'custom:drills'),
+      facet('Saws', 1, 'custom:saws', 'tools'),
+      facet('Garden', 2, 'garden'),
     ],
-    [facet('Tools', 6, 'tools')],
+    [facet('Tools', 7, 'tools'), facet('Garden', 2, 'garden')],
   );
-  const fullBranch = {
-    ...DEFAULT_VIEW,
-    categories: ['tools', 'custom:drills', 'custom:cordless'],
-  };
-  assert.deepEqual(
-    chipsFor(fullBranch, facets).map(c => c.label),
-    ['Tools'],
-  );
+  const allTools = ['tools', 'custom:drills', 'custom:cordless', 'custom:saws'];
+  const allDrills = ['custom:drills', 'custom:cordless'];
+
+  const fullBranch = { ...DEFAULT_VIEW, categories: allTools };
+  assert.deepEqual(chipsFor(fullBranch, facets), []);
+  assert.deepEqual(categoryBreadcrumbs(fullBranch, facets), [
+    {
+      key: 'cat:tools',
+      steps: [{ key: 'cat:tools', label: 'Tools', select: null }],
+      remove: { categories: [] },
+    },
+  ]);
   assert.equal(suggestName(fullBranch, facets), 'Tools');
 
   const leafOnly = { ...DEFAULT_VIEW, categories: ['custom:cordless'] };
-  assert.deepEqual(
-    chipsFor(leafOnly, facets).map(c => c.label),
-    ['Tools › Drills › Cordless'],
-  );
+  assert.deepEqual(categoryBreadcrumbs(leafOnly, facets), [
+    {
+      key: 'cat:custom:cordless',
+      steps: [
+        { key: 'cat:tools', label: 'Tools', select: { categories: allTools } },
+        { key: 'cat:custom:drills', label: 'Drills', select: { categories: allDrills } },
+        { key: 'cat:custom:cordless', label: 'Cordless', select: null },
+      ],
+      remove: { categories: [] },
+    },
+  ]);
   assert.equal(suggestName(leafOnly, facets), 'Tools › Drills › Cordless');
 
+  const intermediate = { ...DEFAULT_VIEW, categories: allDrills };
+  assert.deepEqual(categoryBreadcrumbs(intermediate, facets), [
+    {
+      key: 'cat:custom:drills',
+      steps: [
+        { key: 'cat:tools', label: 'Tools', select: { categories: allTools } },
+        { key: 'cat:custom:drills', label: 'Drills', select: null },
+      ],
+      remove: { categories: [] },
+    },
+  ]);
+
   const ownOnly = { ...DEFAULT_VIEW, categories: ['tools'] };
+  assert.deepEqual(categoryBreadcrumbs(ownOnly, facets), [
+    {
+      key: 'cat:tools',
+      steps: [
+        { key: 'cat:tools', label: 'Tools', select: { categories: allTools } },
+        { key: 'cat:tools:other', label: 'Other', select: null },
+      ],
+      remove: { categories: [] },
+    },
+  ]);
+
+  // Empty/closed custom categories still recover ancestor breadcrumbs from customCategories.
+  const customDefs = [
+    { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
+    { id: 'cordless', name: 'Cordless', parent: 'custom:drills', types: ['cordless drill'] },
+    { id: 'rotary', name: 'Rotary', parent: 'custom:drills', types: ['rotary hammer'] },
+  ];
   assert.deepEqual(
-    chipsFor(ownOnly, facets).map(c => c.label),
-    ['Tools (other)'],
+    categoryBreadcrumbs({ ...DEFAULT_VIEW, categories: ['custom:rotary'] }, facets, customDefs),
+    [
+      {
+        key: 'cat:custom:rotary',
+        steps: [
+          { key: 'cat:tools', label: 'Tools', select: { categories: allTools } },
+          { key: 'cat:custom:drills', label: 'Drills', select: { categories: allDrills } },
+          { key: 'cat:custom:rotary', label: 'Rotary', select: null },
+        ],
+        remove: { categories: [] },
+      },
+    ],
   );
+
+  // Multiple selected branches produce separate trails whose remove drops only that branch.
+  const multi = { ...DEFAULT_VIEW, categories: ['custom:cordless', 'garden'] };
+  assert.deepEqual(categoryBreadcrumbs(multi, facets), [
+    {
+      key: 'cat:garden',
+      steps: [{ key: 'cat:garden', label: 'Garden', select: null }],
+      remove: { categories: ['custom:cordless'] },
+    },
+    {
+      key: 'cat:custom:cordless',
+      steps: [
+        { key: 'cat:tools', label: 'Tools', select: { categories: allTools } },
+        { key: 'cat:custom:drills', label: 'Drills', select: { categories: allDrills } },
+        { key: 'cat:custom:cordless', label: 'Cordless', select: null },
+      ],
+      remove: { categories: ['garden'] },
+    },
+  ]);
+});
+
+test('Refinements renders category breadcrumb that navigates to intermediate categories and all categories', () => {
+  const now = Date.now();
+  const makeLot = (id, itemType, category = { value: 'tools', label: 'Tools' }) => ({
+    id,
+    title: `Lot ${id}`,
+    lot_number: `${id}`,
+    auction_period: 'test',
+    category,
+    condition: { value: 1, display_name: 'New' },
+    location: { id: 1, name: 'Raleigh' },
+    itemType,
+    ends_at: new Date(now + 3_600_000).toISOString(),
+    current_price: 10,
+    estimated_retail_price: 0,
+    transfer_fee: 0,
+    is_transferable: false,
+    images: [],
+    bid_count: 0,
+  });
+  const walk = node => {
+    if (node == null || typeof node !== 'object') {
+      return [];
+    }
+    if (Array.isArray(node)) {
+      return node.flatMap(walk);
+    }
+    if (typeof node.type === 'function') {
+      return walk(node.type(node.props));
+    }
+    return [node, ...walk(node.props?.children)];
+  };
+  const renderRefinements = () => {
+    const vnode = { type: Refinements, props: {} };
+    vnode.__c = new Component(vnode.props);
+    options.__r(vnode);
+    const tree = Refinements();
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+    return walk(tree);
+  };
+
+  storage.clear();
+  applySetting(KEYS.filters, []);
+  applySetting(KEYS.customCategories, [
+    { id: 'drills', name: 'Drills', parent: 'tools', types: ['drill'] },
+    { id: 'cordless', name: 'Cordless', parent: 'custom:drills', types: ['cordless drill'] },
+    { id: 'saws', name: 'Saws', parent: 'tools', types: ['saw'] },
+  ]);
+  lots.value = new Map(
+    [
+      makeLot(1, 'hammer'),
+      makeLot(2, 'drill'),
+      makeLot(3, 'cordless drill'),
+      makeLot(4, 'saw'),
+    ].map(l => [l.id, l]),
+  );
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, search: 'Lot', categories: ['custom:cordless'] });
+
+  const list = renderRefinements();
+  const nav = list.find(n => n.type === 'nav' && n.props?.class === 'cat-breadcrumb');
+  assert.ok(nav);
+  const buttons = list.filter(n => n.type === 'button' && n.props?.class === 'cat-breadcrumb-btn');
+  assert.deepEqual(
+    buttons.map(b => b.props.children),
+    ['All categories', 'Tools', 'Drills'],
+  );
+  const current = list.find(n => n.props?.class === 'cat-breadcrumb-current');
+  assert.equal(current.props.children, 'Cordless');
+  assert.equal(current.props['aria-current'], 'page');
+
+  // Clicking an intermediate category selects that branch while keeping other filters.
+  buttons[2].props.onClick();
+  assert.deepEqual(storedView.value.categories, ['custom:drills', 'custom:cordless']);
+  assert.equal(storedView.value.search, 'Lot');
+
+  // Clicking the top-level ancestor widens to the full branch.
+  buttons[1].props.onClick();
+  assert.deepEqual(storedView.value.categories, [
+    'tools',
+    'custom:drills',
+    'custom:cordless',
+    'custom:saws',
+  ]);
+
+  // Clicking "All categories" clears the category filter while keeping other filters.
+  buttons[0].props.onClick();
+  assert.deepEqual(storedView.value.categories, []);
+  assert.equal(storedView.value.search, 'Lot');
 });
 
 test('syncCategoryCollapse expands focused categories, collapses unfocused ones, and respects a collapsed Category menu', () => {
