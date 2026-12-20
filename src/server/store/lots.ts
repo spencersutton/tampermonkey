@@ -372,11 +372,16 @@ export class LotStore extends ItemStore {
           await this.writeLots(changed, await this.nextCounter('seq', tx), tx);
           // Closing lots drops any lot-ID filter targeting them; delete explicitly
           // so clients sync the updated filters list.
-          const unhidden = gone.length
-            ? await this.run('DELETE FROM filters WHERE lot_id = ANY($1::bigint[])', [gone], tx)
-            : 0;
-          if (unhidden > 0) {
-            await this.setMeta('filtersRev', await this.nextCounter('settingsRev', tx), tx);
+          if (gone.length) {
+            await this.run("SELECT set_config('tlx.skip_settings_rev_trg', '1', true)", [], tx);
+            const unhidden = await this.run(
+              'DELETE FROM filters WHERE lot_id = ANY($1::bigint[])',
+              [gone],
+              tx,
+            );
+            if (unhidden > 0) {
+              await this.setMeta('filtersRev', await this.nextCounter('settingsRev', tx), tx);
+            }
           }
           await this.clearOpenChildren(gone, tx);
         }

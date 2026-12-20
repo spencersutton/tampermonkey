@@ -672,7 +672,7 @@ describe('settings and sessions', () => {
       { category_id: 'cat-drills', attr: 'voltage' },
     ]);
 
-    // Deleting a parent custom_categories row cascades to types and pinned attrs.
+    // Deleting a parent custom_categories row cascades to types and pinned attrs and bumps rev.
     await store.sql.unsafe("DELETE FROM custom_categories WHERE id = 'cat-drills'");
     expect(
       await store.sql.unsafe(
@@ -684,10 +684,64 @@ describe('settings and sessions', () => {
         "SELECT 1 FROM custom_category_pinned_attrs WHERE category_id = 'cat-drills'",
       ),
     ).toHaveLength(0);
+    const afterDelete = await store.settings(1);
+    expect(afterDelete.rev).toBeGreaterThan(1);
+    expect(afterDelete.values).toEqual({
+      tlxCustomCategories: expected.filter(c => c.id !== 'cat-drills'),
+    });
 
-    expect(await store.putSetting(KEYS.customCategories, [])).toBe(2);
+    const clearedRev = await store.putSetting(KEYS.customCategories, []);
+    expect(clearedRev).toBe(afterDelete.rev + 1);
     expect(await store.setting(KEYS.customCategories)).toEqual([]);
-    expect(await store.settings(1)).toEqual({ rev: 2, values: { tlxCustomCategories: [] } });
+    expect(await store.settings(afterDelete.rev)).toEqual({
+      rev: clearedRev,
+      values: { tlxCustomCategories: [] },
+    });
+  });
+
+  test('direct SQL edits and TRUNCATE on synced setting tables bump settingsRev and propagate', async () => {
+    const store = await db.openStore();
+    const rev1 = await store.putSetting(KEYS.customCategories, [
+      { id: 'tools', name: 'Tools', types: ['drill'], pinnedAttrs: ['voltage'] },
+    ]);
+    expect(rev1).toBe(1);
+
+    // Child table edit bumps customCategoriesRev + settingsRev.
+    await store.sql.unsafe(
+      "INSERT INTO custom_category_types (category_id, type) VALUES ('tools', 'saw')",
+    );
+    const afterType = await store.settings(rev1);
+    expect(afterType.rev).toBeGreaterThan(rev1);
+    expect(afterType.values).toEqual({
+      tlxCustomCategories: [
+        { id: 'tools', name: 'Tools', types: ['drill', 'saw'], pinnedAttrs: ['voltage'] },
+      ],
+    });
+
+    // TRUNCATE custom_categories CASCADE bumps customCategoriesRev + settingsRev.
+    await store.sql.unsafe('TRUNCATE custom_categories CASCADE');
+    const afterTruncate = await store.settings(afterType.rev);
+    expect(afterTruncate.rev).toBeGreaterThan(afterType.rev);
+    expect(afterTruncate.values).toEqual({ tlxCustomCategories: [] });
+
+    // Direct SQL INSERT/DELETE/TRUNCATE on filters bumps filtersRev + settingsRev.
+    await store.sql.unsafe("INSERT INTO filters (id, title) VALUES ('sql-1', 'broken')");
+    const afterFilterInsert = await store.settings(afterTruncate.rev);
+    expect(afterFilterInsert.rev).toBeGreaterThan(afterTruncate.rev);
+    expect(afterFilterInsert.values).toEqual({ filters: [{ id: 'sql-1', title: 'broken' }] });
+
+    await store.sql.unsafe('TRUNCATE filters');
+    const afterFilterTruncate = await store.settings(afterFilterInsert.rev);
+    expect(afterFilterTruncate.rev).toBeGreaterThan(afterFilterInsert.rev);
+    expect(afterFilterTruncate.values).toEqual({ filters: [] });
+
+    // Direct SQL UPDATE on settings bumps settingsRev and stamps the row's rev.
+    const revSaved = await store.putSetting(KEYS.filterOn, true);
+    expect(revSaved).toBe(afterFilterTruncate.rev + 1);
+    await store.sql.unsafe("UPDATE settings SET value = 'false' WHERE key = $1", [KEYS.filterOn]);
+    const afterSettingUpdate = await store.settings(revSaved);
+    expect(afterSettingUpdate.rev).toBe(revSaved + 1);
+    expect(afterSettingUpdate.values).toEqual({ [KEYS.filterOn]: false });
   });
 
   test('catalog meta merges patches and survives odd saved values', async () => {

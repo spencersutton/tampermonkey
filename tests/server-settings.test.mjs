@@ -384,3 +384,102 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
   ]);
   assert.deepEqual(remoteFilters, [second]);
 });
+
+test('IndexedDB cache rejects old schema versions or snapshots missing any SERVER_KEYS', async t => {
+  let cachedRecord = null;
+  const origIndexedDB = globalThis.indexedDB;
+  t.after(() => {
+    globalThis.indexedDB = origIndexedDB;
+  });
+  globalThis.indexedDB = {
+    open() {
+      const req = {};
+      queueMicrotask(() => {
+        req.result = {
+          objectStoreNames: { contains: () => true },
+          transaction() {
+            const tx = {
+              objectStore() {
+                return {
+                  get() {
+                    const getReq = {};
+                    queueMicrotask(() => {
+                      getReq.result = cachedRecord;
+                      getReq.onsuccess?.();
+                    });
+                    return getReq;
+                  },
+                  put(val) {
+                    cachedRecord = val;
+                    queueMicrotask(() => tx.oncomplete?.());
+                  },
+                  delete() {
+                    cachedRecord = null;
+                    queueMicrotask(() => tx.oncomplete?.());
+                  },
+                };
+              },
+            };
+            return tx;
+          },
+        };
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+
+  const serverRule = { id: 'f1', title: 'gold' };
+  const baseCache = {
+    v: 2,
+    seq: 5,
+    fetchedAt: 1000,
+    lots: [{ id: 1, title: 'Lot 1', images: [] }],
+    settingsRev: 10,
+    brandRatings: [],
+  };
+
+  // Missing `filters` in v2 cache (or stale v1 cache) must NOT hydrate [] at settingsRev 10.
+  for (const stale of [
+    { ...baseCache, v: 1, settings: { filterWords: ['old'] } },
+    {
+      ...baseCache,
+      v: 2,
+      settings: {
+        filterEnabled: true,
+        removeFiltered: false,
+        tlxSyncMinutes: 5,
+        tlxSavedSearches: [],
+        tlxCustomCategories: [],
+      },
+    },
+  ]) {
+    cachedRecord = stale;
+    const { source, settings, KEYS, requests } = await setup(t, { filters: [serverRule] });
+    t.mock.method(globalThis, 'fetch', async (path, init) => {
+      requests.push({ path, method: init.method });
+      if (path.startsWith('/api/catalog?')) {
+        return Response.json({
+          now: Date.now(),
+          nextPullAt: Date.now(),
+          meta: { fetchedAt: 0 },
+          progress: null,
+          error: null,
+          seq: 5,
+          settingsRev: 10,
+          full: true,
+          ids: null,
+          lots: [],
+        });
+      }
+      if (path === '/api/settings') {
+        return Response.json({ rev: 10, values: { filters: [serverRule] } });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    source.startCatalog();
+    await source.settingsReady;
+    assert.deepEqual(settings.getSetting(KEYS.filters), [serverRule]);
+    assert.ok(requests.some(r => r.path === '/api/settings'));
+  }
+});

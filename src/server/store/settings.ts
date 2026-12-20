@@ -406,6 +406,7 @@ export class SettingsStore extends SessionStore {
   ): Promise<{ rev: number; values: Record<string, unknown> }> {
     return this.serializeSettings(() =>
       this.tx(async tx => {
+        await this.run("SELECT set_config('tlx.skip_settings_rev_trg', '1', true)", [], tx);
         const merged = new Map<string, unknown>();
         for (const [key, patch] of patches) {
           const base = merged.has(key) ? merged.get(key) : await this.setting(key, tx);

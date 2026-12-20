@@ -1,11 +1,12 @@
 // IndexedDB cache for the open catalog, synced settings, and brand ratings so
 // reloads render immediately and fetch only incremental `?since=<seq>` deltas.
 import type { BrandRating } from '../../shared/brandRatings';
+import { SERVER_KEYS } from '../../shared/keys';
 
 const DB_NAME = 'tlx-cache';
 const STORE_NAME = 'state';
 const RECORD_KEY = 'catalog';
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 
 export interface CachedCatalog {
   v: number;
@@ -51,6 +52,7 @@ function isValidCache(value: unknown): value is CachedCatalog {
   if (!isRecord(value)) {
     return false;
   }
+  const settings = value['settings'];
   return (
     value['v'] === CACHE_VERSION &&
     typeof value['seq'] === 'number' &&
@@ -58,7 +60,8 @@ function isValidCache(value: unknown): value is CachedCatalog {
     Array.isArray(value['lots']) &&
     value['lots'].length > 0 &&
     typeof value['settingsRev'] === 'number' &&
-    isRecord(value['settings']) &&
+    isRecord(settings) &&
+    SERVER_KEYS.every(key => Object.hasOwn(settings, key)) &&
     Array.isArray(value['brandRatings'])
   );
 }
