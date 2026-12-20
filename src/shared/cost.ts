@@ -22,6 +22,11 @@ export function totalCost(bid: number, transferFee = 0, lotFee = DEFAULT_LOT_FEE
   return cents(preTax + cents(preTax * SALES_TAX));
 }
 
+/** Estimated retail price including sales tax, for a fairer comparison with totalCost(). */
+export function retailWithTax(retail: number): number {
+  return cents(retail + cents(retail * SALES_TAX));
+}
+
 /** Human-readable explanation of how totalCost() arrives at its number (for tooltips). */
 export function costBreakdown(bid: number, transferFee = 0, lotFee = DEFAULT_LOT_FEE): string {
   return (
@@ -29,6 +34,11 @@ export function costBreakdown(bid: number, transferFee = 0, lotFee = DEFAULT_LOT
     (transferFee ? ` + ${money(transferFee)} transfer` : '') +
     `, then ${(SALES_TAX * 100).toFixed(2)}% sales tax`
   );
+}
+
+/** Human-readable explanation of how retailWithTax() arrives at its number (for tooltips). */
+export function retailBreakdown(retail: number): string {
+  return `${money(retail)} + ${(SALES_TAX * 100).toFixed(2)}% sales tax`;
 }
 
 /** Largest whole-dollar bid whose estimated total cost stays at or under `targetTotal` (0 if none). */

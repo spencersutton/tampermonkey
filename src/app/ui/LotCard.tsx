@@ -2,6 +2,7 @@ import { memo } from 'preact/compat';
 import { useCallback, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
+import { retailBreakdown, retailWithTax } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
@@ -125,10 +126,10 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
   let retail = <span class="muted">No retail estimate</span>;
   if (lot.estimated_retail_price) {
     retail = (
-      <span class="card-retail">
-        Retail {format.dollars(lot.estimated_retail_price)}
+      <span class="card-retail" title={retailBreakdown(lot.estimated_retail_price)}>
+        Retail {format.money(retailWithTax(lot.estimated_retail_price))}
         {row.retailPct != null && (
-          <span class="card-retail-pct" title="Bid + fees (before tax) as a share of retail">
+          <span class="card-retail-pct" title="Estimated total as a share of retail with tax">
             {' '}
             ({Math.round(row.retailPct * 100)}%)
           </span>

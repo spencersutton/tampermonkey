@@ -552,6 +552,9 @@ test('cards show condition, location, lot number, pricing, retail comparison and
   assert.equal(byClass('price').props.title, 'Current bid');
   const total = byClass('card-total');
   assert.match(text(total.type(total.props)), /total$/);
+  const retail = byClass('card-retail');
+  assert.match(text(retail), /^Retail \$107\.25/);
+  assert.equal(retail.props.title, '$100.00 + 7.25% sales tax');
   assert.equal(text(byClass('card-retail-pct')).trim(), '(24%)');
   assert.match(text(byClass('card-sub')), /3 bids/);
   assert.ok(nodes(byClass('card-sub')).some(node => node.type === TimeLeft));

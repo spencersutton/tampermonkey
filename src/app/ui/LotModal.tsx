@@ -1,6 +1,7 @@
 import { batch } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 
+import { retailBreakdown, retailWithTax } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
@@ -344,9 +345,16 @@ function LotContent({
                   Your max bid {format.dollars(lot.your_standing.your_max_bid)}
                 </span>
               )}
-              <span class="muted small">
+              <span
+                class="muted small"
+                title={
+                  lot.estimated_retail_price
+                    ? retailBreakdown(lot.estimated_retail_price)
+                    : undefined
+                }
+              >
                 {lot.estimated_retail_price
-                  ? `Retail ${format.dollars(lot.estimated_retail_price)}`
+                  ? `Retail ${format.money(retailWithTax(lot.estimated_retail_price))}`
                   : 'No retail estimate'}
                 {row.retailPct != null && ` (${Math.round(row.retailPct * 100)}%)`}
               </span>

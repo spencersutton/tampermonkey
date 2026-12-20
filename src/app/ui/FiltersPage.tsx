@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
+import { retailBreakdown, retailWithTax } from '../../shared/cost';
 import { compileFilter } from '../../shared/filters';
 import * as format from '../../shared/format';
 import { KEYS, lotHref } from '../../shared/keys';
@@ -207,7 +208,9 @@ function PreviewLot({
             <>
               <span class="fm-price">{format.dollars(lot.current_price)}</span>
               {lot.estimated_retail_price > 0 && (
-                <span class="muted">retail {format.dollars(lot.estimated_retail_price)}</span>
+                <span class="muted" title={retailBreakdown(lot.estimated_retail_price)}>
+                  retail {format.money(retailWithTax(lot.estimated_retail_price))}
+                </span>
               )}
               <span class={time.soon ? 'fm-soon' : 'muted'}>{time.text}</span>
             </>
