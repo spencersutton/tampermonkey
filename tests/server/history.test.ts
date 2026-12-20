@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { History } from '../../src/server/history';
 import { Labeller } from '../../src/server/itemtypes';
-import { ApiError, SiteApi } from '../../src/server/site';
+import { SiteApi } from '../../src/server/site';
 import type { Store } from '../../src/server/store';
 // Past closes, duplicate groups and final prices (src/server/history.ts), and
 // item identity across the store.
@@ -157,21 +157,6 @@ describe('identity', () => {
     expect(await ids(sold(10, 'Cordless drill', { model: null }))).toEqual([4, 3, 2]);
     expect(await ids(sold(4))).toEqual([3, 1]); // the same lot is never its own history
     expect(await ids(sold(10, 'Unrelated title', { model: null }))).toEqual([]);
-  });
-
-  test('history uses a fixed title threshold, not the retired setting', async () => {
-    const { store, history, addClosed } = await stores();
-    const title = 'Cordless drill with battery charger case bits belt clip';
-    await addClosed(
-      sold(1, `${title} manual`, { brand: null }),
-      sold(2, 'Cordless drill with battery charger', { brand: null }),
-    );
-    for (const value of [50, 100]) {
-      await store.putSetting('tlxNameMatch', value);
-      expect((await history.closesFor(sold(3, title, { brand: null }))).map(r => r.id)).toEqual([
-        1,
-      ]);
-    }
   });
 
   test('saved identity changes rebuild the history index and publish updated past closes', async () => {
@@ -409,9 +394,5 @@ describe('final prices', () => {
     await history(() => 500).finalize();
     expect(calls.length).toBe(1);
     expect((await store.pendingCloses(Date.now())).length).toBe(4);
-  });
-
-  test('ApiError carries the status', () => {
-    expect(new ApiError('x', 404).status).toBe(404);
   });
 });

@@ -47,8 +47,30 @@ export interface StoreOptions {
 }
 
 export class Store extends ItemTypeStore {
+  private truncateSql: string | null = null;
+
   private constructor(sql: SQL, scratchSchema = 'scratch') {
     super(sql, scratchSchema);
+  }
+
+  /** Clear all rows in an isolated test schema and reset in-memory caches. */
+  async resetForTest(): Promise<void> {
+    if (this.scratchSchema === 'scratch') {
+      throw new Error('resetForTest() may only be called on an isolated test schema');
+    }
+    if (this.truncateSql === null) {
+      const tables = await this.all<{ tablename: string }>(
+        'SELECT tablename FROM pg_tables WHERE schemaname = $1',
+        [this.scratchSchema],
+      );
+      this.truncateSql = tables.length
+        ? `TRUNCATE TABLE ${tables.map(t => `"${t.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`
+        : '';
+    }
+    if (this.truncateSql) {
+      await this.sql.unsafe(this.truncateSql);
+    }
+    this.resetCaches();
   }
 
   /**

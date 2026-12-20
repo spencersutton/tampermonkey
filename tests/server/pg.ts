@@ -12,8 +12,10 @@ let seq = 0;
 const runId = randomBytes(4).toString('hex');
 const schemas = new Set<string>();
 const stores: Store[] = [];
+let sharedStore: Store | null = null;
 
 async function cleanupTestDb() {
+  sharedStore = null;
   for (const store of stores.splice(0)) {
     await store.close();
   }
@@ -38,7 +40,17 @@ function nextTestSchema() {
   return schema;
 }
 
-export async function openTestStore(schema = nextTestSchema()) {
+export async function openTestStore(schema?: string) {
+  if (schema === undefined) {
+    if (sharedStore) {
+      await sharedStore.resetForTest();
+      return sharedStore;
+    }
+    const fresh = await Store.open(TEST_DB_URL, { schema: nextTestSchema() });
+    stores.push(fresh);
+    sharedStore = fresh;
+    return fresh;
+  }
   schemas.add(schema);
   const store = await Store.open(TEST_DB_URL, { schema });
   stores.push(store);

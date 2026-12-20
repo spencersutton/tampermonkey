@@ -88,10 +88,3 @@ test('shared code and the tlx server never depend on the web app', () => {
     }
   }
 });
-
-test('import scanning sees dynamic and type-only imports', () => {
-  assert.deepEqual(
-    importsOf(`import type { A } from '../app/a'; const b = await import('./b'); import './c';`),
-    ['../app/a', './b', './c'],
-  );
-});

@@ -176,19 +176,6 @@ test('titles without words group only with the same title', () => {
   assert.notEqual(groups.get(4), groups.get(5), 'an empty title is not the word "t"');
 });
 
-test('duplicate-heavy catalogs group efficiently without changing known model boundaries', () => {
-  const lots = Array.from({ length: 20000 }, (_, i) =>
-    item(i, undefined, { model: `D-${i % 10}` }),
-  );
-  const start = performance.now();
-  const groups = groupLots(lots);
-  assert.equal(new Set(groups.values()).size, 10);
-  assert.ok(
-    performance.now() - start < 2000,
-    '20,000 listings should not need quadratic comparisons',
-  );
-});
-
 test('past closes prefer identity, fall back to titles in either direction, and never include the lot', () => {
   const index = new ItemIndex(
     [

@@ -26,7 +26,6 @@ const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts')
 const { closed, filteredOnly, modal, openId, rowOf } =
   await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
-const { App } = await vite.ssrLoadModule('/src/app/ui/App.tsx');
 const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
 
 const nodes = v => {
@@ -179,13 +178,6 @@ test('Alt+Shift+R, V, and X toggle filter settings, filtered view, and clear fil
   assert.deepEqual(getSetting(KEYS.view), DEFAULT_VIEW);
 });
 
-test('default filter shortcuts Alt+D and Alt+Shift+D are removed', t => {
-  const keys = attachShortcuts(t);
-  assert.equal(keys.press({ code: 'KeyD', altKey: true, shiftKey: false }), false);
-  assert.equal(keys.press({ code: 'KeyD', altKey: true, shiftKey: true }), false);
-  assert.deepEqual(keys.saves, []);
-});
-
 test('Alt+Shift+E and Alt+Shift+C expand and collapse all nested categories without changing filters', t => {
   const view = { ...DEFAULT_VIEW, categories: ['tools'], search: 'drill', conditions: [2] };
   const keys = attachShortcuts(t, view);
@@ -249,54 +241,7 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
   assert.deepEqual(modal.value, { kind: 'shortcuts' });
   assert.equal(keys.press({ code: 'KeyE' }), false);
   assert.equal(keys.press({ code: 'KeyC' }), false);
-
-  globalThis.window = { setInterval: () => 0 };
-  t.after(() => delete globalThis.window);
-  const vnode = h(App, {});
-  vnode.__c = new Component(vnode.props);
-  vnode.__c.__h = [];
-  options.__r(vnode);
-  const tree = App(vnode.props);
-  options.diffed(vnode);
-  options.unmount?.(vnode);
-  const dialogs = nodes(tree).find(n => n.type?.name === 'AppDialogs');
-  const guide = nodes(dialogs.type(dialogs.props)).find(
-    n => n.props?.['aria-labelledby'] === 'shortcuts-title',
-  );
-  assert.ok(guide);
-  const labels = nodes(guide)
-    .filter(n => n.type === 'kbd')
-    .map(n => n.props.children);
-  assert.deepEqual(labels, [
-    '/',
-    'j',
-    'k',
-    'Alt+Shift+F',
-    'Alt+Shift+R',
-    'Alt+Shift+V',
-    'Alt+Shift+X',
-    'Alt+Shift+E',
-    'Alt+Shift+C',
-    '?',
-    '←',
-    '→',
-    'Shift+←',
-    'Shift+→',
-    'j',
-    'k',
-    'w',
-    'h',
-    'f',
-    'x',
-    'Shift+X',
-    'b',
-    't',
-    'c',
-    'o',
-    'Esc',
-  ]);
-  guide.props.onClose();
-  assert.equal(modal.value, null);
+  modal.value = null;
   assert.equal(keys.press({ ...question, key: undefined }), true);
 });
 

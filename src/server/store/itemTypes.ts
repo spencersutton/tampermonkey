@@ -28,6 +28,11 @@ function identityKeys(item: Item): [string, string] | [null, null] {
 export class ItemTypeStore extends BrandManager {
   private lastStamp = 0;
 
+  protected resetCaches(): void {
+    this.lastStamp = 0;
+    this.changedTypes();
+  }
+
   /**
    * When a label or tag is saved, in epoch seconds. Strictly increasing, so two corrections in the
    * same millisecond still rank in the order they were made.

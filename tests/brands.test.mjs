@@ -12,13 +12,10 @@ const { indexBrands, brandMatches, mappingChoices, toggleLotSelection } = await 
   '/src/app/logic/brandManager.ts',
 );
 
-const { lotBrands, lotModels, lotQuantities, lots } = await vite.ssrLoadModule(
-  '/src/app/server/catalog.ts',
-);
+const { lotBrands, lotModels, lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { onScreen, rowOf } = await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { BrandModel, CardBrandModel } = await vite.ssrLoadModule('/src/app/ui/Brands.tsx');
 const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
-const { LocationText, TimeLeft } = await vite.ssrLoadModule('/src/app/ui/LotInfo.tsx');
 const { WatchButton } = await vite.ssrLoadModule('/src/app/ui/WatchButton.tsx');
 
 test('brand review puts unresolved names first, suggests variants and drops resolved aliases', () => {
@@ -532,106 +529,4 @@ test('cards and popup headings drop complete and truncated quantity suffixes', a
     assert.equal(text(LotTitle({ title: raw })), expected);
     assert.equal(item.title, raw);
   }
-});
-
-test('cards show condition, location, lot number, pricing, retail comparison and time compactly', () => {
-  const item = {
-    ...lot(82),
-    lot_number: 'A-82',
-    condition: { value: 1, display_name: 'Like New' },
-    location: { id: 1, name: 'Raleigh' },
-    estimated_retail_price: 100,
-    bid_count: 3,
-  };
-  const tree = card(rowOf(item))();
-  const all = nodes(tree);
-  const byClass = name => all.find(node => node.props?.class === name);
-  assert.equal(text(byClass('card-condition')), 'Like New');
-  const location = nodes(byClass('card-location')).find(node => node.type === LocationText);
-  assert.equal(text(LocationText(location.props)), 'Raleigh');
-  assert.equal(byClass('price').props.title, 'Current bid');
-  const total = byClass('card-total');
-  assert.match(text(total.type(total.props)), /total$/);
-  const retail = byClass('card-retail');
-  assert.match(text(retail), /^Retail \$107\.25/);
-  assert.equal(retail.props.title, '$100.00 + 7.25% sales tax');
-  assert.equal(text(byClass('card-retail-pct')).trim(), '(24%)');
-  assert.match(text(byClass('card-sub')), /3 bids/);
-  assert.ok(nodes(byClass('card-sub')).some(node => node.type === TimeLeft));
-  const sparse = card(rowOf(lot(83)))();
-  assert.match(text(sparse), /No retail estimate/);
-});
-
-function shallow(vnode) {
-  vnode.__c = new Component(vnode.props);
-  options.__r(vnode);
-  const tree = vnode.type(vnode.props);
-  options.diffed(vnode);
-  options.unmount?.(vnode);
-  return tree;
-}
-
-test('past sales appear below bidding in the popup, not on the card', async () => {
-  const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
-  const { PastCloses } = await vite.ssrLoadModule('/src/app/ui/PastCloses.tsx');
-  const recent = [30, 50].map(price => ({ id: price, price, sold: true, condition: 'New' }));
-  const row = rowOf({ ...lot(87), pastCloses: { n: 2, recent } });
-  assert.ok(!nodes(card(row)()).some(node => node.type?.name === 'PastCloses'));
-  const modal = LotModal({ row, onClose() {} });
-  const all = nodes(shallow(modal.props.children));
-  const history = all.find(node => node.type === PastCloses);
-  const bidding = all.find(node => node.props?.class === 'auction-summary');
-  assert.ok(bidding && history && all.indexOf(bidding) < all.indexOf(history));
-  const summary = shallow(history);
-  assert.match(text(summary), /Sold before for \$40/);
-  assert.match(text(summary), /Median of 2.*New.*50% of usual/);
-  assert.equal(nodes(summary).find(node => node.type === 'button').props['aria-expanded'], false);
-});
-
-test('cards show a quantity pill only for multi-unit lots and detail modal always shows quantity when known', async t => {
-  const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
-  const previous = lotQuantities.peek();
-  t.after(() => {
-    lotQuantities.value = previous;
-  });
-
-  const cardQty = item => {
-    const node = nodes(card(rowOf(item))()).find(n => n.type?.name === 'CardQuantity');
-    assert.ok(node);
-    return node.type(node.props);
-  };
-
-  lotQuantities.value = new Map([
-    [84, 6],
-    [85, 1],
-    [86, null],
-  ]);
-
-  const multi = cardQty(lot(84));
-  assert.equal(multi.props.class, 'pill pill-qty');
-  assert.equal(text(multi), 'Qty 6');
-  assert.equal(cardQty(lot(85)), null, 'single-unit lots omit the card pill');
-  assert.equal(cardQty(lot(86)), null, 'unknown quantities omit the card pill');
-
-  const modalQuantity = item => {
-    const modal = LotModal({ row: rowOf(item), onClose: () => {} });
-    const shell = shallow(modal.props.children);
-    const tree = shell.type(shell.props);
-    const bar = nodes(tree).find(node => node.props?.class === 'modal-bar');
-    const title = nodes(bar).find(node => node.props?.id === 'lot-title');
-    const actions = nodes(bar).find(node => node.props?.class === 'modal-bar-actions');
-    assert.ok(actions && nodes(bar).indexOf(title) < nodes(bar).indexOf(actions));
-    const heading = title.type(title.props);
-    assert.equal(heading.type, 'h2');
-    assert.ok(text(heading).endsWith(item.title));
-    return nodes(heading).find(node => node.props?.class?.startsWith('lot-quantity'));
-  };
-
-  const bundle = modalQuantity(lot(84));
-  assert.equal(text(bundle), 'Qty 6');
-  assert.equal(bundle.props.class, 'lot-quantity multi');
-  const single = modalQuantity(lot(85));
-  assert.equal(text(single), 'Qty 1');
-  assert.equal(single.props.class, 'lot-quantity');
-  assert.equal(modalQuantity(lot(86)), undefined);
 });

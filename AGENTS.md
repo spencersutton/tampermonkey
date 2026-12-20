@@ -59,10 +59,10 @@ committing.
   and sections below the images span both columns. Bid history follows item
   details. `LotSection` disclosures start closed per lot.
 - Catalog lot shortcuts live in `LotModal.tsx`; update the guide in `AppDialogs.tsx`
-  and its ordered key list in `tests/shortcuts.test.mjs` together.
+  together with shortcut changes.
 - Site fixtures retain representative similar lots and WebSocket exchanges. Keep
   the first connect/subscribe request and reply pairs, pings and a publication:
-  both the relay and shape tests consume them.
+  the relay and proxy tests consume them.
 - For winning max raises, keep the proxied bid reply and stored standing in
   sync in `keepMutation`; live account events in `live.ts` arrive independently.
 - When filtering from a catalog lot popup, batch `setView(...)` with

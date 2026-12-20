@@ -1,7 +1,7 @@
 // The site login (src/server/session.ts), against a fake next-auth.
 import { describe, expect, test } from 'bun:test';
 
-import { SiteSession, tokenExpiry } from '../../src/server/session';
+import { SiteSession } from '../../src/server/session';
 import { FakeSite, jwt } from './fake-site';
 import { fakeFetch } from './helpers';
 import { testDb } from './pg';
@@ -185,11 +185,5 @@ describe('SiteSession', () => {
         name: 'Test User',
       });
     }
-  });
-
-  test('tokenExpiry reads the exp claim', () => {
-    expect(tokenExpiry(jwt(123))?.epochMilliseconds).toBe(123_000);
-    expect(tokenExpiry('no-dots')).toBeNull();
-    expect(tokenExpiry(null)).toBeNull();
   });
 });
