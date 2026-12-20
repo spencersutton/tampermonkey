@@ -38,6 +38,7 @@ import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 //     GET  /api/settings          every synced setting, with the revision
 //     PUT  /api/settings          {"patches": {"<key>": patch, ...}} merged in one transaction under one revision
 //     PUT  /api/item-type         {"lotId", "itemType"}; correct every listing of the same item; replies with their lotIds
+//     PUT  /api/lot-info          {"lotId", "title", "brand"}; edit a lot's title and brand
 //     GET  /api/history?id=N      closed lots matching item N, most recent first
 //     GET  /api/health
 //
@@ -610,6 +611,44 @@ export function createApp(deps: Deps) {
       return error(404, 'No such catalog lot');
     }
     return json(await store.deleteManualAttr(lot, name, value));
+  });
+  app.put('/api/lot-info', async c => {
+    const body = await readJson(c.req.raw);
+    const id = prop(body, 'lotId');
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0 || id > MAX_ID) {
+      throw new BadRequest('Expected a positive integer lotId');
+    }
+    const rawTitle = prop(body, 'title');
+    const title = typeof rawTitle === 'string' ? rawTitle.trim() : '';
+    if (!title || title.length > 500 || UNPRINTABLE.test(title) || /[\r\n]/.test(title)) {
+      throw new BadRequest('Title must be 1 to 500 characters');
+    }
+    const rawBrand = prop(body, 'brand');
+    let brand: string | null = null;
+    if (rawBrand !== undefined && rawBrand !== null) {
+      if (typeof rawBrand !== 'string') {
+        throw new BadRequest('Brand must be a string or null');
+      }
+      const trimmed = rawBrand.trim();
+      if (trimmed.length > 200 || UNPRINTABLE.test(trimmed) || /[\r\n]/.test(trimmed)) {
+        throw new BadRequest('Brand must be at most 200 characters');
+      }
+      brand = trimmed || null;
+    }
+    const updated = await store.updateLotInfo(id, { title, brand });
+    if (!updated) {
+      return error(404, 'No such lot');
+    }
+    if (updated.changed) {
+      history.wake();
+    }
+    return json({
+      id: updated.id,
+      title: updated.title,
+      brand: updated.brand,
+      lot: updated.lot,
+      seq: updated.seq,
+    });
   });
   app.all('/api/*', () => error(404, 'Not found'));
 

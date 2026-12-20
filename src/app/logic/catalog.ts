@@ -9,6 +9,25 @@ export interface PendingTypeEdit {
   seq: number;
 }
 
+/** Merge a fresh server lot into an existing local lot, keeping only newer live/account fields. */
+export function mergeServerLot(mine: Lot | undefined, fresh: Lot): Lot {
+  if (mine && mine.version > fresh.version) {
+    return {
+      ...fresh,
+      version: mine.version,
+      current_price: mine.current_price,
+      bid_count: mine.bid_count,
+      next_min_increment: mine.next_min_increment,
+      ends_at: mine.ends_at,
+      status: mine.status,
+      your_standing: mine.your_standing,
+      is_watchlisted: mine.is_watchlisted,
+      has_bid: mine.has_bid,
+    };
+  }
+  return fresh;
+}
+
 /** Merge a catalog delta or full reply into the existing lot map. */
 export function mergeCatalogLots(
   cur: ReadonlyMap<number, Lot>,
@@ -24,24 +43,7 @@ export function mergeCatalogLots(
     next.forEach((_, id) => keep.has(id) || next.delete(id));
   }
   for (const fresh of reply.lots) {
-    const mine = cur.get(fresh.id);
-    // Always use the server/DB version for static fields; keep only newer live/account fields.
-    if (mine && mine.version > fresh.version) {
-      next.set(fresh.id, {
-        ...fresh,
-        version: mine.version,
-        current_price: mine.current_price,
-        bid_count: mine.bid_count,
-        next_min_increment: mine.next_min_increment,
-        ends_at: mine.ends_at,
-        status: mine.status,
-        your_standing: mine.your_standing,
-        is_watchlisted: mine.is_watchlisted,
-        has_bid: mine.has_bid,
-      });
-    } else {
-      next.set(fresh.id, fresh);
-    }
+    next.set(fresh.id, mergeServerLot(cur.get(fresh.id), fresh));
   }
   for (const edit of typeEdits) {
     for (const id of edit.lotIds) {

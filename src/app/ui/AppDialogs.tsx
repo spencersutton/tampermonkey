@@ -1,12 +1,15 @@
+import { collator } from '../../shared/sortKey';
 import { sameItemListings } from '../logic/grouping';
-import { getLot, lots } from '../server/catalog';
+import { cachedMetadata, getBrandRatingRows, getLot, lotBrands, lots } from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
+import { setLotInfo } from '../server/source';
 import { BidConfirm } from './BidConfirm';
 import { CategoryEditor } from './CategoryEditor';
 import { Dialog } from './Dialog';
 import { FiltersModal } from './FiltersModal';
 import { closeLot } from './history';
 import { ItemTypeEditor } from './ItemType';
+import { LotInfoEditor } from './LotInfoEditor';
 import { LotModal } from './LotModal';
 import {
   catalogFilterIndex,
@@ -143,6 +146,31 @@ export function AppDialogs() {
           onClose={() => modalActions.close(curModal)}
         />
       )}
+      {curModal?.kind === 'lotInfo' &&
+        (() => {
+          const target = getLot(curModal.lot.id) ?? curModal.lot;
+          const meta = cachedMetadata(target.id);
+          const brand =
+            meta?.brand ??
+            (lotBrands.value.has(target.id) ? lotBrands.value.get(target.id) : target.brand) ??
+            null;
+          const suggestions = [
+            ...Iterator.from(lotBrands.value.values()).filter((b): b is string => Boolean(b)),
+            ...getBrandRatingRows().map(r => r.name),
+          ]
+            .toUnique()
+            .toSorted(collator.compare);
+          return (
+            <LotInfoEditor
+              key={target.id}
+              title={target.title}
+              brand={brand}
+              brandSuggestions={suggestions}
+              onSave={(title, nextBrand) => setLotInfo(target.id, title, nextBrand)}
+              onClose={() => modalActions.close(curModal)}
+            />
+          );
+        })()}
       {curModal?.kind === 'shortcuts' && (
         <Dialog onClose={() => modalActions.close(curModal)} aria-labelledby="shortcuts-title">
           <div class="confirm" tabIndex={-1}>
@@ -221,6 +249,10 @@ export function AppDialogs() {
                   <kbd>b</kbd>
                 </dt>
                 <dd>Focus max bid input</dd>
+                <dt>
+                  <kbd>e</kbd>
+                </dt>
+                <dd>Edit brand &amp; title</dd>
                 <dt>
                   <kbd>t</kbd>
                 </dt>

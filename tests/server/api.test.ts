@@ -572,6 +572,63 @@ describe('/api/manual-attr', () => {
   });
 });
 
+describe('/api/lot-info', () => {
+  test('edits title and brand on open and closed lots, resolves brands, and validates input', async () => {
+    const s = await setup();
+    await s.store.replaceAll([lot(1, 'Original Drill'), lot(2, 'Closed Lamp')]);
+    await s.store.saveLotDetail({ id: 1, brand: 'Dewalt', model: 'DCD771' });
+    await s.store.replaceAll([lot(1, 'Original Drill')]); // lot 2 closes
+
+    // Create a qualified brand so we can verify ambiguity rejection and qualified resolution.
+    await s.send('PUT', '/api/brands', { action: 'create', name: 'Delta', qualifier: 'faucets' });
+    await s.send('PUT', '/api/brands', { action: 'create', name: 'Delta', qualifier: 'tools' });
+
+    const edit = (body: unknown) => s.send('PUT', '/api/lot-info', body);
+
+    // Rejects ambiguous brand name with helpful message.
+    const ambig = await edit({ lotId: 1, title: 'Original Drill', brand: 'Delta' });
+    expect(ambig.status).toBe(400);
+    expect((await ambig.json()).error).toContain('Delta (faucets)');
+
+    // Accepts qualified brand name + new title, bumps seq, and survives a later catalog pull.
+    const seqBefore = await s.store.seq();
+    const ok = await edit({ lotId: 1, title: 'Updated Drill Kit', brand: 'Delta (tools)' });
+    expect(ok.status).toBe(200);
+    const okBody = await ok.json();
+    expect(okBody.title).toBe('Updated Drill Kit');
+    expect(okBody.brand).toBe('Delta (tools)');
+    expect(okBody.lot.title).toBe('Updated Drill Kit');
+    expect(okBody.lot.brand).toBe('Delta (tools)');
+    expect(okBody.seq).toBeGreaterThan(seqBefore);
+
+    // Upstream pull must not overwrite the edited title or brand.
+    await s.store.replaceAll([lot(1, 'Site Reverted Title')]);
+    const afterPull = await s.store.lot(1);
+    expect(afterPull?.title).toBe('Updated Drill Kit');
+    expect(afterPull?.brand).toBe('Delta (tools)');
+
+    // Clearing brand sets it to null.
+    const cleared = await edit({ lotId: 1, title: 'Updated Drill Kit', brand: '' });
+    expect(cleared.status).toBe(200);
+    expect((await cleared.json()).lot.brand).toBeNull();
+
+    // Closed lot can also be edited.
+    const closedRes = await edit({ lotId: 2, title: 'Brass Table Lamp', brand: 'Acme Lighting' });
+    expect(closedRes.status).toBe(200);
+    const closedBody = await closedRes.json();
+    expect(closedBody.title).toBe('Brass Table Lamp');
+    expect(closedBody.brand).toBe('Acme Lighting');
+    expect(closedBody.lot).toBeNull();
+    const closedDetail = await (await s.request('/api/closed-lots/2')).json();
+    expect(closedDetail.lot.title).toBe('Brass Table Lamp');
+    expect(closedDetail.lot.brand).toBe('Acme Lighting');
+
+    // Validation & 404.
+    expect((await edit({ lotId: 1, title: '   ', brand: null })).status).toBe(400);
+    expect((await edit({ lotId: 999, title: 'Missing', brand: null })).status).toBe(404);
+  });
+});
+
 describe('/api/history', () => {
   test('closed lots matching an open lot, most recent first', async () => {
     const { request, store } = await setup();

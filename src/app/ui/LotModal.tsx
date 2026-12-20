@@ -244,6 +244,9 @@ function LotContent({
         box.focus();
         box.select();
       }
+    } else if (e.key === 'e' && getLot(lot.id)) {
+      e.preventDefault();
+      modalActions.editLot(lot);
     } else if (e.key === 't' && getLot(lot.id)) {
       e.preventDefault();
       modalActions.editType(lot);
@@ -290,6 +293,17 @@ function LotContent({
           >
             <Icon name="filter" size={16} /> Filter…
           </button>
+          {getLot(lot.id) && (
+            <button
+              type="button"
+              class="btn btn-text"
+              title="Edit brand & title (e)"
+              aria-keyshortcuts="e"
+              onClick={() => modalActions.editLot(lot)}
+            >
+              <Icon name="edit" size={16} /> Edit
+            </button>
+          )}
         </>
       }
     >

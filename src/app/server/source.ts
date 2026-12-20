@@ -8,7 +8,7 @@ import { SERVER_KEYS } from '../../shared/keys';
 import { diffSetting, type SettingPatch } from '../../shared/settingPatch';
 import { ms } from '../../shared/time';
 import { newlyOutbid } from '../logic/bid';
-import { mergeCatalogLots, type PendingTypeEdit } from '../logic/catalog';
+import { mergeCatalogLots, mergeServerLot, type PendingTypeEdit } from '../logic/catalog';
 import { errorMessage } from '../logic/util';
 import { notifyOutbid } from './alerts';
 import {
@@ -18,9 +18,11 @@ import {
   removeManualAttr,
   requestPull,
   saveItemType,
+  saveLotInfo,
   saveManualAttr,
   patchServerSettings,
   type CatalogReply,
+  type LotInfoReply,
   type ManualAttrReply,
   type PullStatus,
 } from './api';
@@ -57,6 +59,7 @@ let nextAt = 0;
 /** Local corrections not yet included in a catalog poll; protect them from an older in-flight reply. */
 const typeEdits = new Map<number, PendingTypeEdit>();
 const attrEdits = new Map<number, ManualAttrReply['lots'][number] & { seq: number }>();
+const lotInfoEdits = new Map<number, { lot: Lot; seq: number }>();
 
 /** Take the server's pull status. */
 function applyStatus(s: PullStatus) {
@@ -90,7 +93,24 @@ export function applyCatalog(r: CatalogReply) {
         attrEdits.delete(id);
       }
     }
+    for (const [id, edit] of lotInfoEdits) {
+      if (r.seq >= edit.seq) {
+        lotInfoEdits.delete(id);
+      }
+    }
     if (next) {
+      const reapplied: Lot[] = [];
+      for (const [id, edit] of lotInfoEdits) {
+        const cur = next.get(id);
+        if (cur) {
+          const merged = mergeServerLot(cur, edit.lot);
+          next.set(id, merged);
+          reapplied.push(merged);
+        }
+      }
+      if (reapplied.length) {
+        syncMetadataFromCatalog(reapplied);
+      }
       updateManualAttrs(next, attrEdits.values());
       lots.value = next;
     }
@@ -207,6 +227,30 @@ export async function addManualAttr(lotId: number, name: string, value: string):
 export async function deleteManualAttr(lotId: number, name: string, value: string): Promise<void> {
   const reply = await removeManualAttr(lotId, name, value);
   applyManualAttrReply(reply);
+}
+
+/** Persist a lot's edited title and brand and update the catalog and detail caches immediately. */
+export async function setLotInfo(
+  lotId: number,
+  title: string,
+  brand: string | null,
+): Promise<LotInfoReply> {
+  const reply = await saveLotInfo(lotId, title, brand);
+  if (reply.lot && reply.seq > seq && (lotInfoEdits.get(lotId)?.seq ?? 0) <= reply.seq) {
+    lotInfoEdits.set(lotId, { lot: reply.lot, seq: reply.seq });
+    batch(() => {
+      const next = new Map(lots.peek());
+      const cur = next.get(lotId);
+      if (cur) {
+        const merged = mergeServerLot(cur, reply.lot!);
+        next.set(lotId, merged);
+        syncMetadataFromCatalog([merged]);
+        lots.value = next;
+      }
+    });
+    scheduleCacheSave();
+  }
+  return reply;
 }
 
 // ---------------------------------------------------------------------------

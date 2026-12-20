@@ -139,7 +139,8 @@ export type Modal =
   | { kind: 'filters'; ruleId?: string; createNew?: boolean; lot?: Lot }
   | { kind: 'shortcuts' }
   | { kind: 'typeCategory'; lot: Lot } // making the lot's item type a category
-  | { kind: 'itemType'; lot: Lot };
+  | { kind: 'itemType'; lot: Lot }
+  | { kind: 'lotInfo'; lot: Lot };
 /** The popup over everything else, including the lot popup. */
 export const modal = signal<Modal | null>(null);
 
@@ -152,6 +153,9 @@ export const modalActions = {
   },
   editType: (lot: Lot) => {
     modal.value = { kind: 'itemType', lot };
+  },
+  editLot: (lot: Lot) => {
+    modal.value = { kind: 'lotInfo', lot };
   },
   editCategories: (category?: string) => {
     modal.value = category ? { kind: 'categories', category } : { kind: 'categories' };

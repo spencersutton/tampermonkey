@@ -329,6 +329,12 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.equal(openedUrls.length, 1);
   assert.match(openedUrls[0][0], /\/lots\/p1\/1$/);
 
+  // Edit brand & title opens nested modal, which then blocks further lot shortcuts.
+  assert.equal(press('e'), true);
+  assert.deepEqual(modal.value, { kind: 'lotInfo', lot: lot1 });
+  assert.equal(press('h'), false);
+  modal.value = null;
+
   // Edit item type opens nested modal, which then blocks further lot shortcuts.
   assert.equal(press('c'), false);
   assert.equal(press('t'), true);

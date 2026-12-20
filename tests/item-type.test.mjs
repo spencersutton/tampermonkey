@@ -73,6 +73,49 @@ test('manual attribute additions and deletions survive older polls and save repl
   assert.deepEqual(lots.peek().get(1).manualAttrs, manualAttrs);
 });
 
+test('lot info edits update title, brand, and metadata immediately and survive older polls', async () => {
+  const { setLotInfo } = await vite.ssrLoadModule('/src/app/server/source.ts');
+  const { lotBrands } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+  const drill = lot(1, 'Old Drill', 'drill', { brand: 'DeWalt', version: 5, current_price: 40 });
+  applyCatalog(reply(1, [drill]));
+  assert.equal(lotBrands.peek().get(1), 'DeWalt');
+
+  const updated = {
+    ...drill,
+    title: 'New Drill',
+    brand: 'Milwaukee',
+    version: 3,
+    current_price: 20,
+  };
+  globalThis.fetch = async () =>
+    Response.json({ id: 1, title: 'New Drill', brand: 'Milwaukee', lot: updated, seq: 3 });
+  await setLotInfo(1, 'New Drill', 'Milwaukee');
+
+  // Title & brand updated, while newer live price/version preserved.
+  assert.equal(lots.peek().get(1).title, 'New Drill');
+  assert.equal(lots.peek().get(1).brand, 'Milwaukee');
+  assert.equal(lots.peek().get(1).current_price, 40);
+  assert.equal(lotBrands.peek().get(1), 'Milwaukee');
+
+  // An older in-flight poll (seq 2 < 3) must not revert the edit.
+  applyCatalog(reply(2, [drill]));
+  assert.equal(lots.peek().get(1).title, 'New Drill');
+  assert.equal(lotBrands.peek().get(1), 'Milwaukee');
+
+  // Clearing brand to null updates both lots and lotBrands.
+  globalThis.fetch = async () =>
+    Response.json({
+      id: 1,
+      title: 'New Drill',
+      brand: null,
+      lot: { ...updated, brand: null },
+      seq: 4,
+    });
+  await setLotInfo(1, 'New Drill', null);
+  assert.equal(lots.peek().get(1).brand, null);
+  assert.equal(lotBrands.peek().get(1), null);
+});
+
 test('title corrections replace the catalog Map and update item type counts immediately', () => {
   lots.value = new Map(
     [

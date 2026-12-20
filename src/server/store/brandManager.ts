@@ -10,6 +10,8 @@ import { DetailStore } from './details';
 
 export class BrandInputError extends Error {}
 
+const NON_BRAND_KEYS = new Set(['na', 'n/a', 'unknown', 'mixed']);
+
 export function parseBrandEdit(body: Record<string, unknown>): BrandEdit {
   const text = (key: string, required = false) => {
     const value = body[key];
@@ -283,5 +285,180 @@ export class BrandManager extends DetailStore {
         return null;
       }),
     );
+  }
+
+  /**
+   * Update a lot's title and/or brand (open or closed). Preserves any existing raw site brand
+   * spelling while pinning `brand_id`, resolves aliases and canonical names, or clears the brand
+   * when null/empty.
+   */
+  async updateLotInfo(
+    id: number,
+    fields: { title: string; brand: string | null },
+  ): Promise<{
+    id: number;
+    title: string;
+    brand: string | null;
+    lot: Lot | null;
+    seq: number;
+    changed: boolean;
+  } | null> {
+    const cleanTitle = fields.title.trim();
+    const cleanBrand = fields.brand?.trim().replace(/\s+/g, ' ') || null;
+    return this.serializeCatalog(() =>
+      this.tx(async tx => {
+        const existing = await this.get<{
+          isOpen: boolean;
+          title: string;
+          resolvedBrand: string | null;
+        }>(
+          `SELECT l.is_open AS "isOpen", l.title, d.brand AS "resolvedBrand"
+           FROM lots l
+           LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
+           WHERE l.id = $1`,
+          [id],
+          tx,
+        );
+        if (!existing) {
+          return null;
+        }
+        const titleChanged = cleanTitle !== existing.title;
+        const currentBrand = existing.resolvedBrand?.trim() || null;
+        const brandChanged = cleanBrand !== currentBrand;
+
+        if (titleChanged) {
+          await this.run('UPDATE lots SET title = $2 WHERE id = $1', [id, cleanTitle], tx);
+        }
+
+        if (brandChanged) {
+          if (cleanBrand === null) {
+            await this.run(
+              `INSERT INTO lot_details (lot_id, brand, brand_id, brand_manual)
+               VALUES ($1, NULL, NULL, FALSE)
+               ON CONFLICT (lot_id) DO UPDATE SET
+                 brand = NULL, brand_id = NULL, brand_manual = FALSE`,
+              [id],
+              tx,
+            );
+          } else if (NON_BRAND_KEYS.has(cleanBrand.toLowerCase())) {
+            await this.run(
+              `INSERT INTO lot_details (lot_id, brand, brand_id, brand_manual)
+               VALUES ($1, $2, NULL, FALSE)
+               ON CONFLICT (lot_id) DO UPDATE SET
+                 brand = EXCLUDED.brand, brand_id = NULL, brand_manual = FALSE`,
+              [id, cleanBrand],
+              tx,
+            );
+          } else {
+            const targetBrandId = await this.resolveOrCreateBrand(cleanBrand, tx);
+            await this.run(
+              `INSERT INTO lot_details (lot_id, brand, brand_id, brand_manual)
+               VALUES ($1, $2, $3, TRUE)
+               ON CONFLICT (lot_id) DO UPDATE SET
+                 brand = COALESCE(NULLIF(btrim(lot_details.brand), ''), EXCLUDED.brand),
+                 brand_id = EXCLUDED.brand_id,
+                 brand_manual = TRUE`,
+              [id, cleanBrand, targetBrandId],
+              tx,
+            );
+          }
+        }
+
+        const changed = titleChanged || brandChanged;
+        if (changed) {
+          if (existing.isOpen) {
+            await this.run(
+              'UPDATE lots SET seq = $2 WHERE id = $1 AND is_open',
+              [id, await this.nextCounter('seq', tx)],
+              tx,
+            );
+          } else {
+            await this.bumpClosedRev(tx);
+          }
+        }
+
+        const seq = await this.int('seq', tx);
+        if (existing.isOpen) {
+          const lot = (await this.load('l.id = $1', [id], tx)).get(id) ?? null;
+          return {
+            id,
+            title: lot?.title ?? cleanTitle,
+            brand: lot?.brand ?? null,
+            lot,
+            seq,
+            changed,
+          };
+        }
+        const saved = await this.get<{ title: string; brand: string | null }>(
+          `SELECT l.title, d.brand
+           FROM lots l
+           LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
+           WHERE l.id = $1`,
+          [id],
+          tx,
+        );
+        return {
+          id,
+          title: saved?.title ?? cleanTitle,
+          brand: saved?.brand ?? null,
+          lot: null,
+          seq,
+          changed,
+        };
+      }),
+    );
+  }
+
+  private async resolveOrCreateBrand(name: string, tx: Queryable): Promise<number> {
+    const qualified = await this.all<{ display: string }>(
+      `SELECT display_name AS display FROM brands
+       WHERE brand_key(name) = brand_key($1) AND qualifier IS NOT NULL
+       ORDER BY display_name`,
+      [name],
+      tx,
+    );
+    if (qualified.length) {
+      throw new BrandInputError(
+        `Ambiguous brand. Choose a qualified name: ${qualified.map(r => r.display).join(', ')}.`,
+      );
+    }
+    if (
+      await this.get('SELECT 1 FROM brand_rules WHERE brand_key(alias) = brand_key($1)', [name], tx)
+    ) {
+      throw new BrandInputError('Ambiguous brand. Choose a specific target brand name.');
+    }
+    const aliased = await this.get<{ id: number }>(
+      'SELECT brand_id::int AS id FROM brand_aliases WHERE brand_key(alias) = brand_key($1)',
+      [name],
+      tx,
+    );
+    if (aliased) {
+      return aliased.id;
+    }
+    const existing = await this.get<{ id: number }>(
+      'SELECT id::int FROM brands WHERE brand_key(display_name) = brand_key($1)',
+      [name],
+      tx,
+    );
+    if (existing) {
+      return existing.id;
+    }
+    const created = await this.get<{ id: number }>(
+      'INSERT INTO brands (name) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id::int',
+      [name],
+      tx,
+    );
+    if (created) {
+      return created.id;
+    }
+    const raced = await this.get<{ id: number }>(
+      'SELECT id::int FROM brands WHERE brand_key(display_name) = brand_key($1)',
+      [name],
+      tx,
+    );
+    if (!raced) {
+      throw new BrandInputError('Could not save brand.');
+    }
+    return raced.id;
   }
 }

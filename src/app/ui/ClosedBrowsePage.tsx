@@ -390,10 +390,23 @@ export function ClosedBrowsePage() {
           lotId={openId}
           initial={openSummaryItem}
           pickup={pickup}
+          brandSuggestions={facets?.brands.map(b => b.value)}
           onClose={closeModal}
           onSelectLot={id => openModal(id)}
           onFilterBrand={filterBrand}
           onSearchQuery={q => updateFilters({ q })}
+          onUpdated={(id, update) =>
+            setResult(prev =>
+              prev
+                ? {
+                    ...prev,
+                    items: prev.items.map(item =>
+                      item.id === id ? { ...item, title: update.title, brand: update.brand } : item,
+                    ),
+                  }
+                : prev,
+            )
+          }
           onPrev={onPrev}
           onNext={onNext}
           position={modalPosition}

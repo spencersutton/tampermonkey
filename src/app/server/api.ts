@@ -172,6 +172,17 @@ export const saveManualAttr = (lotId: number, name: string, value: string) =>
 export const removeManualAttr = (lotId: number, name: string, value: string) =>
   callServer<ManualAttrReply>('DELETE', '/api/manual-attr', { lotId, name, value });
 
+export interface LotInfoReply {
+  id: number;
+  title: string;
+  brand: string | null;
+  lot: Lot | null;
+  seq: number;
+}
+
+export const saveLotInfo = (lotId: number, title: string, brand: string | null) =>
+  callServer<LotInfoReply>('PUT', '/api/lot-info', { lotId, title, brand });
+
 export const fetchServerSettings = (since = 0) =>
   callServer<{ rev?: number; values: Record<string, unknown> }>(
     'GET',
