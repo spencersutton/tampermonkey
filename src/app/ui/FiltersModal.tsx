@@ -412,7 +412,7 @@ export function FiltersModal({
 
   return (
     <Dialog onClose={onClose} aria-labelledby="filters-modal-title">
-      <div class="fm-modal" tabIndex={-1}>
+      <div class="modal fm-modal" tabIndex={-1}>
         <div class="fm-head">
           <div class="fm-head-left">
             <h2 id="filters-modal-title">Filters</h2>
