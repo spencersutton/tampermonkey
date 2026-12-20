@@ -1,6 +1,6 @@
-import { batch } from '@preact/signals';
+import { batch, untracked } from '@preact/signals';
 import { memo } from 'preact/compat';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
 import { retailBreakdown, retailWithTax } from '../../shared/cost';
@@ -33,6 +33,7 @@ import {
   filterAndSortRules,
   isDraftDirty,
   matchingLotsForDraft,
+  resolveInitialRule,
   type FilterRuleEntry,
   type RuleCategoryFilter,
   type RuleDraft,
@@ -41,7 +42,7 @@ import {
 import { itemIdentity } from '../logic/lotDetails';
 import { timeLabel } from '../logic/util';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
-import { getSetting, useSetting } from '../server/settings';
+import { getSetting, setSetting, useSetting } from '../server/settings';
 import { toast } from '../server/toast';
 import { Dialog } from './Dialog';
 import { openHandler } from './dom';
@@ -119,13 +120,48 @@ const RuleListPane = memo(function RuleListPane({
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<RuleSort>('matches');
   const [category, setCategory] = useState<RuleCategoryFilter>('all');
-  const [limit, setLimit] = useState(RULE_PAGE_SIZE);
 
   const categoryCounts = useMemo(() => countRuleCategories(entries), [entries]);
   const visibleEntries = useMemo(
     () => filterAndSortRules(entries, query, sort, category),
     [entries, query, sort, category],
   );
+  const [limit, setLimit] = useState(() => {
+    const idx = selectedId ? visibleEntries.findIndex(e => e.rule.id === selectedId) : -1;
+    return idx >= RULE_PAGE_SIZE
+      ? Math.min(visibleEntries.length, Math.ceil((idx + 1) / RULE_PAGE_SIZE) * RULE_PAGE_SIZE)
+      : RULE_PAGE_SIZE;
+  });
+  const listRef = useRef<HTMLUListElement>(null);
+  const scrollToId = useRef<string | null>(selectedId);
+  const prevSelectedId = useRef<string | null>(selectedId);
+  if (prevSelectedId.current !== selectedId) {
+    prevSelectedId.current = selectedId;
+    scrollToId.current = selectedId;
+  }
+
+  useLayoutEffect(() => {
+    const targetId = scrollToId.current;
+    if (!targetId) {
+      return;
+    }
+    const idx = visibleEntries.findIndex(e => e.rule.id === targetId);
+    if (idx < 0) {
+      scrollToId.current = null;
+      return;
+    }
+    if (idx >= limit) {
+      setLimit(
+        Math.min(visibleEntries.length, Math.ceil((idx + 1) / RULE_PAGE_SIZE) * RULE_PAGE_SIZE),
+      );
+      return;
+    }
+    scrollToId.current = null;
+    listRef.current?.querySelector<HTMLElement>('.fm-item-row.selected')?.scrollIntoView({
+      block: 'nearest',
+    });
+  }, [selectedId, limit, visibleEntries]);
+
   const shown = visibleEntries.slice(0, limit);
 
   const pillDefs: [RuleCategoryFilter, string, number, boolean?][] = [
@@ -192,6 +228,7 @@ const RuleListPane = memo(function RuleListPane({
       </div>
 
       <ul
+        ref={listRef}
         class="fm-item-list"
         onScroll={e => {
           if (limit >= visibleEntries.length) {
@@ -443,26 +480,21 @@ export function FiltersModal({
     [propSiteLabels, openLots],
   );
 
-  const [selectedId, setSelectedId] = useState<string | null>(() => {
-    if (initialLot || createNew) {
-      return null;
-    }
-    if (initialRuleId && rules.some(r => r.id === initialRuleId)) {
-      return initialRuleId;
-    }
-    return rules[0]?.id ?? null;
-  });
+  const [initialRule] = useState(() =>
+    resolveInitialRule(rules, {
+      initialRuleId,
+      lastRuleId: untracked(() => getSetting(KEYS.lastFilter)),
+      createNew,
+      hasInitialLot: Boolean(initialLot),
+    }),
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(() => initialRule?.id ?? null);
   const [sourceLot, setSourceLot] = useState<Lot | null>(() => initialLot ?? null);
   const [draft, setDraft] = useState<RuleDraft>(() => {
     if (initialLot) {
       return draftFromLot(initialLot, customCategories, details, siteLabels);
     }
-    if (createNew) {
-      return EMPTY_DRAFT;
-    }
-    const initial =
-      (initialRuleId ? rules.find(r => r.id === initialRuleId) : undefined) ?? rules[0];
-    return initial ? draftFromRule(initial) : EMPTY_DRAFT;
+    return initialRule ? draftFromRule(initialRule) : EMPTY_DRAFT;
   });
   const [previewDraft, setPreviewDraft] = useState<RuleDraft>(draft);
   const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -497,6 +529,12 @@ export function FiltersModal({
     selectedId === null ? null : (entries.find(e => e.rule.id === selectedId) ?? null);
   const selectedRule = selectedEntry?.rule ?? null;
   const isNew = selectedRule === null;
+
+  useEffect(() => {
+    if (selectedRule && untracked(() => getSetting(KEYS.lastFilter)) !== selectedRule.id) {
+      setSetting(KEYS.lastFilter, selectedRule.id);
+    }
+  }, [selectedRule?.id]);
 
   const suggestionIndex = useMemo(
     () => buildFilterSuggestionIndex(openLots, customCategories, details, siteLabels),
@@ -559,6 +597,9 @@ export function FiltersModal({
         return;
       }
       const found = rulesById.get(id);
+      if (found) {
+        setSetting(KEYS.lastFilter, found.id);
+      }
       commitDraftImmediate(found ? draftFromRule(found) : EMPTY_DRAFT);
     },
     [rulesById, commitDraftImmediate],
@@ -592,6 +633,7 @@ export function FiltersModal({
     if (isNew) {
       setRules([...rules, nextRule]);
       setSelectedId(nextRule.id);
+      setSetting(KEYS.lastFilter, nextRule.id);
       setSourceLot(null);
       commitDraftImmediate(draftFromRule(nextRule));
       toast('good', 'Filter added');
@@ -608,9 +650,13 @@ export function FiltersModal({
       setRules(next);
       if (selectedId === rule.id) {
         const fallback = next[0];
-        setSelectedId(fallback ? fallback.id : null);
+        const nextId = fallback ? fallback.id : null;
+        setSelectedId(nextId);
+        setSetting(KEYS.lastFilter, nextId);
         setSourceLot(null);
         commitDraftImmediate(fallback ? draftFromRule(fallback) : EMPTY_DRAFT);
+      } else if (untracked(() => getSetting(KEYS.lastFilter)) === rule.id) {
+        setSetting(KEYS.lastFilter, null);
       }
     },
     [rules, setRules, selectedId, commitDraftImmediate],
