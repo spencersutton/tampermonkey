@@ -627,6 +627,36 @@ describe('/api/lot-info', () => {
     expect((await edit({ lotId: 1, title: '   ', brand: null })).status).toBe(400);
     expect((await edit({ lotId: 999, title: 'Missing', brand: null })).status).toBe(404);
   });
+
+  test('direct SQL updates to lot_details.brand resolve brand_id even when brand_manual is true', async () => {
+    const { store } = await setup();
+    await store.replaceAll([lot(1, 'Trail Camera')]);
+    await store.saveLotDetail({ id: 1, brand: null });
+
+    // Setting brand + brand_manual = true directly in lot_details resolves brand_id immediately.
+    const seq1 = await store.seq();
+    await store.sql.unsafe(
+      `UPDATE lot_details SET brand = 'Muddy', brand_manual = TRUE WHERE lot_id = 1`,
+    );
+    expect((await store.lot(1))?.brand).toBe('Muddy');
+    expect(await store.seq()).toBeGreaterThan(seq1);
+    const dir1 = await store.brandDirectory();
+    expect(dir1.sources.find(s => s.source === 'Muddy')?.unresolved).toBe(0);
+
+    // Updating brand again on an already-manual row re-resolves to the new brand.
+    const seq2 = await store.seq();
+    await store.sql.unsafe(`UPDATE lot_details SET brand = 'Milwaukee' WHERE lot_id = 1`);
+    expect((await store.lot(1))?.brand).toBe('Milwaukee');
+    expect(await store.seq()).toBeGreaterThan(seq2);
+
+    // Clearing brand on a manual row clears brand_id and resets brand_manual.
+    await store.sql.unsafe(`UPDATE lot_details SET brand = NULL WHERE lot_id = 1`);
+    expect((await store.lot(1))?.brand).toBeNull();
+    const [row] = await store.sql.unsafe(
+      `SELECT brand_id, brand_manual FROM lot_details WHERE lot_id = 1`,
+    );
+    expect(row).toEqual({ brand_id: null, brand_manual: false });
+  });
 });
 
 describe('/api/history', () => {

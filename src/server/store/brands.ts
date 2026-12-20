@@ -48,9 +48,16 @@ export const BRAND_SCHEMA = [
      source_key TEXT := brand_key(NEW.brand);
      candidates BIGINT[];
    BEGIN
-     IF NEW.brand_manual THEN RETURN NEW; END IF;
+     IF NEW.brand_manual AND NEW.brand_id IS NOT NULL THEN
+       IF TG_OP = 'INSERT' OR NEW.brand_id IS DISTINCT FROM OLD.brand_id OR NEW.brand IS NOT DISTINCT FROM OLD.brand THEN
+         RETURN NEW;
+       END IF;
+     END IF;
      NEW.brand_id := NULL;
-     IF source_key IS NULL OR source_key IN ('', 'na', 'n/a', 'unknown', 'mixed') THEN RETURN NEW; END IF;
+     IF source_key IS NULL OR source_key IN ('', 'na', 'n/a', 'unknown', 'mixed') THEN
+       NEW.brand_manual := FALSE;
+       RETURN NEW;
+     END IF;
      IF EXISTS (SELECT FROM brand_rules WHERE brand_key(alias) = source_key) THEN
        SELECT array_agg(DISTINCT r.brand_id) INTO candidates
        FROM brand_rules r JOIN lots l ON l.id = NEW.lot_id
@@ -64,12 +71,17 @@ export const BRAND_SCHEMA = [
            ORDER BY t.manual DESC, CASE WHEN t.manual THEN t.at END DESC, t.brand IS NOT NULL DESC
            LIMIT 1
          ) ~* r.item_type_pattern);
-       IF cardinality(candidates) = 1 THEN NEW.brand_id := candidates[1]; END IF;
+       IF cardinality(candidates) = 1 THEN
+         NEW.brand_id := candidates[1];
+       ELSE
+         NEW.brand_manual := FALSE;
+       END IF;
        RETURN NEW;
      END IF;
      SELECT brand_id INTO NEW.brand_id FROM brand_aliases WHERE brand_key(alias) = source_key;
      IF FOUND THEN RETURN NEW; END IF;
      IF EXISTS (SELECT FROM brands WHERE brand_key(name) = source_key AND qualifier IS NOT NULL) THEN
+       NEW.brand_manual := FALSE;
        RETURN NEW;
      END IF;
      SELECT id INTO NEW.brand_id FROM brands WHERE brand_key(display_name) = source_key;
@@ -129,7 +141,7 @@ export const BRAND_SCHEMA = [
      RETURN NULL;
    END $$`,
   `CREATE OR REPLACE TRIGGER brand_identity_changed AFTER UPDATE ON lot_details
-   FOR EACH ROW WHEN (NEW.brand_id IS DISTINCT FROM OLD.brand_id) EXECUTE FUNCTION brand_identity_changed()`,
+   FOR EACH ROW WHEN (NEW.brand_id IS DISTINCT FROM OLD.brand_id OR NEW.brand IS DISTINCT FROM OLD.brand) EXECUTE FUNCTION brand_identity_changed()`,
   `CREATE OR REPLACE VIEW brand_review_view AS
    WITH grouped AS (
      SELECT min(d.brand) AS raw_brand, d.brand_id, count(*) FILTER (WHERE l.is_open) AS open_lots,
