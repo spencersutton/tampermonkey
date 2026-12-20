@@ -397,9 +397,19 @@ test('brand reputation uses exact normalized names and distinguishes unknown fro
     assert.ok(text(badge(brand)).startsWith(`${score}/5`));
   }
   assert.equal(text(badge('Apple Accessories')), 'N/A · Not rated');
-  setBrandRatings([{ name: '  RYOBI ', rating: 2 }]);
+  setBrandRatings([
+    { name: '  RYOBI ', rating: 2, notes: 'Home Depot house brand' },
+    { name: 'Unrated Note', rating: null, notes: 'Needs research' },
+  ]);
   assert.equal(text(badge('Ryobi')), '2/5 · Marketplace white-label');
+  assert.equal(badge('Ryobi').props.title, 'Home Depot house brand');
+  assert.equal(text(badge('Unrated Note')), 'N/A · Not rated');
+  assert.equal(badge('Unrated Note').props.title, 'Needs research');
   assert.equal(text(badge('DeWalt')), 'N/A · Not rated');
+  assert.equal(
+    badge('DeWalt').props.title,
+    'Edit DeWalt. Brand reputation: Not rated. Subjective estimate, not a product review.',
+  );
   for (const brand of [null, 'NA', 'N/A', 'Unknown', 'Mixed']) {
     assert.equal(badge(brand), undefined);
   }

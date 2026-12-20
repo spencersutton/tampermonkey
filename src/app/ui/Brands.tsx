@@ -5,7 +5,7 @@ import { brandLabels } from '../../shared/brandRatings';
 import { identityKey } from '../../shared/identity';
 import { brandSearchQuery, googleSearchUrl, modelSearchQuery } from '../logic/brands';
 import { DEFAULT_VIEW } from '../logic/viewState';
-import { brandRatings, lotBrands, lotModels } from '../server/catalog';
+import { brandNotes, brandRatings, lotBrands, lotModels } from '../server/catalog';
 import { openHandler } from './dom';
 import { Icon } from './icons';
 import {
@@ -85,7 +85,9 @@ export function BrandModelList({
     return null;
   }
   const { query, href } = googleSearchUrl(brand, model);
-  const score = brand ? brandRatings.value.get(identityKey(brand)) : undefined;
+  const key = brand ? identityKey(brand) : null;
+  const score = key ? brandRatings.value.get(key) : undefined;
+  const note = key ? brandNotes.value.get(key) : undefined;
   const label = score ? brandLabels[score] : 'Not rated';
   const googleLink = (
     <a
@@ -113,7 +115,10 @@ export function BrandModelList({
                 rel="noopener"
                 aria-label={`Edit ${brand} · ${label} (opens in a new tab)`}
                 data-score={score}
-                title={`Edit ${brand}. Brand reputation: ${label}. Subjective estimate, not a product review.`}
+                title={
+                  note ??
+                  `Edit ${brand}. Brand reputation: ${label}. Subjective estimate, not a product review.`
+                }
               >
                 {score ? `${score}/5` : 'N/A'}
                 <span> · {label}</span>

@@ -1045,8 +1045,9 @@ function Profile({ brand, save }: { brand: Brand; save: Save }) {
       </label>
       <label class="field">
         Notes
-        <input
+        <textarea
           value={notes}
+          rows={3}
           maxLength={4000}
           placeholder="Type / origin · channel · caveat"
           onInput={event => setNotes(event.currentTarget.value)}

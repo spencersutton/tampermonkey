@@ -16,8 +16,8 @@ export interface Detail {
 
 export class DetailStore extends ClosedStore {
   async brandRatings(): Promise<BrandRating[]> {
-    return this.all<BrandRating>(`SELECT display_name AS name, rating FROM brands b
-      WHERE rating IS NOT NULL AND NOT EXISTS (
+    return this.all<BrandRating>(`SELECT display_name AS name, rating, notes FROM brands b
+      WHERE (rating IS NOT NULL OR notes IS NOT NULL) AND NOT EXISTS (
         SELECT FROM brand_rules WHERE brand_key(alias) = brand_key(b.display_name)
       ) AND NOT EXISTS (
         SELECT FROM brands q WHERE q.qualifier IS NOT NULL AND brand_key(q.name) = brand_key(b.display_name)

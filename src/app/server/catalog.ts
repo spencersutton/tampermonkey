@@ -6,7 +6,7 @@
 import { batch, signal, type Signal } from '@preact/signals';
 
 import type { Attrs } from '../../shared/attrs';
-import type { BrandRating } from '../../shared/brandRatings';
+import type { BrandRating, brandLabels } from '../../shared/brandRatings';
 import { identityKey } from '../../shared/identity';
 import { parseLotDescription, type LotMetadata } from '../../shared/lot';
 import { within } from '../../shared/time';
@@ -33,14 +33,28 @@ export const loaded = signal(false);
  * detail updates change it in place and bump `rev`.
  */
 export const lots = signal(new Map<number, Lot>());
-export const brandRatings = signal(new Map<string, BrandRating['rating']>());
+export const brandRatings = signal(new Map<string, keyof typeof brandLabels>());
+export const brandNotes = signal(new Map<string, string>());
 let brandRatingRows: BrandRating[] = [];
 
 export const getBrandRatingRows = () => brandRatingRows;
 
 export function setBrandRatings(rows: BrandRating[]) {
   brandRatingRows = rows;
-  brandRatings.value = new Map(rows.map(({ name, rating }) => [identityKey(name), rating]));
+  const ratings = new Map<string, keyof typeof brandLabels>();
+  const notes = new Map<string, string>();
+  for (const { name, rating, notes: note } of rows) {
+    const key = identityKey(name);
+    if (rating != null) {
+      ratings.set(key, rating);
+    }
+    const trimmed = note?.trim();
+    if (trimmed) {
+      notes.set(key, trimmed);
+    }
+  }
+  brandRatings.value = ratings;
+  brandNotes.value = notes;
 }
 
 /** Bumps on every in-place lot update; read it (or getLot) to follow live prices. */

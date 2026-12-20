@@ -8,5 +8,6 @@ export const brandLabels = {
 
 export interface BrandRating {
   name: string;
-  rating: keyof typeof brandLabels;
+  rating: keyof typeof brandLabels | null;
+  notes?: string | null;
 }

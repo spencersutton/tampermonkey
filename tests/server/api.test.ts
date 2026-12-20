@@ -29,7 +29,7 @@ test('brand management protects edits, preserves original spellings and respects
   const rate = { action: 'rate', target, rating: 4, notes: 'Reliable' };
   expect((await edit(rate)).status).toBe(200);
   expect((await edit({ ...rate, rating: 6 })).status).toBe(400);
-  expect(await store.brandRatings()).toEqual([{ name: 'Acme', rating: 4 }]);
+  expect(await store.brandRatings()).toEqual([{ name: 'Acme', rating: 4, notes: 'Reliable' }]);
   const pin = { action: 'pin', source, target, lotIds: [2] };
   expect((await edit({ ...pin, source: 'Other' })).status).toBe(400);
   expect((await edit({ ...pin, lotIds: [] })).status).toBe(400);
@@ -149,14 +149,16 @@ test('/api/brand-ratings reflects database edits without overwriting them on imp
   ]);
   await store.sql`UPDATE brands SET rating = 4, notes = 'keep'`;
   await store.saveLotDetail({ id: 3, brand: 'test brand' });
-  expect(await ratings()).toEqual([{ name: 'Test Brand', rating: 4 }]);
+  expect(await ratings()).toEqual([{ name: 'Test Brand', rating: 4, notes: 'keep' }]);
   expect(await store.sql`SELECT notes, rated_at IS NOT NULL AS stamped FROM brands`).toEqual([
     { notes: 'keep', stamped: true },
   ]);
   await expect(store.sql`UPDATE brands SET rating = 6`).rejects.toThrow();
   await store.sql`UPDATE brands SET rating = NULL`;
-  expect(await ratings()).toEqual([]);
+  expect(await ratings()).toEqual([{ name: 'Test Brand', rating: null, notes: 'keep' }]);
   expect(await store.sql`SELECT rated_at FROM brands`).toEqual([{ rated_at: null }]);
+  await store.sql`UPDATE brands SET notes = NULL`;
+  expect(await ratings()).toEqual([]);
 });
 
 test('aliases resolve existing and incoming lots without rewriting the original brand', async () => {

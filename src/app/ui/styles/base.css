@@ -215,19 +215,34 @@ h3 {
 .sort,
 .field input,
 .field select,
+.field textarea,
 .add-filter {
-  height: 38px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper);
-  padding: 0 10px;
   min-width: 0;
+}
+
+.search,
+.sort,
+.field input,
+.field select,
+.add-filter {
+  height: 38px;
+  padding: 0 10px;
+}
+
+.field textarea {
+  padding: 6px 10px;
+  line-height: 1.4;
+  resize: vertical;
 }
 
 .search:focus,
 .sort:focus,
 .field input:focus,
-.field select:focus {
+.field select:focus,
+.field textarea:focus {
   outline: 2px solid var(--primary);
   outline-offset: -1px;
 }
@@ -243,7 +258,8 @@ h3 {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   color: var(--text);
   font-size: 14px;
   width: 100%;

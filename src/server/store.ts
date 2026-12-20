@@ -68,7 +68,11 @@ export class Store extends ItemTypeStore {
         : '';
     }
     if (this.truncateSql) {
-      await this.sql.unsafe(this.truncateSql);
+      const truncateSql = this.truncateSql;
+      await this.tx(async tx => {
+        await this.run("SELECT set_config('tlx.skip_settings_rev_trg', '1', true)", [], tx);
+        await tx.unsafe(truncateSql);
+      });
     }
     this.resetCaches();
   }
