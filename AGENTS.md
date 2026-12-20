@@ -26,6 +26,12 @@ committing.
   (web + server), and `npm run build`. The tracked `.githooks/pre-commit`
   (enabled by `npm install` via `core.hooksPath`) runs typecheck, lint and
   `npm test`, so commits need Postgres running.
+- Don't run the full `npm test` suite repeatedly while iterating: run only
+  targeted test files (`node --test tests/<file>.test.mjs` or
+  `bun test tests/server/<file>.test.ts`) plus `npm run typecheck` /
+  `npm run lint` while developing, and let `.githooks/pre-commit` run the full
+  suite once at commit time (don't run `npm test` manually right before
+  committing when the hook is about to run it again).
 - For explicitly quick, narrowly scoped fixes, follow
   `.agents/skills/quick-fix/SKILL.md`: validate the changed behavior with
   focused checks and don't start unrelated services or run unrelated suites.
