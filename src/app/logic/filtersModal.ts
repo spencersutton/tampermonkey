@@ -19,7 +19,7 @@ import type { CustomCategory } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { collator } from '../../shared/sortKey';
-import { categoryOf } from './categoryTree';
+import { categoryOf, categoryPath, siteCategoryLabels } from './categoryTree';
 import { itemIdentity } from './lotDetails';
 import { lotFilterTarget } from './rows';
 
@@ -81,6 +81,7 @@ export function draftFromLot(
   lot: Lot,
   customCategories: CustomCategory[],
   details?: ItemDetails,
+  siteLabels?: ReadonlyMap<string, string>,
 ): RuleDraft {
   const { brand, model } = itemIdentity(lot, details);
   const b = brand?.trim() ?? '';
@@ -97,7 +98,7 @@ export function draftFromLot(
   if (b) {
     return { ...EMPTY_DRAFT, brand: b };
   }
-  const cat = categoryOf(lot, customCategories);
+  const cat = categoryOf(lot, customCategories, siteLabels);
   return { ...EMPTY_DRAFT, category: cat.label, lotId: String(lot.id) };
 }
 
@@ -219,9 +220,18 @@ export function buildRuleEntries(
   precomputedCounts?: ReadonlyMap<string, number>,
 ): FilterRuleEntry[] {
   const byLotId = new Map(openLots.map(l => [l.id, l]));
+  const siteLabels = precomputedCounts ? undefined : siteCategoryLabels(openLots);
   const targets = precomputedCounts
     ? null
-    : openLots.map(lot => lotFilterTarget(lot, categoryOf(lot, customCategories), details));
+    : openLots.map(lot =>
+        lotFilterTarget(
+          lot,
+          categoryOf(lot, customCategories, siteLabels),
+          details,
+          customCategories,
+          siteLabels,
+        ),
+      );
   return rules.map((rule, index) => {
     const compiled = compileFilterRule(rule, index);
     let count = precomputedCounts?.get(rule.id);
@@ -388,9 +398,19 @@ export function matchingLotsForDraft(
   if (!compiled.valid) {
     return null;
   }
+  const siteLabels = siteCategoryLabels(openLots);
   return openLots
     .filter(lot =>
-      filterRuleMatches(compiled, lotFilterTarget(lot, categoryOf(lot, customCategories), details)),
+      filterRuleMatches(
+        compiled,
+        lotFilterTarget(
+          lot,
+          categoryOf(lot, customCategories, siteLabels),
+          details,
+          customCategories,
+          siteLabels,
+        ),
+      ),
     )
     .toSorted((a, b) => endsAtMs(a) - endsAtMs(b) || a.id - b.id);
 }
@@ -418,10 +438,12 @@ export function collectFilterSuggestions(
   const categories = new Set<string>();
   const locations = new Set<string>();
   const wantBrand = normFilterValue(selectedBrand);
+  const siteLabels = siteCategoryLabels(openLots);
 
   for (const cat of customCategories) {
-    if (cat.name.trim()) {
-      categories.add(cat.name.trim());
+    const path = categoryPath(cat, customCategories, siteLabels);
+    if (path) {
+      categories.add(path);
     }
   }
 

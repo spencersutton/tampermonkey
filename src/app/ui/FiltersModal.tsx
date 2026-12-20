@@ -14,7 +14,7 @@ import {
 import * as format from '../../shared/format';
 import { KEYS, lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
-import { categoryOf } from '../logic/categoryTree';
+import { categoryOf, siteCategoryLabels } from '../logic/categoryTree';
 import {
   buildRuleEntries,
   collectFilterSuggestions,
@@ -123,6 +123,7 @@ export function FiltersModal({
   const customCategories = getSetting(KEYS.customCategories);
   const details = searchDetails.value;
   const now = clock(EVERY_30_SECONDS);
+  const siteLabels = useMemo(() => siteCategoryLabels(openLots), [openLots]);
 
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<RuleSort>('matches');
@@ -141,7 +142,7 @@ export function FiltersModal({
   const [sourceLot, setSourceLot] = useState<Lot | null>(() => initialLot ?? null);
   const [draft, setDraft] = useState<RuleDraft>(() => {
     if (initialLot) {
-      return draftFromLot(initialLot, customCategories, details);
+      return draftFromLot(initialLot, customCategories, details, siteLabels);
     }
     if (createNew) {
       return EMPTY_DRAFT;
@@ -263,7 +264,7 @@ export function FiltersModal({
       return null;
     }
     const { brand, model } = itemIdentity(sourceLot, details);
-    const cat = categoryOf(sourceLot, customCategories);
+    const cat = categoryOf(sourceLot, customCategories, siteLabels);
     return {
       brand: brand?.trim() ?? '',
       model: model?.trim() ?? '',
@@ -273,7 +274,7 @@ export function FiltersModal({
       location: sourceLot.location.name.trim(),
       lotId: String(sourceLot.id),
     };
-  }, [sourceLot, details, customCategories]);
+  }, [sourceLot, details, customCategories, siteLabels]);
 
   const toggleSeed = (key: keyof NonNullable<typeof sourceSeed>) => {
     if (!sourceSeed) {
@@ -348,7 +349,7 @@ export function FiltersModal({
           {previewLots.slice(0, previewLimit).map(lot => {
             const img = lot.images[0]?.image_thumb;
             const { brand, model } = itemIdentity(lot, details);
-            const cat = categoryOf(lot, customCategories);
+            const cat = categoryOf(lot, customCategories, siteLabels);
             const time = timeLabel(endsAtMs(lot), now);
             return (
               <li key={lot.id} class="fm-lot-row">

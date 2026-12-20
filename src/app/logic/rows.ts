@@ -14,7 +14,7 @@ import {
 import type { CustomCategory } from '../../shared/keys';
 import type { ItemDetails } from '../../shared/names';
 import { pastPrice } from './catalog';
-import { categoryOf } from './categoryTree';
+import { categoryMatchKeys, categoryOf } from './categoryTree';
 import { itemDescription, itemIdentity } from './lotDetails';
 import { memoLast } from './util';
 
@@ -38,6 +38,7 @@ export interface Exclusions {
   filterOn: boolean;
   removeFiltered: boolean;
   customCategories: CustomCategory[];
+  siteLabels?: ReadonlyMap<string, string> | undefined;
 }
 
 /** Build the unified filter target for a lot, respecting detail caches and custom categories. */
@@ -45,6 +46,8 @@ export function lotFilterTarget(
   lot: Lot,
   category: Lot['category'],
   details?: ItemDetails,
+  customCategories: CustomCategory[] = [],
+  siteLabels?: ReadonlyMap<string, string>,
 ): FilterTarget {
   const { brand, model } = itemIdentity(lot, details);
   return {
@@ -57,6 +60,7 @@ export function lotFilterTarget(
     condition: lot.condition.display_name,
     categoryValue: category.value,
     categoryLabel: category.label,
+    categories: categoryMatchKeys(lot, customCategories, siteLabels),
     siteCategoryValue: lot.category.value,
     siteCategoryLabel: lot.category.label,
     location: lot.location.name,
@@ -74,11 +78,16 @@ export function matchedRulesForLot(
   category: Lot['category'],
   filters: readonly FilterRule[],
   details?: ItemDetails,
+  customCategories: CustomCategory[] = [],
+  siteLabels?: ReadonlyMap<string, string>,
 ): FilterRule[] {
   if (!filters.length) {
     return [];
   }
-  return matchingFilterRules(compiledFilters(filters), lotFilterTarget(lot, category, details));
+  return matchingFilterRules(
+    compiledFilters(filters),
+    lotFilterTarget(lot, category, details, customCategories, siteLabels),
+  );
 }
 
 /** Build the grid row for a lot: pickup/transfer cost, total, % of retail, and unified filter match. */
@@ -96,12 +105,12 @@ export function makeRow(lot: Lot, pickup: string, ex: Exclusions, details?: Item
   const past = pastPrice(lot);
   const pastPct =
     past && past.median > 0 ? Math.round((lot.current_price / past.median) * 100) / 100 : null;
-  const category = categoryOf(lot, ex.customCategories);
+  const category = categoryOf(lot, ex.customCategories, ex.siteLabels);
   let matchedRule: FilterRule | null = null;
   if (ex.filterOn && ex.filters.length) {
     matchedRule = firstMatchingFilterRule(
       compiledFilters(ex.filters),
-      lotFilterTarget(lot, category, details),
+      lotFilterTarget(lot, category, details, ex.customCategories, ex.siteLabels),
     );
   }
   return {

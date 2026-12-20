@@ -54,6 +54,7 @@ export interface FilterTarget {
   condition?: Nullable<string> | undefined;
   categoryValue?: Nullable<string> | undefined;
   categoryLabel?: Nullable<string> | undefined;
+  categories?: readonly string[] | undefined;
   siteCategoryValue?: Nullable<string> | undefined;
   siteCategoryLabel?: Nullable<string> | undefined;
   location?: Nullable<string> | undefined;
@@ -355,11 +356,12 @@ export function filterRuleMatches(compiled: CompiledFilterRule, target: FilterTa
   }
   if (compiled.category !== null) {
     const want = compiled.category;
-    const ok =
-      normFilterValue(target.categoryValue) === want ||
-      normFilterValue(target.categoryLabel) === want ||
-      normFilterValue(target.siteCategoryValue) === want ||
-      normFilterValue(target.siteCategoryLabel) === want;
+    const ok = target.categories
+      ? target.categories.some(c => normFilterValue(c) === want)
+      : normFilterValue(target.categoryValue) === want ||
+        normFilterValue(target.categoryLabel) === want ||
+        normFilterValue(target.siteCategoryValue) === want ||
+        normFilterValue(target.siteCategoryLabel) === want;
     if (!ok) {
       return false;
     }

@@ -6,6 +6,7 @@ import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { buildVocabulary, correctQuery } from '../../shared/search';
 import { collator } from '../../shared/sortKey';
+import { siteCategoryLabels } from './categoryTree';
 import { emptyCounts, tallyRow, type FacetCounts } from './facets';
 import { docOf, itemIdentity } from './lotDetails';
 import { makePredicates, type Dim } from './predicates';
@@ -37,9 +38,12 @@ export function computeView(
   filteredRuleId: string | null = null,
   includeExcluded = false,
 ): ViewResult {
+  const lotList = Array.isArray(lots) ? lots : [...lots];
+  const siteLabels = ex.siteLabels ?? siteCategoryLabels(lotList);
+  const exWithLabels = ex.siteLabels ? ex : { ...ex, siteLabels };
   const matchCounts = new Map(ex.filters.map(r => [r.id, 0]));
   const compiled = compiledFilters(ex.filters);
-  const rowRules = filteredOnly ? { ...ex, filterOn: true } : ex;
+  const rowRules = filteredOnly ? { ...exWithLabels, filterOn: true } : exWithLabels;
   const hasSearch = Boolean(view.search.trim());
   const hasFilters = activeFilterCount(view) > 0;
   const hasScope = hasFilters || filteredOnly;
@@ -53,14 +57,17 @@ export function computeView(
   let open = 0;
   let removed = 0;
   let matchedTotal = 0;
-  for (const lot of lots) {
+  for (const lot of lotList) {
     if (endsAtMs(lot) <= now) {
       continue;
     }
     open++;
     const row = makeRow(lot, pickup, rowRules, details);
     const matches = ex.filters.length
-      ? matchingFilterRules(compiled, lotFilterTarget(lot, row.category, details))
+      ? matchingFilterRules(
+          compiled,
+          lotFilterTarget(lot, row.category, details, ex.customCategories, siteLabels),
+        )
       : [];
     if (matches.length) {
       matchedTotal++;
