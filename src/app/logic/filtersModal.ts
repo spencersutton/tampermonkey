@@ -77,6 +77,34 @@ export function draftFromRule(rule: FilterRule): RuleDraft {
   };
 }
 
+/** Pick which saved filter rule should be initially selected when opening the Filters modal. */
+export function resolveInitialRule(
+  rules: readonly FilterRule[],
+  opts: {
+    initialRuleId?: string | undefined;
+    lastRuleId?: string | null | undefined;
+    createNew?: boolean | undefined;
+    hasInitialLot?: boolean | undefined;
+  },
+): FilterRule | null {
+  if (opts.hasInitialLot || opts.createNew) {
+    return null;
+  }
+  if (opts.initialRuleId) {
+    const explicit = rules.find(r => r.id === opts.initialRuleId);
+    if (explicit) {
+      return explicit;
+    }
+  }
+  if (opts.lastRuleId) {
+    const remembered = rules.find(r => r.id === opts.lastRuleId);
+    if (remembered) {
+      return remembered;
+    }
+  }
+  return rules[0] ?? null;
+}
+
 /** Seed a new draft from a lot (pre-selecting brand + model when known, else itemType, else lotId). */
 export function draftFromLot(
   lot: Lot,

@@ -19,6 +19,7 @@ export const DEFAULTS = {
   [KEYS.accountPickup]: null as { id: number | null; name: string | null; at: number } | null,
   [KEYS.customCategories]: [] as CustomCategory[],
   [KEYS.lastCategory]: null as string | null,
+  [KEYS.lastFilter]: null as string | null,
   [KEYS.titleLines]: DEFAULT_TITLE_LINES,
   [KEYS.recentSearches]: [] as string[],
   [KEYS.alertsEnabled]: false,

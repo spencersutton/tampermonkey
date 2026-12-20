@@ -64,6 +64,7 @@ beforeEach(() => {
   applySetting(KEYS.filterOn, true);
   applySetting(KEYS.removeFiltered, true);
   applySetting(KEYS.customCategories, []);
+  applySetting(KEYS.lastFilter, null);
   lots.value = new Map([
     [1, lot(1, 'Cordless drill', { itemType: 'drill' })],
     [2, lot(2, 'Garden rake', { itemType: 'rake' })],
@@ -1182,4 +1183,201 @@ test('category filters match nested custom categories by leaf name, full path, o
   const suggestions = collectFilterSuggestions(openLots, customCategories);
   assert.ok(suggestions.categories.includes('Home Improvement › Lighting & Fans › Ceiling Fans'));
   assert.ok(suggestions.categories.includes('Home Improvement › Lighting & Fans'));
+});
+
+test('resolveInitialRule prefers explicit ruleId, then remembered lastRuleId, then first rule', async () => {
+  const { resolveInitialRule } = await vite.ssrLoadModule('/src/app/logic/filtersModal.ts');
+  const rules = [
+    { id: 'r1', title: 'drill' },
+    { id: 'r2', title: 'saw' },
+    { id: 'r3', title: 'rake' },
+  ];
+
+  assert.equal(resolveInitialRule(rules, { createNew: true, lastRuleId: 'r2' }), null);
+  assert.equal(resolveInitialRule(rules, { hasInitialLot: true, lastRuleId: 'r2' }), null);
+  assert.equal(resolveInitialRule(rules, { initialRuleId: 'r3', lastRuleId: 'r2' })?.id, 'r3');
+  assert.equal(resolveInitialRule(rules, { initialRuleId: 'missing', lastRuleId: 'r2' })?.id, 'r2');
+  assert.equal(resolveInitialRule(rules, { lastRuleId: 'r2' })?.id, 'r2');
+  assert.equal(resolveInitialRule(rules, { lastRuleId: 'deleted' })?.id, 'r1');
+  assert.equal(resolveInitialRule(rules, { lastRuleId: null })?.id, 'r1');
+  assert.equal(resolveInitialRule([], { lastRuleId: 'r2' }), null);
+});
+
+test('FiltersModal remembers the last open filter across close/reopen, create, delete, and pagination', async t => {
+  const { FiltersModal } = await vite.ssrLoadModule('/src/app/ui/FiltersModal.tsx');
+  const { getSetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
+
+  const scrolled = [];
+  class FakeNode {
+    childNodes = [];
+    parentNode = null;
+    attrs = new Map();
+    listeners = new Map();
+    className = '';
+    value = '';
+    checked = false;
+    onclick = null;
+    oninput = null;
+    onsubmit = null;
+    isConnected = true;
+    constructor(tag = '') {
+      this.tagName = tag.toUpperCase();
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null;
+    }
+    get firstElementChild() {
+      return this.childNodes.find(c => c.nodeType !== 3) ?? null;
+    }
+    get textContent() {
+      return this.childNodes.map(c => (c.nodeType === 3 ? c.data : c.textContent)).join('');
+    }
+    insertBefore(child, before) {
+      child.parentNode?.removeChild(child);
+      const i = before ? this.childNodes.indexOf(before) : -1;
+      this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, child);
+      child.parentNode = this;
+    }
+    removeChild(child) {
+      const i = this.childNodes.indexOf(child);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      child.parentNode = null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+      if (k === 'class') this.className = '';
+    }
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+    showModal() {}
+    close() {}
+    focus() {}
+    scrollIntoView(opts) {
+      scrolled.push({ text: this.textContent, opts });
+    }
+    querySelector(sel) {
+      if (sel === '[autofocus]') return null;
+      if (sel === '.fm-item-row.selected') {
+        return (
+          findAll(
+            this,
+            n => n.className.includes('fm-item-row') && n.className.includes('selected'),
+          )[0] ?? null
+        );
+      }
+      return null;
+    }
+  }
+
+  const findAll = (node, pred) => {
+    if (!node || node.nodeType === 3) return [];
+    return [...(pred(node) ? [node] : []), ...node.childNodes.flatMap(c => findAll(c, pred))];
+  };
+
+  const prevDoc = globalThis.document;
+  const prevHTMLElement = globalThis.HTMLElement;
+  const prevDebounce = options.debounceRendering;
+  const makeEl = tag => new FakeNode(tag);
+  globalThis.HTMLElement = FakeNode;
+  globalThis.document = {
+    activeElement: null,
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode(data) {
+      return { nodeType: 3, data: String(data), parentNode: null };
+    },
+  };
+  options.debounceRendering = fn => fn();
+  t.mock.method(globalThis, 'setTimeout', () => 0);
+
+  const root = new FakeNode('div');
+  t.after(() => {
+    mount(null, root);
+    globalThis.document = prevDoc;
+    globalThis.HTMLElement = prevHTMLElement;
+    options.debounceRendering = prevDebounce;
+  });
+
+  const openLotsList = [...lots.peek().values()];
+  const baseProps = () => ({
+    openLots: openLotsList,
+    matchCounts: gridView.value.matchCounts,
+    matchedTotal: gridView.value.matchedTotal,
+    onClose() {},
+  });
+  const selectedRowText = () =>
+    findAll(root, n => n.className.includes('fm-item-row') && n.className.includes('selected'))[0]
+      ?.textContent ?? null;
+  const titleInput = () =>
+    findAll(root, n => n.tagName === 'INPUT' && n.attrs.get('placeholder')?.includes('batter'))[0];
+
+  // Open modal -> defaults to first rule (r-drill), then clicking r-saw remembers it.
+  mount(h(FiltersModal, baseProps()), root);
+  assert.match(selectedRowText(), /drill/);
+  assert.equal(titleInput().value, 'drill');
+
+  const sawBtn = findAll(
+    root,
+    n =>
+      n.tagName === 'BUTTON' && n.className === 'fm-item-select' && n.textContent.includes('saw'),
+  )[0];
+  assert.ok(sawBtn);
+  sawBtn.listeners.get('click').call(sawBtn, { type: 'click' });
+  assert.equal(getSetting(KEYS.lastFilter), 'r-saw');
+  assert.equal(titleInput().value, 'saw');
+
+  // Close and reopen -> r-saw is automatically selected.
+  mount(null, root);
+  mount(h(FiltersModal, baseProps()), root);
+  assert.match(selectedRowText(), /saw/);
+  assert.equal(titleInput().value, 'saw');
+
+  // Opening with createNew: true and closing without saving keeps r-saw remembered.
+  mount(null, root);
+  mount(h(FiltersModal, { ...baseProps(), createNew: true }), root);
+  assert.equal(selectedRowText(), null);
+  assert.equal(titleInput().value, '');
+  assert.equal(getSetting(KEYS.lastFilter), 'r-saw');
+
+  // Submitting a new filter remembers the newly added rule.
+  const input = titleInput();
+  input.value = 'hammer';
+  input.listeners.get('input').call(input, { type: 'input', currentTarget: input });
+  const form = findAll(root, n => n.tagName === 'FORM')[0];
+  form.listeners.get('submit').call(form, { type: 'submit', preventDefault() {} });
+  const added = getSetting(KEYS.filters).find(r => r.title === 'hammer');
+  assert.ok(added);
+  assert.equal(getSetting(KEYS.lastFilter), added.id);
+
+  // Reopening picks the newly added rule; deleting it falls back to r-drill and updates lastFilter.
+  mount(null, root);
+  mount(h(FiltersModal, baseProps()), root);
+  assert.equal(titleInput().value, 'hammer');
+  const deleteBtn = findAll(
+    root,
+    n => n.tagName === 'BUTTON' && n.className.includes('fm-btn-danger'),
+  )[0];
+  deleteBtn.listeners.get('click').call(deleteBtn, { type: 'click' });
+  assert.equal(getSetting(KEYS.lastFilter), 'r-drill');
+
+  // A remembered rule beyond the first 100-item page still renders selected and scrolls into view.
+  mount(null, root);
+  const manyRules = Array.from({ length: 120 }, (_, i) => ({
+    id: `r-${String(i).padStart(3, '0')}`,
+    title: `word${String(i).padStart(3, '0')}`,
+  }));
+  applySetting(KEYS.filters, manyRules);
+  applySetting(KEYS.lastFilter, 'r-115');
+  scrolled.length = 0;
+  mount(h(FiltersModal, baseProps()), root);
+  assert.match(selectedRowText(), /word115/);
+  assert.ok(scrolled.some(s => s.text.includes('word115') && s.opts?.block === 'nearest'));
 });
