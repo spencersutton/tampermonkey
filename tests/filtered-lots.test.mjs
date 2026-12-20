@@ -1381,3 +1381,222 @@ test('FiltersModal remembers the last open filter across close/reopen, create, d
   assert.match(selectedRowText(), /word115/);
   assert.ok(scrolled.some(s => s.text.includes('word115') && s.opts?.block === 'nearest'));
 });
+
+test('FiltersModal auto-saves edits to existing filters without a Save changes button', async t => {
+  const { FiltersModal } = await vite.ssrLoadModule('/src/app/ui/FiltersModal.tsx');
+  const { getSetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
+
+  class FakeNode {
+    childNodes = [];
+    parentNode = null;
+    attrs = new Map();
+    listeners = new Map();
+    className = '';
+    value = '';
+    checked = false;
+    onclick = null;
+    oninput = null;
+    onchange = null;
+    onblur = null;
+    onsubmit = null;
+    isConnected = true;
+    constructor(tag = '') {
+      this.tagName = tag.toUpperCase();
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null;
+    }
+    get firstElementChild() {
+      return this.childNodes.find(c => c.nodeType !== 3) ?? null;
+    }
+    get textContent() {
+      return this.childNodes.map(c => (c.nodeType === 3 ? c.data : c.textContent)).join('');
+    }
+    insertBefore(child, before) {
+      child.parentNode?.removeChild(child);
+      const i = before ? this.childNodes.indexOf(before) : -1;
+      this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, child);
+      child.parentNode = this;
+    }
+    removeChild(child) {
+      const i = this.childNodes.indexOf(child);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      child.parentNode = null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+      if (k === 'class') this.className = '';
+    }
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+    showModal() {}
+    close() {}
+    focus() {}
+    scrollIntoView() {}
+    querySelector() {
+      return null;
+    }
+  }
+
+  const findAll = (node, pred) => {
+    if (!node || node.nodeType === 3) return [];
+    return [...(pred(node) ? [node] : []), ...node.childNodes.flatMap(c => findAll(c, pred))];
+  };
+
+  const pending = [];
+  let nextTimer = 1;
+  const prevDoc = globalThis.document;
+  const prevHTMLElement = globalThis.HTMLElement;
+  const prevDebounce = options.debounceRendering;
+  const makeEl = tag => new FakeNode(tag);
+  globalThis.HTMLElement = FakeNode;
+  globalThis.document = {
+    activeElement: null,
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode(data) {
+      return { nodeType: 3, data: String(data), parentNode: null };
+    },
+  };
+  options.debounceRendering = fn => fn();
+  t.mock.method(globalThis, 'setTimeout', (fn, delay) => {
+    const id = nextTimer++;
+    pending.push({ id, fn, delay, cleared: false });
+    return id;
+  });
+  t.mock.method(globalThis, 'clearTimeout', id => {
+    const entry = pending.find(p => p.id === id);
+    if (entry) {
+      entry.cleared = true;
+    }
+  });
+
+  const root = new FakeNode('div');
+  t.after(() => {
+    mount(null, root);
+    globalThis.document = prevDoc;
+    globalThis.HTMLElement = prevHTMLElement;
+    options.debounceRendering = prevDebounce;
+  });
+
+  let closedCount = 0;
+  const openLotsList = [...lots.peek().values()];
+  const renderModal = (extra = {}) =>
+    mount(
+      h(FiltersModal, {
+        openLots: openLotsList,
+        matchCounts: gridView.value.matchCounts,
+        matchedTotal: gridView.value.matchedTotal,
+        onClose: () => closedCount++,
+        ...extra,
+      }),
+      root,
+    );
+
+  const titleInput = () =>
+    findAll(root, n => n.tagName === 'INPUT' && n.attrs.get('placeholder')?.includes('batter'))[0];
+  const conditionSelect = () =>
+    findAll(root, n => n.tagName === 'SELECT' && n.textContent.includes('Any condition'))[0];
+  const buttonTexts = () =>
+    findAll(root, n => n.tagName === 'BUTTON').map(b => b.textContent.trim());
+  const footerText = () =>
+    findAll(root, n => n.className === 'fm-editor-footer')[0]?.textContent ?? '';
+  const flushTimers = () => {
+    for (const timer of pending.filter(p => !p.cleared)) {
+      timer.cleared = true;
+      timer.fn();
+    }
+  };
+
+  renderModal();
+  assert.ok(!buttonTexts().includes('Save changes'));
+  assert.match(footerText(), /Saves automatically/);
+
+  // Debounced typing saves automatically when the timer fires and preserves trailing spaces in the input.
+  const input = titleInput();
+  input.value = 'drill|driver ';
+  input.listeners.get('input').call(input, { type: 'input', currentTarget: input });
+  assert.equal(getSetting(KEYS.filters).find(r => r.id === 'r-drill')?.title, 'drill');
+  assert.match(footerText(), /Saving…/);
+  flushTimers();
+  assert.equal(getSetting(KEYS.filters).find(r => r.id === 'r-drill')?.title, 'drill|driver');
+  assert.equal(titleInput().value, 'drill|driver ');
+  assert.match(footerText(), /Saved/);
+
+  // Discrete select changes save immediately without waiting for timers.
+  const select = conditionSelect();
+  select.value = 'New';
+  select.listeners.get('change').call(select, { type: 'change', currentTarget: select });
+  assert.equal(getSetting(KEYS.filters).find(r => r.id === 'r-drill')?.condition, 'New');
+
+  // Invalid edits do not overwrite the saved rule and offer a Revert button.
+  input.value = '[broken';
+  input.listeners.get('input').call(input, { type: 'input', currentTarget: input });
+  flushTimers();
+  assert.equal(getSetting(KEYS.filters).find(r => r.id === 'r-drill')?.title, 'drill|driver');
+  assert.ok(buttonTexts().includes('Revert'));
+  const revertBtn = findAll(
+    root,
+    n => n.tagName === 'BUTTON' && n.textContent.trim() === 'Revert',
+  )[0];
+  revertBtn.listeners.get('click').call(revertBtn, { type: 'click' });
+  assert.equal(titleInput().value, 'drill|driver');
+
+  // Duplicate edits do not overwrite the saved rule either.
+  select.value = '';
+  select.listeners.get('change').call(select, { type: 'change', currentTarget: select });
+  input.value = 'saw';
+  input.listeners.get('input').call(input, { type: 'input', currentTarget: input });
+  flushTimers();
+  assert.equal(getSetting(KEYS.filters).find(r => r.id === 'r-drill')?.title, 'drill|driver');
+  assert.ok(buttonTexts().includes('Revert'));
+  const revertDup = findAll(
+    root,
+    n => n.tagName === 'BUTTON' && n.textContent.trim() === 'Revert',
+  )[0];
+  revertDup.listeners.get('click').call(revertDup, { type: 'click' });
+
+  // Switching rules flushes any pending debounced edit immediately.
+  input.value = 'cordless';
+  input.listeners.get('input').call(input, { type: 'input', currentTarget: input });
+  const sawBtn = findAll(
+    root,
+    n =>
+      n.tagName === 'BUTTON' && n.className === 'fm-item-select' && n.textContent.includes('saw'),
+  )[0];
+  sawBtn.listeners.get('click').call(sawBtn, { type: 'click' });
+  assert.equal(getSetting(KEYS.filters).find(r => r.id === 'r-drill')?.title, 'cordless');
+
+  // Closing the modal flushes a pending debounced edit immediately.
+  const sawInput = titleInput();
+  sawInput.value = 'miter saw';
+  sawInput.listeners.get('input').call(sawInput, { type: 'input', currentTarget: sawInput });
+  const closeBtn = findAll(
+    root,
+    n => n.tagName === 'BUTTON' && n.attrs.get('aria-label') === 'Close filters',
+  )[0];
+  closeBtn.listeners.get('click').call(closeBtn, { type: 'click' });
+  assert.equal(closedCount, 1);
+  assert.equal(getSetting(KEYS.filters).find(r => r.id === 'r-saw')?.title, 'miter saw');
+
+  // Creating a new filter still requires Add filter (never auto-saves mid-composition).
+  mount(null, root);
+  renderModal({ createNew: true });
+  assert.ok(buttonTexts().includes('Add filter'));
+  const newInput = titleInput();
+  newInput.value = 'wrench';
+  newInput.listeners.get('input').call(newInput, { type: 'input', currentTarget: newInput });
+  flushTimers();
+  assert.equal(
+    getSetting(KEYS.filters).find(r => r.title === 'wrench'),
+    undefined,
+  );
+});

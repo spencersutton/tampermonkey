@@ -53,6 +53,7 @@ import { openFilteredRule, openLot, searchDetails } from './state';
 const RULE_PAGE_SIZE = 100;
 const PREVIEW_PAGE_SIZE = 50;
 const PREVIEW_DEBOUNCE = Duration.from({ milliseconds: 120 });
+const SAVE_DEBOUNCE = Duration.from({ milliseconds: 400 });
 
 const parseRuleSort = (value: string): RuleSort => {
   if (value === 'fewest' || value === 'alpha' || value === 'newest') {
@@ -497,9 +498,77 @@ export function FiltersModal({
     return initialRule ? draftFromRule(initialRule) : EMPTY_DRAFT;
   });
   const [previewDraft, setPreviewDraft] = useState<RuleDraft>(draft);
+  const [justSaved, setJustSaved] = useState(false);
   const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pendingSave = useRef<{ ruleId: string; draft: RuleDraft } | null>(null);
 
-  useEffect(() => () => clearTimeout(previewTimer.current), []);
+  const persistExistingRule = useCallback((ruleId: string, nextDraft: RuleDraft) => {
+    if (draftError(nextDraft)) {
+      return false;
+    }
+    const currentRules = untracked(() => getSetting(KEYS.filters));
+    const saved = currentRules.find(r => r.id === ruleId);
+    if (!saved || !isDraftDirty(nextDraft, saved)) {
+      return false;
+    }
+    const nextRule = draftToRule(nextDraft, saved);
+    const sig = ruleSignature(nextRule);
+    if (currentRules.some(r => r.id !== saved.id && ruleSignature(r) === sig)) {
+      return false;
+    }
+    setSetting(
+      KEYS.filters,
+      currentRules.map(r => (r.id === saved.id ? nextRule : r)),
+    );
+    return true;
+  }, []);
+
+  const cancelAutoSave = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = undefined;
+    pendingSave.current = null;
+  }, []);
+
+  const flushAutoSave = useCallback(() => {
+    const pending = pendingSave.current;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = undefined;
+    pendingSave.current = null;
+    if (pending && persistExistingRule(pending.ruleId, pending.draft)) {
+      setJustSaved(true);
+    }
+  }, [persistExistingRule]);
+
+  const scheduleAutoSave = useCallback(
+    (ruleId: string, nextDraft: RuleDraft) => {
+      clearTimeout(saveTimer.current);
+      pendingSave.current = { ruleId, draft: nextDraft };
+      saveTimer.current = setTimeout(() => {
+        const pending = pendingSave.current;
+        saveTimer.current = undefined;
+        pendingSave.current = null;
+        if (pending && persistExistingRule(pending.ruleId, pending.draft)) {
+          setJustSaved(true);
+        }
+      }, ms(SAVE_DEBOUNCE));
+    },
+    [persistExistingRule],
+  );
+
+  useEffect(
+    () => () => {
+      clearTimeout(previewTimer.current);
+      const pending = pendingSave.current;
+      clearTimeout(saveTimer.current);
+      saveTimer.current = undefined;
+      pendingSave.current = null;
+      if (pending) {
+        persistExistingRule(pending.ruleId, pending.draft);
+      }
+    },
+    [persistExistingRule],
+  );
 
   const commitDraftImmediate = useCallback((next: RuleDraft) => {
     clearTimeout(previewTimer.current);
@@ -516,7 +585,6 @@ export function FiltersModal({
     () => buildRuleEntries(rules, openLots, customCategories, details, matchCounts, siteLabels),
     [rules, openLots, customCategories, details, matchCounts, siteLabels],
   );
-  const rulesById = useMemo(() => new Map(rules.map(r => [r.id, r])), [rules]);
   const rulesBySig = useMemo(() => {
     const map = new Map<string, FilterRule>();
     for (const r of rules) {
@@ -590,19 +658,21 @@ export function FiltersModal({
 
   const selectRule = useCallback(
     (id: string | null) => {
+      flushAutoSave();
+      setJustSaved(false);
       setSelectedId(id);
       setSourceLot(null);
       if (id === null) {
         commitDraftImmediate(EMPTY_DRAFT);
         return;
       }
-      const found = rulesById.get(id);
+      const found = untracked(() => getSetting(KEYS.filters)).find(r => r.id === id);
       if (found) {
         setSetting(KEYS.lastFilter, found.id);
       }
       commitDraftImmediate(found ? draftFromRule(found) : EMPTY_DRAFT);
     },
-    [rulesById, commitDraftImmediate],
+    [flushAutoSave, commitDraftImmediate],
   );
 
   const updateField = <K extends keyof RuleDraft>(
@@ -615,12 +685,25 @@ export function FiltersModal({
     if (immediate) {
       clearTimeout(previewTimer.current);
       setPreviewDraft(next);
+      if (selectedRule) {
+        cancelAutoSave();
+        if (persistExistingRule(selectedRule.id, next)) {
+          setJustSaved(true);
+        }
+      }
     } else {
       schedulePreview(next);
+      if (selectedRule) {
+        scheduleAutoSave(selectedRule.id, next);
+      }
     }
   };
 
-  const saveDraft = () => {
+  const saveNewDraft = () => {
+    if (!isNew) {
+      flushAutoSave();
+      return;
+    }
     if (error) {
       return;
     }
@@ -629,28 +712,29 @@ export function FiltersModal({
       toast('info', 'That filter already exists');
       return;
     }
-    const nextRule = draftToRule(draft, selectedRule);
-    if (isNew) {
-      setRules([...rules, nextRule]);
-      setSelectedId(nextRule.id);
-      setSetting(KEYS.lastFilter, nextRule.id);
-      setSourceLot(null);
-      commitDraftImmediate(draftFromRule(nextRule));
-      toast('good', 'Filter added');
-    } else {
-      setRules(rules.map(r => (r.id === selectedRule.id ? nextRule : r)));
-      commitDraftImmediate(draftFromRule(nextRule));
-      toast('good', 'Filter saved');
-    }
+    const nextRule = draftToRule(draft, null);
+    setRules([...untracked(() => getSetting(KEYS.filters)), nextRule]);
+    setJustSaved(false);
+    setSelectedId(nextRule.id);
+    setSetting(KEYS.lastFilter, nextRule.id);
+    setSourceLot(null);
+    commitDraftImmediate(draftFromRule(nextRule));
+    toast('good', 'Filter added');
   };
 
   const deleteRule = useCallback(
     (rule: FilterRule) => {
-      const next = rules.filter(r => r.id !== rule.id);
+      if (pendingSave.current?.ruleId === rule.id) {
+        cancelAutoSave();
+      } else {
+        flushAutoSave();
+      }
+      const next = untracked(() => getSetting(KEYS.filters)).filter(r => r.id !== rule.id);
       setRules(next);
       if (selectedId === rule.id) {
         const fallback = next[0];
         const nextId = fallback ? fallback.id : null;
+        setJustSaved(false);
         setSelectedId(nextId);
         setSetting(KEYS.lastFilter, nextId);
         setSourceLot(null);
@@ -659,17 +743,23 @@ export function FiltersModal({
         setSetting(KEYS.lastFilter, null);
       }
     },
-    [rules, setRules, selectedId, commitDraftImmediate],
+    [setRules, selectedId, cancelAutoSave, flushAutoSave, commitDraftImmediate],
   );
+
+  const handleClose = useCallback(() => {
+    flushAutoSave();
+    onClose();
+  }, [flushAutoSave, onClose]);
 
   const handleOpenPreviewLot = useCallback(
     (lot: Lot) => {
+      flushAutoSave();
       batch(() => {
         onClose();
         openLot(lot);
       });
     },
-    [onClose],
+    [flushAutoSave, onClose],
   );
 
   const pureLotIdLot =
@@ -717,7 +807,9 @@ export function FiltersModal({
   let statusLine = (
     <span class="muted small">Fill one or more fields to preview matching open lots.</span>
   );
-  if (activeDraftProps.length > 0) {
+  if (!isNew && error) {
+    statusLine = <span class="error small">{error}</span>;
+  } else if (activeDraftProps.length > 0) {
     if (error) {
       statusLine = <span class="error small">{error}</span>;
     } else if (duplicate) {
@@ -731,6 +823,46 @@ export function FiltersModal({
     }
   }
 
+  let autoSaveLabel = 'Saves automatically';
+  if (dirty) {
+    autoSaveLabel = 'Saving…';
+  } else if (justSaved) {
+    autoSaveLabel = 'Saved';
+  }
+
+  let footerActions = <span class="muted small">{autoSaveLabel}</span>;
+  if (isNew) {
+    footerActions = (
+      <>
+        <button
+          type="button"
+          class="btn btn-outline btn-small"
+          disabled={!dirty}
+          onClick={() => commitDraftImmediate(EMPTY_DRAFT)}
+        >
+          Reset
+        </button>
+        <button type="submit" class="btn btn-small" disabled={Boolean(error) || !dirty}>
+          Add filter
+        </button>
+      </>
+    );
+  } else if (dirty && (error || duplicate)) {
+    footerActions = (
+      <button
+        type="button"
+        class="btn btn-outline btn-small"
+        onClick={() => {
+          cancelAutoSave();
+          setJustSaved(false);
+          commitDraftImmediate(draftFromRule(selectedRule));
+        }}
+      >
+        Revert
+      </button>
+    );
+  }
+
   let modelBadge = 'Exact, case-insensitive';
   if (draft.model.trim()) {
     modelBadge = 'Active';
@@ -739,7 +871,7 @@ export function FiltersModal({
   }
 
   return (
-    <Dialog onClose={onClose} aria-labelledby="filters-modal-title">
+    <Dialog onClose={handleClose} aria-labelledby="filters-modal-title">
       <div class="modal fm-modal" tabIndex={-1}>
         <div class="fm-head">
           <div class="fm-head-left">
@@ -783,7 +915,7 @@ export function FiltersModal({
               class="icon-btn"
               title="Close"
               aria-label="Close filters"
-              onClick={onClose}
+              onClick={handleClose}
             >
               <Icon name="close" />
             </button>
@@ -811,11 +943,18 @@ export function FiltersModal({
                       type="button"
                       class="btn btn-outline btn-small"
                       onClick={() => {
-                        commitDraftImmediate({
+                        const next = {
                           ...EMPTY_DRAFT,
                           brand: pureLotIdentity.brand?.trim() ?? '',
                           model: pureLotIdentity.model?.trim() ?? '',
-                        });
+                        };
+                        commitDraftImmediate(next);
+                        if (selectedRule) {
+                          cancelAutoSave();
+                          if (persistExistingRule(selectedRule.id, next)) {
+                            setJustSaved(true);
+                          }
+                        }
                       }}
                     >
                       Generalize to Brand + Model
@@ -827,6 +966,7 @@ export function FiltersModal({
                         type="button"
                         class="btn btn-outline btn-small"
                         onClick={() => {
+                          flushAutoSave();
                           batch(() => {
                             openFilteredRule(selectedRule.id);
                             onClose();
@@ -891,7 +1031,7 @@ export function FiltersModal({
                 class="fm-editor-box"
                 onSubmit={e => {
                   e.preventDefault();
-                  saveDraft();
+                  saveNewDraft();
                 }}
               >
                 <p class="muted small">
@@ -915,6 +1055,7 @@ export function FiltersModal({
                       autocomplete="off"
                       value={draft.title}
                       onInput={e => updateField('title', e.currentTarget.value)}
+                      onBlur={flushAutoSave}
                     />
                   </label>
 
@@ -933,6 +1074,7 @@ export function FiltersModal({
                       autocomplete="off"
                       value={draft.description}
                       onInput={e => updateField('description', e.currentTarget.value)}
+                      onBlur={flushAutoSave}
                     />
                   </label>
 
@@ -950,6 +1092,7 @@ export function FiltersModal({
                       autocomplete="off"
                       value={draft.brand}
                       onInput={e => updateField('brand', e.currentTarget.value)}
+                      onBlur={flushAutoSave}
                     />
                   </label>
 
@@ -968,6 +1111,7 @@ export function FiltersModal({
                       autocomplete="off"
                       value={draft.model}
                       onInput={e => updateField('model', e.currentTarget.value)}
+                      onBlur={flushAutoSave}
                     />
                   </label>
 
@@ -985,6 +1129,7 @@ export function FiltersModal({
                       autocomplete="off"
                       value={draft.itemType}
                       onInput={e => updateField('itemType', e.currentTarget.value)}
+                      onBlur={flushAutoSave}
                     />
                   </label>
 
@@ -1002,6 +1147,7 @@ export function FiltersModal({
                       autocomplete="off"
                       value={draft.category}
                       onInput={e => updateField('category', e.currentTarget.value)}
+                      onBlur={flushAutoSave}
                     />
                   </label>
 
@@ -1060,29 +1206,14 @@ export function FiltersModal({
                       autocomplete="off"
                       value={draft.lotId}
                       onInput={e => updateField('lotId', e.currentTarget.value)}
+                      onBlur={flushAutoSave}
                     />
                   </label>
                 </div>
 
                 <div class="fm-editor-footer">
                   {statusLine}
-                  <div class="fm-inspector-actions">
-                    <button
-                      type="button"
-                      class="btn btn-outline btn-small"
-                      disabled={!dirty}
-                      onClick={() => {
-                        commitDraftImmediate(
-                          selectedRule ? draftFromRule(selectedRule) : EMPTY_DRAFT,
-                        );
-                      }}
-                    >
-                      Reset
-                    </button>
-                    <button type="submit" class="btn btn-small" disabled={Boolean(error) || !dirty}>
-                      {isNew ? 'Add filter' : 'Save changes'}
-                    </button>
-                  </div>
+                  <div class="fm-inspector-actions">{footerActions}</div>
                 </div>
               </form>
 
