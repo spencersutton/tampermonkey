@@ -10,20 +10,19 @@ import { catalogShortcuts } from './shortcuts';
 interface Props {
   view: ViewState;
   facets: Facets;
-  matchCounts: Map<string, number>;
-  typeMatchCounts: Map<string, number>;
+  matchedTotal: number;
   pickup: string;
   authed: boolean;
   saved: SavedSearchesProps;
 }
 
-/** Left sidebar: saved searches, filters, hide/regex filters and settings. */
+/** Left sidebar: saved searches, filters, hide/filter summary and settings. */
 export function Sidebar(props: Props) {
   return (
     <div class="sidebar-inner" ref={catalogShortcuts}>
       <SavedSearchesSection {...props.saved} />
       <FiltersSection {...props} />
-      <HideFilterSection matchCounts={props.matchCounts} typeMatchCounts={props.typeMatchCounts} />
+      <HideFilterSection matchedTotal={props.matchedTotal} />
       <SettingsSection />
       <button
         type="button"

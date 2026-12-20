@@ -19,11 +19,9 @@ const { navFromUrl } = await vite.ssrLoadModule('/src/app/ui/history.ts');
 
 const now = Date.now();
 const ex = {
-  words: [],
+  filters: [],
   filterOn: false,
   removeFiltered: false,
-  hidden: {},
-  showHidden: false,
   customCategories: [],
 };
 const lot = (id, fields = {}) => ({
@@ -62,11 +60,11 @@ test('lots with the same groupId each keep their own card in the catalog view', 
   );
 });
 
-test('regex filters match the whole brand as well as title words', () => {
+test('unified filters match exact brands, titles, and combinations with AND semantics', () => {
   const items = [
-    lot(1, { title: 'Earbuds', brand: 'Sony' }),
-    lot(2, { title: 'Phone', brand: 'Sony Ericsson' }),
-    lot(3, { title: 'Sony speaker', brand: null }),
+    lot(1, { title: 'Earbuds', brand: 'Sony', itemType: 'earbuds' }),
+    lot(2, { title: 'Phone', brand: 'Sony Ericsson', itemType: 'phone' }),
+    lot(3, { title: 'Sony speaker', brand: null, itemType: 'speaker' }),
   ];
   const result = computeView(
     items,
@@ -74,7 +72,10 @@ test('regex filters match the whole brand as well as title words', () => {
     'Raleigh',
     {
       ...ex,
-      words: ['sony'],
+      filters: [
+        { id: 'b1', brand: 'sony' },
+        { id: 't1', title: 'sony' },
+      ],
       filterOn: true,
     },
     now,
@@ -83,7 +84,9 @@ test('regex filters match the whole brand as well as title words', () => {
     result.rows.filter(row => row.matched).map(row => row.lot.id),
     [1, 3],
   );
-  assert.equal(result.matchCounts.get('sony'), 2);
+  assert.equal(result.matchCounts.get('b1'), 1);
+  assert.equal(result.matchCounts.get('t1'), 1);
+  assert.equal(result.matchedTotal, 2);
 });
 
 test('live identity changes re-sort by brand/model without a price update', () => {

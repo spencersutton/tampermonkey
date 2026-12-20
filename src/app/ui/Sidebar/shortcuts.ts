@@ -89,10 +89,6 @@ export function catalogShortcuts(element: HTMLDivElement | null) {
         event.preventDefault();
         setSetting(KEYS.removeFiltered, !getSetting(KEYS.removeFiltered));
         break;
-      case 'KeyH':
-        event.preventDefault();
-        setSetting(KEYS.showHidden, !getSetting(KEYS.showHidden));
-        break;
       case 'KeyV':
         event.preventDefault();
         openFiltered(!filteredOnly.peek());

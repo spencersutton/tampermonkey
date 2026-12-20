@@ -288,28 +288,44 @@ describe('/api/settings', () => {
 
   test('patches merge into the saved value, and are validated after merging', async () => {
     const { send } = await setup();
-    const save = (filterWords: unknown) =>
-      send('PUT', '/api/settings', { patches: { filterWords } });
-    await save({ value: ['saw', 'drill'] });
-    const res = await save({ put: [['bit', 'bit']], remove: ['saw'] });
-    expect(await res.json()).toEqual({ rev: 2, values: { filterWords: ['bit', 'drill'] } });
-    expect((await save({ put: [['x', 1]], remove: [] })).status).toBe(400);
+    const save = (filters: unknown) => send('PUT', '/api/settings', { patches: { filters } });
+    await save({
+      value: [
+        { id: 'r1', title: 'saw', createdAt: 1 },
+        { id: 'r2', title: 'drill', createdAt: 2 },
+      ],
+    });
+    const res = await save({
+      put: [['r3', { id: 'r3', brand: 'Acme', itemType: 'bit', createdAt: 3 }]],
+      remove: ['r1'],
+    });
+    expect(await res.json()).toEqual({
+      rev: 2,
+      values: {
+        filters: [
+          { id: 'r2', title: 'drill', createdAt: 2 },
+          { id: 'r3', brand: 'Acme', itemType: 'bit', createdAt: 3 },
+        ],
+      },
+    });
+    expect((await save({ put: [['x', { id: 'x' }]], remove: [] })).status).toBe(400);
     expect((await save({ put: 1 })).status).toBe(400);
   });
 
   test('several settings save together under one revision, validated as a whole', async () => {
     const { request, send } = await setup();
+    const rule = { id: 'r1', title: 'saw' };
     const res = await send('PUT', '/api/settings', {
-      patches: { filterWords: { value: ['saw'] }, tlxSyncMinutes: { value: 3 } },
+      patches: { filters: { value: [rule] }, tlxSyncMinutes: { value: 3 } },
     });
     expect(await res.json()).toEqual({
       rev: 1,
-      values: { filterWords: ['saw'], tlxSyncMinutes: 3 },
+      values: { filters: [rule], tlxSyncMinutes: 3 },
     });
     expect(
       (
         await send('PUT', '/api/settings', {
-          patches: { tlxSyncMinutes: { value: 4 }, filterWords: { value: 'bad' } },
+          patches: { tlxSyncMinutes: { value: 4 }, filters: { value: 'bad' } },
         })
       ).status,
     ).toBe(400);
@@ -319,27 +335,26 @@ describe('/api/settings', () => {
     expect((await send('PUT', '/api/settings', { value: 1 })).status).toBe(400);
     expect(await (await request('/api/settings')).json()).toEqual({
       rev: 1,
-      values: { filterWords: ['saw'], tlxSyncMinutes: 3 },
+      values: { filters: [rule], tlxSyncMinutes: 3 },
     });
   });
 
-  for (const [key, input, expected] of [
-    ['filterWords', ['saw', 'Drill\\S+'], ['Drill\\S+', 'saw']],
-    ['filterTypes', ['saw', 'drill'], ['drill', 'saw']],
-  ] as const) {
-    test(`${key} validates an array of strings and persists sorted values`, async () => {
-      const { store, send } = await setup();
-      await checkSetting(send, key, input, expected, ['drill', [1]]);
-      expect(await store[key]()).toEqual([...expected]);
-    });
-  }
-
-  test('hiddenLots validates its shape and persists to hidden_lots', async () => {
+  test('filters validates rule shapes and persists to filters table', async () => {
     const { send, store } = await setup();
     await store.replaceAll([lot(55)]);
-    const sample = { '55': { ts: 1_795_471_903_166 } };
-    await checkSetting(send, 'hiddenLots', sample, sample, [[], { bad: { ts: 1 } }, { '55': {} }]);
-    expect(await store.hiddenLots()).toEqual(sample);
+    const sample = [
+      { id: 'r1', title: 'Drill\\S+', brand: 'Acme', itemType: 'drill', createdAt: 1 },
+      { id: 'lot:55', lotId: 55, createdAt: 2 },
+    ];
+    await checkSetting(send, 'filters', sample, sample, [
+      'bad',
+      [1],
+      [{ id: '' }],
+      [{ id: 'empty' }],
+      [{ id: 'bad-lot', lotId: -1 }],
+      [{ id: 'bad-brand', brand: 123 }],
+    ]);
+    expect(await store.filters()).toEqual(sample);
   });
 
   test('customCategories validates its shape and persists to custom_categories tables', async () => {

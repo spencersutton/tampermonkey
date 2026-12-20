@@ -52,10 +52,8 @@ const fixtures = [
 beforeEach(() => {
   storage.clear();
   applySetting(KEYS.view, DEFAULT_VIEW);
-  applySetting(KEYS.hidden, {});
   applySetting(KEYS.customCategories, []);
-  applySetting(KEYS.filterTypes, []);
-  applySetting(KEYS.words, []);
+  applySetting(KEYS.filters, []);
   applySetting(KEYS.filterOn, true);
   applySetting(KEYS.removeFiltered, false);
   lots.value = new Map(fixtures.map(lot => [lot.id, lot]));
@@ -125,7 +123,7 @@ test('clicking the lot popup category shows only that category, clears other fil
   assert.equal(openId.value, null);
 });
 
-test('the card hide item type button adds to global filterTypes by default and uses temporary view exclusion with a modifier key', async () => {
+test('the card hide item type button adds a pure itemType rule by default and uses temporary view exclusion with a modifier key', async () => {
   const { ItemTypeActions } = await vite.ssrLoadModule('/src/app/ui/ItemType.tsx');
   const itemTree = ItemTypeActions({ lot: fixtures[1] });
   const hideBtn = nodes(itemTree).find(n => n.props?.class === 'icon-btn item-type-hide');
@@ -133,10 +131,13 @@ test('the card hide item type button adds to global filterTypes by default and u
   assert.equal(hideBtn.props['aria-label'], 'Hide item type: drill');
   assert.match(hideBtn.props.title, /^Hide item type: drill/);
 
-  // Plain click adds to global permanent filterTypes (not view.excludedTypes).
+  // Plain click adds a pure itemType filter rule (not view.excludedTypes).
   page.value = 3;
   hideBtn.props.onClick();
-  assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(r => r.itemType),
+    ['drill'],
+  );
   assert.deepEqual(storedView.value.excludedTypes, []);
   assert.equal(page.value, 3, 'keeps loaded cards so the grid does not jump');
   assert.equal(activeFilterCount(storedView.value), 0);
@@ -147,21 +148,24 @@ test('the card hide item type button adds to global filterTypes by default and u
   assert.equal(unhideBtn.props['aria-label'], 'Unhide item type: drill');
   assert.match(unhideBtn.props.title, /^Unhide item type: drill/);
   unhideBtn.props.onClick();
-  assert.deepEqual(getSetting(KEYS.filterTypes), []);
+  assert.deepEqual(getSetting(KEYS.filters), []);
 
   // Re-hide to verify hideItemType itself stays idempotent (case-insensitive).
   hideBtn.props.onClick();
   hideItemType('DRILL');
-  assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(r => r.itemType),
+    ['drill'],
+  );
 
-  // Modifier-key click adds to temporary search-scope excludedTypes instead of filterTypes,
+  // Modifier-key click adds to temporary search-scope excludedTypes instead of filters,
   // and clicking again restores it to visible.
-  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.filters, []);
   for (const mod of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
     applySetting(KEYS.view, DEFAULT_VIEW);
     hideBtn.props.onClick(mod);
     assert.deepEqual(storedView.value.excludedTypes, ['drill']);
-    assert.deepEqual(getSetting(KEYS.filterTypes), []);
+    assert.deepEqual(getSetting(KEYS.filters), []);
     assert.equal(activeFilterCount(storedView.value), 1);
     hideBtn.props.onClick();
     assert.deepEqual(storedView.value.excludedTypes, []);
@@ -178,15 +182,15 @@ test('the card hide item type button adds to global filterTypes by default and u
   ]);
 });
 
-test('regex filters match only lot titles, not item types', () => {
-  applySetting(KEYS.words, ['drill']);
+test('title regex filters match only lot titles, not item types', () => {
+  applySetting(KEYS.filters, [{ id: 't1', title: 'drill' }]);
   applySetting(KEYS.filterOn, true);
   applySetting(KEYS.removeFiltered, true);
-  // fixture(2) has title "Fixture 2" and itemType "drill" — regex filter must not match its itemType.
+  // fixture(2) has title "Fixture 2" and itemType "drill" — title regex must not match its itemType.
   assert.deepEqual(visibleIds(), [1, 2, 3]);
-  applySetting(KEYS.words, ['Fixture 2']);
+  applySetting(KEYS.filters, [{ id: 't2', title: 'Fixture 2' }]);
   assert.deepEqual(visibleIds(), [1, 3]);
-  applySetting(KEYS.words, []);
+  applySetting(KEYS.filters, []);
 });
 test('random sort stays stable across recomputations and lot updates', () => {
   const many = Array.from({ length: 20 }, (_, i) => fixture(i + 1, 'tools', 'Tools', 'hammer'));

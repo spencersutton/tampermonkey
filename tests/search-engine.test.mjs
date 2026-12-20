@@ -25,11 +25,9 @@ const { navFromUrl, navToUrl } = await vite.ssrLoadModule('/src/app/logic/histor
 
 const now = Date.now();
 const ex = {
-  words: [],
+  filters: [],
   filterOn: false,
   removeFiltered: false,
-  hidden: {},
-  showHidden: false,
   customCategories: [],
 };
 let nextId = 1;
@@ -265,7 +263,7 @@ test('typeahead suggests matching item types, brands, categories and top lots', 
     lot('Hidden washer', { itemType: 'pressure washer' }),
   ];
   const facets = computeFacets(items, now);
-  const s = suggest('press', facets, items, now, { 5: {} });
+  const s = suggest('press', facets, items, now, [{ id: 'lot:5', lotId: 5 }]);
   assert.deepEqual(
     s.types.map(f => [f.label, f.count]),
     [
@@ -276,11 +274,11 @@ test('typeahead suggests matching item types, brands, categories and top lots', 
   assert.equal(s.lots.length, 4, 'top matching lots, hidden lots left out');
   assert.ok(!s.lots.some(l => l.title === 'Hidden washer'));
   assert.deepEqual(
-    suggest('ryo', facets, items, now, {}).brands.map(f => f.label),
+    suggest('ryo', facets, items, now, []).brands.map(f => f.label),
     ['Ryobi'],
   );
-  assert.deepEqual(suggest('brand:ryobi', facets, items, now, {}).lots, []);
-  assert.deepEqual(suggest('  ', facets, items, now, {}).types, []);
+  assert.deepEqual(suggest('brand:ryobi', facets, items, now, []).lots, []);
+  assert.deepEqual(suggest('  ', facets, items, now, []).types, []);
 });
 
 test('contextual attributes stay hidden when unfiltered and surface with natural sort and disjunctive counts when narrowed', () => {

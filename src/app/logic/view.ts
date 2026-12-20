@@ -1,6 +1,7 @@
 // Catalog view: filters and sorts the cached catalog locally for the grid, with
 // counts for the status line and sidebar.
 
+import { formatRuleLabel, matchingFilterRules } from '../../shared/filters';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { buildVocabulary, correctQuery } from '../../shared/search';
@@ -8,24 +9,18 @@ import { collator } from '../../shared/sortKey';
 import { emptyCounts, tallyRow, type FacetCounts } from './facets';
 import { docOf, itemIdentity } from './lotDetails';
 import { makePredicates, type Dim } from './predicates';
-import { lotMatcher, makeRow, type Exclusions, type Row } from './rows';
+import { compiledFilters, lotFilterTarget, makeRow, type Exclusions, type Row } from './rows';
 import { memoize } from './util';
 import { activeFilterCount, SORTS, type Compare, type ViewState } from './viewState';
-
-export interface ExcludedMatches {
-  total: number; // unique excluded (filtered/hidden) lots matching the current filters
-  filtered: number; // of those, how many matched a filter rule (regex or item type)
-  hidden: number; // of those, how many were manually hidden
-}
 
 export interface ViewResult {
   rows: Row[]; // after all filters, sorted
   open: number; // lots still open
-  removed: number; // open lots dropped by hide / remove-filtered
-  excludedMatches: ExcludedMatches;
+  removed: number; // open lots dropped by remove-filtered
+  excludedMatches: number; // filtered lots matching the current view filters
   filteredOut: number; // open lots dropped by the view's own filters
-  matchCounts: Map<string, number>; // open lots each regex filter matches
-  typeMatchCounts: Map<string, number>; // open lots each item type filter matches
+  matchCounts: Map<string, number>; // open lots each filter rule matches (by rule id)
+  matchedTotal: number; // unique open lots matched by at least one filter rule
   facetCounts: FacetCounts;
   correctedSearch: string | null; // the search actually run when the typed one matched nothing
 }
@@ -39,52 +34,52 @@ export function computeView(
   now: number,
   details?: ItemDetails,
   filteredOnly = false,
-  filteredPattern: string | null = null,
+  filteredRuleId: string | null = null,
   includeExcluded = false,
 ): ViewResult {
-  const matchCounts = new Map(ex.words.map(w => [w, 0]));
-  const filterTypes = ex.filterTypes ?? [];
-  const typeMatchCounts = new Map(filterTypes.map(t => [t, 0]));
-  const typeKeyMap = new Map(filterTypes.map(t => [t.trim().toLowerCase(), t]));
-  const lotMatches = lotMatcher(ex.words);
+  const matchCounts = new Map(ex.filters.map(r => [r.id, 0]));
+  const compiled = compiledFilters(ex.filters);
   const rowRules = filteredOnly ? { ...ex, filterOn: true } : ex;
   const hasSearch = Boolean(view.search.trim());
   const hasFilters = activeFilterCount(view) > 0;
   const hasScope = hasFilters || filteredOnly;
   const showExcluded = includeExcluded && hasScope;
-  const isHiddenExcluded = (row: Row) => row.hidden && !ex.showHidden;
-  const isFilteredExcluded = (row: Row) =>
+  const isExcluded = (row: Row) =>
     !filteredOnly && !view.mine && Boolean(row.matched) && ex.removeFiltered;
-  const isExcluded = (row: Row) => isHiddenExcluded(row) || isFilteredExcluded(row);
 
-  // Rows that the hide / regex rules leave in, before the view's own filters.
+  // Rows that the exclusion rules leave in, before the view's own filters.
   const candidates: Row[] = [];
   const excludedRows: Row[] = [];
   let open = 0;
   let removed = 0;
+  let matchedTotal = 0;
   for (const lot of lots) {
     if (endsAtMs(lot) <= now) {
       continue;
     }
     open++;
-    const matches = lotMatches(lot);
-    for (const word of matches) {
-      matchCounts.set(word, matchCounts.get(word)! + 1);
+    const row = makeRow(lot, pickup, rowRules, details);
+    const matches = ex.filters.length
+      ? matchingFilterRules(compiled, lotFilterTarget(lot, row.category, details))
+      : [];
+    if (matches.length) {
+      matchedTotal++;
+      for (const rule of matches) {
+        matchCounts.set(rule.id, (matchCounts.get(rule.id) ?? 0) + 1);
+      }
     }
-    const typeKey = lot.itemType?.trim().toLowerCase();
-    const matchedFilterType = typeKey ? typeKeyMap.get(typeKey) : undefined;
-    if (matchedFilterType !== undefined) {
-      typeMatchCounts.set(matchedFilterType, typeMatchCounts.get(matchedFilterType)! + 1);
-    }
-    const row = makeRow(lot, pickup, rowRules);
-    if (filteredOnly && !row.matched) {
-      continue;
-    }
-    if (filteredOnly && filteredPattern != null) {
-      if (!matches.includes(filteredPattern)) {
+    if (filteredOnly) {
+      if (!matches.length) {
         continue;
       }
-      row.matched = filteredPattern;
+      if (filteredRuleId != null) {
+        const hit = matches.find(r => r.id === filteredRuleId);
+        if (!hit) {
+          continue;
+        }
+        row.matchedRule = hit;
+        row.matched = formatRuleLabel(hit);
+      }
     }
     if (isExcluded(row)) {
       if (showExcluded) {
@@ -104,9 +99,7 @@ export function computeView(
     const p = makePredicates(v, now, details);
     const counts = emptyCounts();
     const rows: Row[] = [];
-    let excludedTotal = 0;
-    let excludedFiltered = 0;
-    let excludedHidden = 0;
+    let excludedMatches = 0;
     for (const row of candidates) {
       const score = p.search(row.lot);
       if (score == null || !p.base(row)) {
@@ -126,13 +119,7 @@ export function computeView(
         rows.push({ ...row, score });
         tallyRow(counts, row, null, details);
         if (showExcluded && isExcluded(row)) {
-          excludedTotal++;
-          if (isFilteredExcluded(row)) {
-            excludedFiltered++;
-          }
-          if (isHiddenExcluded(row)) {
-            excludedHidden++;
-          }
+          excludedMatches++;
         }
       } else if (nFailed === 1) {
         tallyRow(counts, row, failed, details);
@@ -141,32 +128,20 @@ export function computeView(
     if (!showExcluded && excludedRows.length) {
       for (const row of excludedRows) {
         if (p.search(row.lot) != null && p.base(row) && p.dims.every(([, test]) => test(row))) {
-          excludedTotal++;
-          if (isFilteredExcluded(row)) {
-            excludedFiltered++;
-          }
-          if (isHiddenExcluded(row)) {
-            excludedHidden++;
-          }
+          excludedMatches++;
         }
       }
     }
     return {
       rows,
       counts,
-      excludedMatches: { total: excludedTotal, filtered: excludedFiltered, hidden: excludedHidden },
+      excludedMatches,
     };
   };
 
   let correctedSearch: string | null = null;
   let { rows, counts, excludedMatches } = run(view);
-  if (
-    !rows.length &&
-    !excludedMatches.total &&
-    !view.searchRegex &&
-    hasSearch &&
-    candidates.length
-  ) {
+  if (!rows.length && !excludedMatches && !view.searchRegex && hasSearch && candidates.length) {
     const docs = candidates.map(r => docOf(r.lot, details));
     const searchOpts = { includeDescription: view.searchDescriptions };
     const fixed = correctQuery(view.search, docs, buildVocabulary(docs, searchOpts), searchOpts);
@@ -224,7 +199,7 @@ export function computeView(
     excludedMatches,
     filteredOut: candidates.length - rows.length,
     matchCounts,
-    typeMatchCounts,
+    matchedTotal,
     facetCounts: counts,
     correctedSearch,
   };

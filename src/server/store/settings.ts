@@ -1,36 +1,26 @@
 // Synced settings: most live as JSON in `settings`, but some are kept in
-// tables of their own (filter words and types, hidden lots and categories,
-// custom categories), each with its revision in meta.
-import { type CustomCategory, type HiddenLot, KEYS } from '../../shared/keys';
+// tables of their own (unified filters, custom categories), each with its
+// revision in meta.
+import { type FilterRule, isValidFilterRule, normalizeFilterRule } from '../../shared/filters';
+import { type CustomCategory, KEYS } from '../../shared/keys';
 import { applySettingPatch, type SettingPatch } from '../../shared/settingPatch';
 import { isRecord } from '../json';
 import { batches, type Param, type Queryable, toInt, valuePlaceholders } from './db';
 import { SessionStore } from './sessions';
 
-/** The strings in a setting value that should be a string array. */
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-
-/** The distinct non-empty values. */
-const distinct = (values: string[]): string[] => [...new Set(values.filter(Boolean))];
-
-function parseHiddenLots(value: unknown): [number, HiddenLot][] {
-  if (!isRecord(value)) {
+function parseFilters(value: unknown): FilterRule[] {
+  if (!Array.isArray(value)) {
     return [];
   }
-  const entries: [number, HiddenLot][] = [];
-  for (const [k, v] of Object.entries(value)) {
-    const id = Number(k);
-    if (!/^\d+$/.test(k) || !Number.isInteger(id) || id <= 0 || !isRecord(v)) {
+  const byId = new Map<string, FilterRule>();
+  for (const item of value) {
+    if (!isValidFilterRule(item)) {
       continue;
     }
-    const { ts } = v;
-    if (typeof ts !== 'number' || !Number.isFinite(ts)) {
-      continue;
-    }
-    entries.push([id, { ts: Math.trunc(ts) }]);
+    const clean = normalizeFilterRule(item);
+    byId.set(clean.id, clean);
   }
-  return entries;
+  return [...byId.values()];
 }
 
 function parseCustomCategories(value: unknown): CustomCategory[] {
@@ -83,79 +73,133 @@ function parseCustomCategories(value: unknown): CustomCategory[] {
 }
 
 export class SettingsStore extends SessionStore {
-  /** Every value of a one-column setting table, sorted. */
-  private async readColumn(table: string, column: string, q: Queryable): Promise<string[]> {
-    return (
-      await this.all<{ value: string }>(
-        `SELECT ${column} AS value FROM ${table} ORDER BY ${column}`,
-        [],
-        q,
-      )
-    ).map(r => r.value);
+  /** All unified filter rules, ordered by creation time then id. */
+  async filters(q: Queryable = this.sql): Promise<FilterRule[]> {
+    const rows = await this.all<{
+      id: string;
+      title: string | null;
+      description: string | null;
+      brand: string | null;
+      model: string | null;
+      item_type: string | null;
+      condition: string | null;
+      category: string | null;
+      location: string | null;
+      lot_id: string | number | null;
+      created_at: string | number | null;
+    }>(
+      `SELECT id, title, description, brand, model, item_type, condition, category, location, lot_id, created_at
+       FROM filters
+       ORDER BY COALESCE(created_at, 0), id`,
+      [],
+      q,
+    );
+    return rows.map(r => {
+      const rule: FilterRule = { id: r.id };
+      if (r.title !== null) {
+        rule.title = r.title;
+      }
+      if (r.description !== null) {
+        rule.description = r.description;
+      }
+      if (r.brand !== null) {
+        rule.brand = r.brand;
+      }
+      if (r.model !== null) {
+        rule.model = r.model;
+      }
+      if (r.item_type !== null) {
+        rule.itemType = r.item_type;
+      }
+      if (r.condition !== null) {
+        rule.condition = r.condition;
+      }
+      if (r.category !== null) {
+        rule.category = r.category;
+      }
+      if (r.location !== null) {
+        rule.location = r.location;
+      }
+      if (r.lot_id !== null) {
+        rule.lotId = toInt(r.lot_id);
+      }
+      if (r.created_at !== null) {
+        rule.createdAt = toInt(r.created_at);
+      }
+      return rule;
+    });
   }
 
-  /**
-   * Make a one-column setting table hold exactly `values` (distinct), leaving rows that stay
-   * untouched.
-   */
-  private async writeColumn(
-    table: string,
-    column: string,
-    values: string[],
-    q: Queryable,
-  ): Promise<void> {
-    if (!values.length) {
-      await this.run(`DELETE FROM ${table}`, [], q);
+  private async writeFilters(rules: readonly FilterRule[], q: Queryable): Promise<void> {
+    if (!rules.length) {
+      await this.run('DELETE FROM filters', [], q);
       return;
     }
-    await this.run(`DELETE FROM ${table} WHERE NOT (${column} = ANY($1::text[]))`, [values], q);
-    for (const batch of batches(values)) {
+    const ids = rules.map(r => r.id);
+    await this.run('DELETE FROM filters WHERE NOT (id = ANY($1::text[]))', [ids], q);
+    const general = rules.filter(r => r.lotId === undefined);
+    const byLot = rules.filter(r => r.lotId !== undefined);
+    const upsertSet =
+      'title = EXCLUDED.title, description = EXCLUDED.description, brand = EXCLUDED.brand, ' +
+      'model = EXCLUDED.model, item_type = EXCLUDED.item_type, condition = EXCLUDED.condition, ' +
+      'category = EXCLUDED.category, location = EXCLUDED.location, lot_id = EXCLUDED.lot_id, ' +
+      'created_at = EXCLUDED.created_at';
+    for (const batch of batches(general)) {
+      const params: Param[] = [];
+      for (const r of batch) {
+        params.push(
+          r.id,
+          r.title ?? null,
+          r.description ?? null,
+          r.brand ?? null,
+          r.model ?? null,
+          r.itemType ?? null,
+          r.condition ?? null,
+          r.category ?? null,
+          r.location ?? null,
+          null,
+          r.createdAt ?? null,
+        );
+      }
       await this.run(
-        `INSERT INTO ${table} (${column}) VALUES ${valuePlaceholders(batch.length, 1)} ON CONFLICT DO NOTHING`,
-        batch,
+        `INSERT INTO filters (id, title, description, brand, model, item_type, condition, category, location, lot_id, created_at)
+         VALUES ${valuePlaceholders(batch.length, 11)}
+         ON CONFLICT (id) DO UPDATE SET ${upsertSet}`,
+        params,
         q,
       );
     }
-  }
-
-  /** All regex title filter patterns, sorted. */
-  async filterWords(q: Queryable = this.sql): Promise<string[]> {
-    return this.readColumn('filter_words', 'word', q);
-  }
-
-  /** All globally filtered item types, sorted. */
-  async filterTypes(q: Queryable = this.sql): Promise<string[]> {
-    return this.readColumn('filter_types', 'type', q);
-  }
-
-  /** All hidden lots, keyed by lot id string. */
-  async hiddenLots(q: Queryable = this.sql): Promise<Record<string, HiddenLot>> {
-    const rows = await this.all<{
-      lot_id: string | number;
-      ts: string | number;
-    }>('SELECT lot_id, ts FROM hidden_lots ORDER BY lot_id', [], q);
-    return Object.fromEntries(rows.map(r => [String(r.lot_id), { ts: toInt(r.ts) }]));
-  }
-
-  private async writeHiddenLots(entries: [number, HiddenLot][], q: Queryable): Promise<void> {
-    if (!entries.length) {
-      await this.run('DELETE FROM hidden_lots', [], q);
-      return;
+    for (const batch of batches(byLot)) {
+      const params: Param[] = [];
+      for (const r of batch) {
+        params.push(
+          r.id,
+          r.title ?? null,
+          r.description ?? null,
+          r.brand ?? null,
+          r.model ?? null,
+          r.itemType ?? null,
+          r.condition ?? null,
+          r.category ?? null,
+          r.location ?? null,
+          r.lotId!,
+          r.createdAt ?? null,
+        );
+      }
+      // Clients may still sync lotId rules for lots that have since closed; only
+      // write ones referencing currently open lots (FOR KEY SHARE avoids FK races).
+      await this.run(
+        `INSERT INTO filters (id, title, description, brand, model, item_type, condition, category, location, lot_id, created_at)
+         SELECT u.id, u.title, u.description, u.brand, u.model, u.item_type, u.condition, u.category, u.location, u.lot_id::bigint, u.created_at::bigint
+         FROM (VALUES ${valuePlaceholders(batch.length, 11)})
+           AS u(id, title, description, brand, model, item_type, condition, category, location, lot_id, created_at)
+         JOIN lots l ON l.id = u.lot_id::bigint AND l.is_open
+         FOR KEY SHARE OF l
+         ON CONFLICT (id) DO UPDATE SET ${upsertSet}`,
+        params,
+        q,
+      );
     }
-    const ids = entries.map(([id]) => id);
-    await this.run('DELETE FROM hidden_lots WHERE NOT (lot_id = ANY($1::bigint[]))', [ids], q);
-    // Clients send their whole hidden set, which may still name lots that have
-    // since closed; skip those (the lock keeps a concurrent close from racing
-    // the FK check).
-    await this.run(
-      `INSERT INTO hidden_lots (lot_id, ts)
-       SELECT u.id, u.ts FROM unnest($1::bigint[], $2::bigint[]) AS u(id, ts)
-       JOIN lots l ON l.id = u.id AND l.is_open
-       FOR KEY SHARE OF l
-       ON CONFLICT (lot_id) DO UPDATE SET ts = EXCLUDED.ts`,
-      [ids, entries.map(([, h]) => h.ts)],
-      q,
-    );
   }
 
   /** All custom categories with their item types and pinned attributes, sorted by id. */
@@ -287,27 +331,10 @@ export class SettingsStore extends SessionStore {
     >
   > {
     return {
-      [KEYS.words]: {
-        rev: 'filterWordsRev',
-        read: q => this.filterWords(q),
-        write: (v, q) =>
-          this.writeColumn('filter_words', 'word', distinct(strings(v).map(s => s.trim())), q),
-      },
-      [KEYS.filterTypes]: {
-        rev: 'filterTypesRev',
-        read: q => this.filterTypes(q),
-        write: (v, q) =>
-          this.writeColumn(
-            'filter_types',
-            'type',
-            distinct(strings(v).map(s => s.trim().toLowerCase())),
-            q,
-          ),
-      },
-      [KEYS.hidden]: {
-        rev: 'hiddenLotsRev',
-        read: q => this.hiddenLots(q),
-        write: (v, q) => this.writeHiddenLots(parseHiddenLots(v), q),
+      [KEYS.filters]: {
+        rev: 'filtersRev',
+        read: q => this.filters(q),
+        write: (v, q) => this.writeFilters(parseFilters(v), q),
       },
       [KEYS.customCategories]: {
         rev: 'customCategoriesRev',
@@ -335,10 +362,9 @@ export class SettingsStore extends SessionStore {
       return typeof keyRev === 'number' && Math.trunc(keyRev) > from;
     });
     const [rows, ...tableValues] = await Promise.all([
-      this.all<{ key: string; value: string }>(
-        'SELECT key, value FROM settings WHERE rev > $1',
-        [from],
-      ),
+      this.all<{ key: string; value: string }>('SELECT key, value FROM settings WHERE rev > $1', [
+        from,
+      ]),
       ...changedTables.map(([, table]) => table.read(this.sql)),
     ]);
     const values: Record<string, unknown> = Object.fromEntries(

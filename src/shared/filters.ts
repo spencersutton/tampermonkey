@@ -1,10 +1,13 @@
-// Each filter is a case-insensitive regex tested against the lot title and
-// brand. In the title every pattern is implicitly whole-word: a match may not
-// start or end inside a word. Unlike \b, this also holds next to punctuation,
-// so `\(Gold\)` can match at the end of a title. The brand must match the
-// whole pattern exactly, not just contain a match.
-// Returns null for an invalid pattern.
+// Unified multi-property exclusion filters. Each rule matches a lot when every
+// configured property matches (AND semantics):
+// - title / description: whole-word, case-insensitive regex
+// - brand / model / itemType / condition / category / location: exact,
+//   case-insensitive (whitespace-collapsed) match
+// - lotId: exact positive integer lot ID match (also manipulated by the Hide button)
+
 const EDGE = '(?:(?<!\\w)|(?!\\w))';
+
+/** Compile a whole-word, case-insensitive regex for lot titles/descriptions, or null if invalid. */
 export function compileFilter(pattern: string): RegExp | null {
   try {
     return new RegExp(`${EDGE}(?:${pattern})${EDGE}`, 'i');
@@ -13,59 +16,560 @@ export function compileFilter(pattern: string): RegExp | null {
   }
 }
 
-function compileBrandFilter(pattern: string): RegExp | null {
-  try {
-    return new RegExp(`^(?:${pattern})$`, 'i');
-  } catch {
-    return null;
-  }
+export type FilterPropKind =
+  | 'title'
+  | 'description'
+  | 'brand'
+  | 'model'
+  | 'itemType'
+  | 'condition'
+  | 'category'
+  | 'location'
+  | 'lotId';
+
+export interface FilterRule {
+  id: string;
+  title?: string | undefined;
+  description?: string | undefined;
+  brand?: string | undefined;
+  model?: string | undefined;
+  itemType?: string | undefined;
+  condition?: string | undefined;
+  category?: string | undefined;
+  location?: string | undefined;
+  lotId?: number | undefined;
+  createdAt?: number | undefined;
 }
 
-/** What filters are tested against: a lot's title and, when known, its brand. */
+export type FilterRuleInput = Omit<FilterRule, 'id'>;
+
+/** What a unified filter rule is tested against for a lot. */
 export interface FilterTarget {
+  id?: number | undefined;
   title: string;
+  description?: Nullable<string> | undefined;
   brand?: Nullable<string> | undefined;
+  model?: Nullable<string> | undefined;
+  itemType?: Nullable<string> | undefined;
+  condition?: Nullable<string> | undefined;
+  categoryValue?: Nullable<string> | undefined;
+  categoryLabel?: Nullable<string> | undefined;
+  siteCategoryValue?: Nullable<string> | undefined;
+  siteCategoryLabel?: Nullable<string> | undefined;
+  location?: Nullable<string> | undefined;
 }
 
-interface CompiledFilter {
-  word: string;
-  re: RegExp | null; // tested against the title
-  brandRe: RegExp | null; // tested against the whole brand
+export interface FilterPropEntry {
+  kind: FilterPropKind;
+  key: string;
+  value: string;
+  raw: string;
+  mono?: boolean;
 }
 
-function buildRegex(word: string): CompiledFilter {
-  return { word, re: compileFilter(word), brandRe: compileBrandFilter(word) };
+const STRING_PROP_KEYS = [
+  'title',
+  'description',
+  'brand',
+  'model',
+  'itemType',
+  'condition',
+  'category',
+  'location',
+] as const;
+
+/** Normalize a string value for case-insensitive exact comparisons. */
+export function normFilterValue(value: Nullable<string>): string {
+  return value ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
 }
 
-/** Compile every non-blank filter word; invalid patterns keep `re: null` so the UI can flag them. */
-export function buildRegexes(words: string[]): CompiledFilter[] {
-  return words.filter(w => w.trim()).map(buildRegex);
+/** Deterministic ID for a single-lot hide rule created by the Hide button. */
+export const lotIdRuleId = (lotId: number): string => `lot:${lotId}`;
+
+/** Deterministic ID for a single-item-type rule created by the item-type hide button. */
+export const itemTypeRuleId = (type: string): string => `type:${normFilterValue(type)}`;
+
+/** Generate a unique ID for a new multi-property or custom filter rule. */
+export function newFilterRuleId(): string {
+  return `f_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** Whether a compiled filter matches a lot's title or exactly matches its brand. */
-export function filterMatches(
-  { re, brandRe }: CompiledFilter,
-  { title, brand }: FilterTarget,
-): boolean {
-  const b = brand?.trim();
-  return Boolean(re?.test(title) || (b && brandRe?.test(b)));
-}
-
-/** Count how many lots match `pattern`, or null when `pattern` is not a valid regex. */
-export function countFilterMatches(pattern: string, lots: Iterable<FilterTarget>): number | null {
-  const trimmed = pattern.trim();
-  if (!trimmed) {
-    return 0;
+/** Clean and normalize a filter rule, dropping blank optional fields. */
+export function normalizeFilterRule(rule: FilterRule): FilterRule {
+  const out: FilterRule = { id: rule.id.trim() };
+  const title = rule.title?.trim();
+  if (title) {
+    out.title = title;
   }
-  const f = buildRegex(trimmed);
-  if (!f.re) {
-    return null;
+  const description = rule.description?.trim();
+  if (description) {
+    out.description = description;
   }
-  let count = 0;
-  for (const lot of lots) {
-    if (filterMatches(f, lot)) {
-      count += 1;
+  const brand = rule.brand?.trim();
+  if (brand) {
+    out.brand = brand;
+  }
+  const model = rule.model?.trim();
+  if (model) {
+    out.model = model;
+  }
+  const itemType = normFilterValue(rule.itemType);
+  if (itemType) {
+    out.itemType = itemType;
+  }
+  const condition = rule.condition?.trim();
+  if (condition) {
+    out.condition = condition;
+  }
+  const category = rule.category?.trim();
+  if (category) {
+    out.category = category;
+  }
+  const location = rule.location?.trim();
+  if (location) {
+    out.location = location;
+  }
+  if (typeof rule.lotId === 'number' && Number.isSafeInteger(rule.lotId) && rule.lotId > 0) {
+    out.lotId = rule.lotId;
+  }
+  if (typeof rule.createdAt === 'number' && Number.isFinite(rule.createdAt)) {
+    out.createdAt = Math.trunc(rule.createdAt);
+  }
+  return out;
+}
+
+/** Active properties of a filter rule in canonical display order. */
+export function ruleProps(rule: Partial<FilterRule>): FilterPropEntry[] {
+  const props: FilterPropEntry[] = [];
+  const title = rule.title?.trim();
+  if (title) {
+    props.push({ kind: 'title', key: 'title', value: `/${title}/`, raw: title, mono: true });
+  }
+  const description = rule.description?.trim();
+  if (description) {
+    props.push({
+      kind: 'description',
+      key: 'desc',
+      value: `/${description}/`,
+      raw: description,
+      mono: true,
+    });
+  }
+  const brand = rule.brand?.trim();
+  if (brand) {
+    props.push({ kind: 'brand', key: 'brand', value: brand, raw: brand });
+  }
+  const model = rule.model?.trim();
+  if (model) {
+    props.push({ kind: 'model', key: 'model', value: model, raw: model, mono: true });
+  }
+  const itemType = rule.itemType?.trim();
+  if (itemType) {
+    props.push({ kind: 'itemType', key: 'type', value: itemType, raw: itemType });
+  }
+  const condition = rule.condition?.trim();
+  if (condition) {
+    props.push({ kind: 'condition', key: 'cond', value: condition, raw: condition });
+  }
+  const category = rule.category?.trim();
+  if (category) {
+    props.push({ kind: 'category', key: 'cat', value: category, raw: category });
+  }
+  const location = rule.location?.trim();
+  if (location) {
+    props.push({ kind: 'location', key: 'loc', value: location, raw: location });
+  }
+  if (rule.lotId != null) {
+    const raw = String(rule.lotId);
+    props.push({ kind: 'lotId', key: 'id', value: raw, raw, mono: true });
+  }
+  return props;
+}
+
+/** Compact one-line summary of a rule for badges and tooltips. */
+export function formatRuleLabel(rule: Partial<FilterRule>): string {
+  return ruleProps(rule)
+    .map(p => `${p.key}: ${p.value}`)
+    .join(' · ');
+}
+
+/** Canonical signature of a rule's matching properties, for duplicate detection. */
+export function ruleSignature(rule: Partial<FilterRule>): string {
+  return JSON.stringify([
+    rule.title?.trim() ?? '',
+    rule.description?.trim() ?? '',
+    normFilterValue(rule.brand),
+    normFilterValue(rule.model),
+    normFilterValue(rule.itemType),
+    normFilterValue(rule.condition),
+    normFilterValue(rule.category),
+    normFilterValue(rule.location),
+    rule.lotId ?? null,
+  ]);
+}
+
+/** Whether a rule is a pure lot-ID hide rule (`id=[lotId]` and no other properties). */
+export function isPureLotIdRule(rule: Partial<FilterRule>): boolean {
+  const props = ruleProps(rule);
+  return props.length === 1 && props[0]?.kind === 'lotId';
+}
+
+/** Whether a rule is a pure item-type rule (`type=[itemType]` and no other properties). */
+export function isPureItemTypeRule(rule: Partial<FilterRule>): boolean {
+  const props = ruleProps(rule);
+  return props.length === 1 && props[0]?.kind === 'itemType';
+}
+
+/** Validate a rule's fields and regex patterns; returns an error message or null when valid. */
+export function ruleError(rule: Partial<FilterRule>): string | null {
+  const props = ruleProps(rule);
+  if (!props.length) {
+    return 'Fill at least one property';
+  }
+  const title = rule.title?.trim();
+  if (title && !compileFilter(title)) {
+    return 'Invalid title regex';
+  }
+  const description = rule.description?.trim();
+  if (description && !compileFilter(description)) {
+    return 'Invalid description regex';
+  }
+  if (
+    rule.lotId !== undefined &&
+    (typeof rule.lotId !== 'number' || !Number.isSafeInteger(rule.lotId) || rule.lotId <= 0)
+  ) {
+    return 'Lot ID must be a positive integer';
+  }
+  return null;
+}
+
+/** Runtime shape check for a persisted FilterRule object. */
+export function isValidFilterRule(value: unknown): value is FilterRule {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const fields = new Map<string, unknown>(Object.entries(value));
+  const id = fields.get('id');
+  if (typeof id !== 'string' || !id.trim()) {
+    return false;
+  }
+  let hasProp = false;
+  for (const key of STRING_PROP_KEYS) {
+    const v = fields.get(key);
+    if (v !== undefined) {
+      if (typeof v !== 'string') {
+        return false;
+      }
+      if (v.trim()) {
+        hasProp = true;
+      }
     }
   }
-  return count;
+  const lotId = fields.get('lotId');
+  if (lotId !== undefined) {
+    if (typeof lotId !== 'number' || !Number.isSafeInteger(lotId) || lotId <= 0) {
+      return false;
+    }
+    hasProp = true;
+  }
+  const createdAt = fields.get('createdAt');
+  if (createdAt !== undefined && (typeof createdAt !== 'number' || !Number.isFinite(createdAt))) {
+    return false;
+  }
+  return hasProp;
+}
+
+export interface CompiledFilterRule {
+  index: number;
+  rule: FilterRule;
+  valid: boolean;
+  titleRe: RegExp | null;
+  descRe: RegExp | null;
+  brand: string | null;
+  model: string | null;
+  itemType: string | null;
+  condition: string | null;
+  category: string | null;
+  location: string | null;
+  lotId: number | null;
+}
+
+/** Compile one FilterRule for repeated evaluation against lots. */
+export function compileFilterRule(rule: FilterRule, index = 0): CompiledFilterRule {
+  const title = rule.title?.trim() || null;
+  const desc = rule.description?.trim() || null;
+  const titleRe = title ? compileFilter(title) : null;
+  const descRe = desc ? compileFilter(desc) : null;
+  const brand = normFilterValue(rule.brand) || null;
+  const model = normFilterValue(rule.model) || null;
+  const itemType = normFilterValue(rule.itemType) || null;
+  const condition = normFilterValue(rule.condition) || null;
+  const category = normFilterValue(rule.category) || null;
+  const location = normFilterValue(rule.location) || null;
+  const lotId =
+    typeof rule.lotId === 'number' && Number.isSafeInteger(rule.lotId) && rule.lotId > 0
+      ? rule.lotId
+      : null;
+  const hasAny = Boolean(
+    title || desc || brand || model || itemType || condition || category || location || lotId,
+  );
+  const valid = hasAny && (!title || titleRe != null) && (!desc || descRe != null);
+  return {
+    index,
+    rule,
+    valid,
+    titleRe,
+    descRe,
+    brand,
+    model,
+    itemType,
+    condition,
+    category,
+    location,
+    lotId,
+  };
+}
+
+/** Whether a single compiled rule matches `target`. */
+export function filterRuleMatches(compiled: CompiledFilterRule, target: FilterTarget): boolean {
+  if (!compiled.valid) {
+    return false;
+  }
+  if (compiled.lotId !== null && target.id !== compiled.lotId) {
+    return false;
+  }
+  if (compiled.itemType !== null && normFilterValue(target.itemType) !== compiled.itemType) {
+    return false;
+  }
+  if (compiled.brand !== null && normFilterValue(target.brand) !== compiled.brand) {
+    return false;
+  }
+  if (compiled.model !== null && normFilterValue(target.model) !== compiled.model) {
+    return false;
+  }
+  if (compiled.condition !== null && normFilterValue(target.condition) !== compiled.condition) {
+    return false;
+  }
+  if (compiled.location !== null && normFilterValue(target.location) !== compiled.location) {
+    return false;
+  }
+  if (compiled.category !== null) {
+    const want = compiled.category;
+    const ok =
+      normFilterValue(target.categoryValue) === want ||
+      normFilterValue(target.categoryLabel) === want ||
+      normFilterValue(target.siteCategoryValue) === want ||
+      normFilterValue(target.siteCategoryLabel) === want;
+    if (!ok) {
+      return false;
+    }
+  }
+  if (compiled.titleRe && !compiled.titleRe.test(target.title)) {
+    return false;
+  }
+  if (compiled.descRe) {
+    const text = target.description?.trim();
+    if (!text || !compiled.descRe.test(text)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export interface CompiledFilterSet {
+  all: CompiledFilterRule[];
+  byId: ReadonlyMap<string, CompiledFilterRule>;
+  pureLotId: ReadonlyMap<number, CompiledFilterRule[]>;
+  pureItemType: ReadonlyMap<string, CompiledFilterRule[]>;
+  pureBrand: ReadonlyMap<string, CompiledFilterRule[]>;
+  general: CompiledFilterRule[];
+}
+
+/** Compile a list of rules into indexed lookup structures for fast catalog evaluation. */
+export function compileFilters(rules: readonly FilterRule[]): CompiledFilterSet {
+  const all: CompiledFilterRule[] = [];
+  const byId = new Map<string, CompiledFilterRule>();
+  const pureLotId = new Map<number, CompiledFilterRule[]>();
+  const pureItemType = new Map<string, CompiledFilterRule[]>();
+  const pureBrand = new Map<string, CompiledFilterRule[]>();
+  const general: CompiledFilterRule[] = [];
+
+  for (let i = 0; i < rules.length; i++) {
+    const c = compileFilterRule(rules[i]!, i);
+    all.push(c);
+    byId.set(c.rule.id, c);
+    if (!c.valid) {
+      continue;
+    }
+    const props = ruleProps(c.rule);
+    if (props.length === 1) {
+      if (c.lotId !== null) {
+        pureLotId.getOrInsertComputed(c.lotId, () => []).push(c);
+        continue;
+      }
+      if (c.itemType !== null) {
+        pureItemType.getOrInsertComputed(c.itemType, () => []).push(c);
+        continue;
+      }
+      if (c.brand !== null) {
+        pureBrand.getOrInsertComputed(c.brand, () => []).push(c);
+        continue;
+      }
+    }
+    general.push(c);
+  }
+  return { all, byId, pureLotId, pureItemType, pureBrand, general };
+}
+
+/** All rules in `set` that match `target`, in rule order. */
+export function matchingFilterRules(set: CompiledFilterSet, target: FilterTarget): FilterRule[] {
+  const hits: CompiledFilterRule[] = [];
+  if (target.id !== undefined) {
+    const byLot = set.pureLotId.get(target.id);
+    if (byLot) {
+      hits.push(...byLot);
+    }
+  }
+  const typeKey = normFilterValue(target.itemType);
+  if (typeKey) {
+    const byType = set.pureItemType.get(typeKey);
+    if (byType) {
+      hits.push(...byType);
+    }
+  }
+  const brandKey = normFilterValue(target.brand);
+  if (brandKey) {
+    const byBrand = set.pureBrand.get(brandKey);
+    if (byBrand) {
+      hits.push(...byBrand);
+    }
+  }
+  for (const c of set.general) {
+    if (filterRuleMatches(c, target)) {
+      hits.push(c);
+    }
+  }
+  if (hits.length > 1) {
+    hits.sort((a, b) => a.index - b.index);
+  }
+  return hits.map(c => c.rule);
+}
+
+/** First rule in `set` (in rule order) that matches `target`, or null. */
+export function firstMatchingFilterRule(
+  set: CompiledFilterSet,
+  target: FilterTarget,
+): FilterRule | null {
+  let best: CompiledFilterRule | null = null;
+  if (target.id !== undefined) {
+    const first = set.pureLotId.get(target.id)?.[0];
+    if (first) {
+      best = first;
+    }
+  }
+  const typeKey = normFilterValue(target.itemType);
+  if (typeKey) {
+    const first = set.pureItemType.get(typeKey)?.[0];
+    if (first && (!best || first.index < best.index)) {
+      best = first;
+    }
+  }
+  const brandKey = normFilterValue(target.brand);
+  if (brandKey) {
+    const first = set.pureBrand.get(brandKey)?.[0];
+    if (first && (!best || first.index < best.index)) {
+      best = first;
+    }
+  }
+  for (const c of set.general) {
+    if (best && c.index > best.index) {
+      break;
+    }
+    if (filterRuleMatches(c, target)) {
+      best = c;
+      break;
+    }
+  }
+  return best ? best.rule : null;
+}
+
+/** Whether `rules` has a pure `lotId` rule for `lotId`. */
+export function hasLotIdFilter(rules: readonly FilterRule[], lotId: number): boolean {
+  return rules.some(r => isPureLotIdRule(r) && r.lotId === lotId);
+}
+
+/** Toggle a pure `lotId` rule for `lotId` in `rules`. */
+export function toggleLotIdFilter(
+  rules: readonly FilterRule[],
+  lotId: number,
+  now = Date.now(),
+): FilterRule[] {
+  if (hasLotIdFilter(rules, lotId)) {
+    return rules.filter(r => !(isPureLotIdRule(r) && r.lotId === lotId));
+  }
+  return [...rules, { id: lotIdRuleId(lotId), lotId, createdAt: Math.trunc(now) }];
+}
+
+/** Whether `rules` has a pure `itemType` rule matching `type` (case-insensitive). */
+export function hasItemTypeFilter(rules: readonly FilterRule[], type: string): boolean {
+  const key = normFilterValue(type);
+  if (!key) {
+    return false;
+  }
+  return rules.some(r => isPureItemTypeRule(r) && normFilterValue(r.itemType) === key);
+}
+
+/** Add a pure `itemType` rule if one is not already present. */
+export function addItemTypeFilter(
+  rules: readonly FilterRule[],
+  type: string,
+  now = Date.now(),
+): FilterRule[] {
+  const key = normFilterValue(type);
+  if (!key || hasItemTypeFilter(rules, key)) {
+    return [...rules];
+  }
+  return [...rules, { id: itemTypeRuleId(key), itemType: key, createdAt: Math.trunc(now) }];
+}
+
+/** Remove any pure `itemType` rule matching `type` (case-insensitive). */
+export function removeItemTypeFilter(rules: readonly FilterRule[], type: string): FilterRule[] {
+  const key = normFilterValue(type);
+  if (!key) {
+    return [...rules];
+  }
+  const next = rules.filter(r => !(isPureItemTypeRule(r) && normFilterValue(r.itemType) === key));
+  return next.length === rules.length ? [...rules] : next;
+}
+
+export interface HighlightSegment {
+  text: string;
+  match: boolean;
+}
+
+/** Split `text` into matched/unmatched segments for highlighting a regex filter. */
+export function highlightPatternParts(text: string, pattern: string): HighlightSegment[] {
+  const base = compileFilter(pattern.trim());
+  if (!base) {
+    return [{ text, match: false }];
+  }
+  const re = new RegExp(base.source, 'gi');
+  const out: HighlightSegment[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const start = m.index;
+    const hit = m[0];
+    if (!hit) {
+      continue;
+    }
+    if (start > last) {
+      out.push({ text: text.slice(last, start), match: false });
+    }
+    out.push({ text: hit, match: true });
+    last = start + hit.length;
+  }
+  if (last < text.length) {
+    out.push({ text: text.slice(last), match: false });
+  }
+  return out.length ? out : [{ text, match: false }];
 }

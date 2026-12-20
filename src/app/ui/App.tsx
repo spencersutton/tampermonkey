@@ -10,7 +10,6 @@ import { closingSoonLots, isLeading, overRetail, quickBidAmount, shortTitle } fr
 import { firstSeenAfter } from '../logic/predicates';
 import { sameFilters, savedFilters, suggestName, type SavedSearch } from '../logic/savedSearches';
 import { ago, countdown } from '../logic/util';
-import type { ExcludedMatches } from '../logic/view';
 import {
   activeFilterCount,
   NEW_WINDOW,
@@ -44,7 +43,7 @@ import { Sidebar } from './Sidebar';
 import {
   closed,
   filteredOnly,
-  filteredPattern,
+  filteredRuleId,
   goHome,
   includeExcluded,
   openFiltered,
@@ -139,7 +138,7 @@ function AppSidebar({
         page.value = 1;
         closed.value = null;
         filteredOnly.value = false;
-        filteredPattern.value = null;
+        filteredRuleId.value = null;
         includeExcluded.value = false;
         highlight.value = { id: s.id, since: s.lastViewedAt };
         updateSaved(l => l.map(x => (x.id === s.id ? { ...x, lastViewedAt: Date.now() } : x)));
@@ -158,8 +157,7 @@ function AppSidebar({
       <Sidebar
         view={view}
         facets={facets}
-        matchCounts={gridView.value.matchCounts}
-        typeMatchCounts={gridView.value.typeMatchCounts}
+        matchedTotal={gridView.value.matchedTotal}
         pickup={pickupName.value}
         authed={authed}
         saved={savedProps}
@@ -197,9 +195,6 @@ function AppHeader() {
         <a class="topbar-link" href="/brands">
           Brands
         </a>
-        <a class="topbar-link" href="/filters">
-          Filters
-        </a>
       </nav>
       <SearchBox />
       <select
@@ -225,16 +220,6 @@ function AppHeader() {
   );
 }
 
-function excludedMatchLabel({ total, filtered, hidden }: ExcludedMatches): string {
-  if (hidden === 0) {
-    return format.plural(total, 'filtered lot');
-  }
-  if (filtered === 0) {
-    return format.plural(total, 'hidden lot');
-  }
-  return format.plural(total, 'filtered/hidden lot');
-}
-
 function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null } }) {
   const view = storedView.value;
   const result = gridView.value;
@@ -256,8 +241,10 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
   const isNew = (lot: Lot) => firstSeenAfter(lot, newSince);
   const freshMatches = view.newSince == null ? result.rows.filter(r => isNew(r.lot)).length : 0;
   const showingExcluded = includeExcluded.value;
-  const hasExcludedMatches = result.excludedMatches.total > 0;
-  const excludedLabel = hasExcludedMatches ? excludedMatchLabel(result.excludedMatches) : '';
+  const hasExcludedMatches = result.excludedMatches > 0;
+  const excludedLabel = hasExcludedMatches
+    ? format.plural(result.excludedMatches, 'filtered lot')
+    : '';
   const totalLots = result.rows.length;
 
   // Kept mounted under the Won / Lost page so its scroll observers keep working.
@@ -285,7 +272,7 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
             !progress.value &&
             (curFiltered ? 'No filtered lots match' : 'No lots match')}
           {result.removed > 0 && (
-            <span class="muted"> · {format.num(result.removed)} hidden or removed</span>
+            <span class="muted"> · {format.num(result.removed)} filtered out</span>
           )}
           {result.filteredOut > 0 && (
             <span class="muted"> · {format.num(result.filteredOut)} outside filters</span>
@@ -364,7 +351,7 @@ function ClosingSoonTray() {
   void rev.value;
   const now = clock(EVERY_30_SECONDS);
   const [minimized, setMinimized] = useState(false);
-  const items = closingSoonLots(lots.value.values(), now, getSetting(KEYS.hidden));
+  const items = closingSoonLots(lots.value.values(), now, getSetting(KEYS.filters));
   if (!items.length) {
     return null;
   }

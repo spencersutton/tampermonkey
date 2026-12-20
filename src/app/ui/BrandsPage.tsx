@@ -125,9 +125,6 @@ export function BrandsPage() {
           <a class="topbar-link on" aria-current="page" href="/brands">
             Brands
           </a>
-          <a class="topbar-link" href="/filters">
-            Filters
-          </a>
         </nav>
         {data && <span class="bm-total">{count(data.brands.length)} canonical brands</span>}
       </header>

@@ -555,17 +555,7 @@ describe('requests', () => {
 describe('static files', () => {
   test('pages are always fresh, hashed assets cached for good, and nothing outside is served', async () => {
     const { request } = await setup();
-    for (const path of [
-      '/',
-      '/tlx',
-      '/tlx/',
-      '/closed',
-      '/closed/',
-      '/brands',
-      '/brands/',
-      '/filters',
-      '/filters/',
-    ]) {
+    for (const path of ['/', '/tlx', '/tlx/', '/closed', '/closed/', '/brands', '/brands/']) {
       const res = await request(path);
       expect(await res.text()).toContain('TL Catalog');
       expect(res.headers.get('Cache-Control')).toBe('no-cache');

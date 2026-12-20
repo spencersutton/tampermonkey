@@ -10,7 +10,7 @@ import { openHandler } from './dom';
 import { Icon } from './icons';
 import {
   filteredOnly,
-  filteredPattern,
+  filteredRuleId,
   highlight,
   openId,
   setView,
@@ -46,7 +46,7 @@ export function BrandModel({ brand, model }: { brand: string | null; model: stri
           setView({ ...DEFAULT_VIEW, sort, search });
           openId.value = null;
           filteredOnly.value = false;
-          filteredPattern.value = null;
+          filteredRuleId.value = null;
           highlight.value = null;
           sidebarOpen.value = false;
         });

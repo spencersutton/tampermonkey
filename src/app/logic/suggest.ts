@@ -1,7 +1,7 @@
 // Typeahead for the search box: item types, brands and categories whose names
 // match what's being typed, plus the best-matching lots, like a shop's search
 // dropdown.
-import type { HiddenLot } from '../../shared/keys';
+import { hasLotIdFilter, type FilterRule } from '../../shared/filters';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { matchQuality, stem } from '../../shared/search';
@@ -87,7 +87,7 @@ export function suggest(
   facets: Facets,
   lots: Iterable<Lot>,
   now: number,
-  hidden: Record<string, HiddenLot>,
+  filters: readonly FilterRule[],
   details?: ItemDetails,
   searchDescriptions = false,
 ): Suggestions {
@@ -102,7 +102,7 @@ export function suggest(
   const score = makeSearch({ search: query, searchRegex: false, searchDescriptions }, details);
   const top: { lot: Lot; s: number }[] = [];
   for (const lot of lots) {
-    if (endsAtMs(lot) <= now || hidden[lot.id]) {
+    if (endsAtMs(lot) <= now || hasLotIdFilter(filters, lot.id)) {
       continue;
     }
     const s = score(lot);

@@ -43,8 +43,25 @@ export const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS lot_past_closes_closed ON lot_past_closes (closed_id)',
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, rev INTEGER NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS filter_words (word TEXT PRIMARY KEY)',
-  'CREATE TABLE IF NOT EXISTS filter_types (type TEXT PRIMARY KEY)',
+  `CREATE TABLE IF NOT EXISTS filters (
+    id TEXT PRIMARY KEY,
+    title TEXT,
+    description TEXT,
+    brand TEXT,
+    model TEXT,
+    item_type TEXT,
+    condition TEXT,
+    category TEXT,
+    location TEXT,
+    lot_id BIGINT REFERENCES lots(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    created_at BIGINT,
+    CONSTRAINT filters_nonempty_check CHECK (
+      title IS NOT NULL OR description IS NOT NULL OR brand IS NOT NULL OR model IS NOT NULL OR
+      item_type IS NOT NULL OR condition IS NOT NULL OR category IS NOT NULL OR location IS NOT NULL OR
+      lot_id IS NOT NULL
+    )
+  )`,
+  'CREATE INDEX IF NOT EXISTS filters_lot_id ON filters (lot_id) WHERE lot_id IS NOT NULL',
   `CREATE TABLE IF NOT EXISTS custom_categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, parent TEXT
   )`,
@@ -58,11 +75,6 @@ export const SCHEMA_STATEMENTS = [
     category_id TEXT NOT NULL REFERENCES custom_categories(id) ON DELETE CASCADE,
     attr TEXT NOT NULL,
     PRIMARY KEY (category_id, attr)
-  )`,
-  // Hidden entries only exist for open lots and go away when a lot closes.
-  `CREATE TABLE IF NOT EXISTS hidden_lots (
-    lot_id BIGINT PRIMARY KEY, ts BIGINT NOT NULL,
-    CONSTRAINT hidden_lots_lots_fk FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE CASCADE ON DELETE CASCADE
   )`,
   'CREATE TABLE IF NOT EXISTS app_sessions (id TEXT PRIMARY KEY, created DOUBLE PRECISION NOT NULL)',
   `CREATE TABLE IF NOT EXISTS item_types (

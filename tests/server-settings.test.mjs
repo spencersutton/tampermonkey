@@ -16,7 +16,7 @@ const settle = async () => {
 
 async function setup(t, values = {}) {
   const storage = new Map([
-    ['tlx:filterWords', JSON.stringify(['stale-local'])],
+    ['tlx:filters', JSON.stringify([{ id: 'stale', title: 'stale-local' }])],
     [
       'tlx:tlxSavedSearches',
       JSON.stringify([{ id: 'old', lastViewedAt: '1970-01-01T00:00:00.123Z' }]),
@@ -93,7 +93,7 @@ test('shared settings never read or write localStorage, while browser-only UI st
 
 test('startup uses server values and defaults without uploading stale browser settings', async t => {
   const { settings, source, KEYS, reads, writes, requests } = await setup(t, {
-    filterWords: [],
+    filters: [],
     tlxSyncMinutes: 15,
     tlxSavedSearches: [{ id: 'server', name: 'Server', lastViewedAt: 456 }],
     tlxView: { search: 'must stay browser-local' },
@@ -101,7 +101,7 @@ test('startup uses server values and defaults without uploading stale browser se
   source.startCatalog();
   await source.settingsReady;
   assert.equal(source.settingsLoaded.value, true);
-  assert.deepEqual(settings.getSetting(KEYS.words), []);
+  assert.deepEqual(settings.getSetting(KEYS.filters), []);
   assert.equal(settings.getSetting(KEYS.syncMinutes), 15);
   assert.equal(settings.getSetting(KEYS.savedSearches)[0].lastViewedAt, 456);
   assert.deepEqual(settings.getSetting(KEYS.view), { search: 'local view' });
@@ -117,31 +117,33 @@ test('startup uses server values and defaults without uploading stale browser se
 });
 
 test('edits save directly to the server with timestamps encoded and no local copy', async t => {
-  const values = { filterWords: [] };
+  const values = { filters: [] };
   const { settings, source, KEYS, writes, requests } = await setup(t, values);
   source.startCatalog();
   await source.settingsReady;
-  settings.setSetting(KEYS.words, ['drill']);
+  const drill = { id: 'f1', title: 'drill' };
+  const saw = { id: 'f2', title: 'saw' };
+  settings.setSetting(KEYS.filters, [drill]);
   settings.setSetting(KEYS.syncMinutes, 15);
   settings.setSetting(KEYS.savedSearches, [
     { id: 'new', name: 'New', view: {}, lastViewedAt: 456 },
   ]);
   await settle();
-  assert.deepEqual(values.filterWords, ['drill']);
+  assert.deepEqual(values.filters, [drill]);
   assert.equal(values.tlxSyncMinutes, 15);
   assert.equal(values.tlxSavedSearches[0].lastViewedAt, 456);
   assert.equal(requests.filter(({ method }) => method === 'PUT').length, 3);
   // Settings saved together go in one request.
   settings.setSettings([
-    [KEYS.words, ['saw']],
+    [KEYS.filters, [saw]],
     [KEYS.syncMinutes, 30],
   ]);
   await settle();
-  assert.deepEqual(values.filterWords, ['saw']);
+  assert.deepEqual(values.filters, [saw]);
   assert.equal(values.tlxSyncMinutes, 30);
   assert.deepEqual(requests.filter(({ method }) => method === 'PUT').at(-1).body, {
     patches: {
-      filterWords: { put: [['saw', 'saw']], remove: ['drill'] },
+      filters: { put: [['f2', saw]], remove: ['f1'] },
       tlxSyncMinutes: { value: 30 },
     },
   });
@@ -150,42 +152,46 @@ test('edits save directly to the server with timestamps encoded and no local cop
 });
 
 test('saves send only the change, so edits made meanwhile on another device survive', async t => {
-  const values = { filterWords: ['a'], hiddenLots: { 1: { ts: 1 } } };
+  const a = { id: 'a', title: 'a' };
+  const b = { id: 'b', title: 'b' };
+  const c = { id: 'c', title: 'c' };
+  const lot1 = { id: 'lot:1', lotId: 1 };
+  const lot2 = { id: 'lot:2', lotId: 2 };
+  const values = { filters: [a, lot1] };
   const { settings, source, KEYS, requests } = await setup(t, values);
   source.startCatalog();
   await source.settingsReady;
-  // Another device adds a word and hides a lot before this tab hears about it.
-  values.filterWords = ['a', 'b'];
-  values.hiddenLots = { 1: { ts: 1 }, 2: { ts: 2 } };
-  settings.setSetting(KEYS.words, ['a', 'c']);
-  settings.setSetting(KEYS.hidden, {});
+  // Another device adds rule b and hides lot 2 before this tab hears about it.
+  values.filters = [a, lot1, b, lot2];
+  settings.setSetting(KEYS.filters, [a, c]);
   await settle();
-  assert.deepEqual(values.filterWords.toSorted(), ['a', 'b', 'c']);
-  assert.deepEqual(values.hiddenLots, { 2: { ts: 2 } });
-  assert.deepEqual(settings.getSetting(KEYS.words).toSorted(), ['a', 'b', 'c']);
-  assert.deepEqual(settings.getSetting(KEYS.hidden), { 2: { ts: 2 } });
+  assert.deepEqual(values.filters, [a, b, lot2, c]);
+  assert.deepEqual(settings.getSetting(KEYS.filters), [a, b, lot2, c]);
   const bodies = requests.filter(({ method }) => method === 'PUT').map(({ body }) => body);
-  assert.deepEqual(bodies, [
-    { patches: { filterWords: { put: [['c', 'c']], remove: [] } } },
-    { patches: { hiddenLots: { put: [], remove: ['1'] } } },
-  ]);
+  assert.deepEqual(bodies, [{ patches: { filters: { put: [['c', c]], remove: ['lot:1'] } } }]);
 });
 
 test('queued edits preserve additions and removals merged from another device', async t => {
-  const values = { filterWords: ['old'] };
+  const old = { id: 'old', title: 'old' };
+  const phone = { id: 'phone', title: 'phone' };
+  const first = { id: 'first', title: 'first' };
+  const second = { id: 'second', title: 'second' };
+  const values = { filters: [old] };
   const { settings, source, KEYS } = await setup(t, values);
   source.startCatalog();
   await source.settingsReady;
-  values.filterWords = ['phone'];
-  settings.setSetting(KEYS.words, ['old', 'first']);
-  settings.setSetting(KEYS.words, ['old', 'first', 'second']);
+  values.filters = [phone];
+  settings.setSetting(KEYS.filters, [old, first]);
+  settings.setSetting(KEYS.filters, [old, first, second]);
   await settle();
-  assert.deepEqual(values.filterWords, ['phone', 'first', 'second']);
-  assert.deepEqual(settings.getSetting(KEYS.words), values.filterWords);
+  assert.deepEqual(values.filters, [phone, first, second]);
+  assert.deepEqual(settings.getSetting(KEYS.filters), values.filters);
 });
 
 test('an older settings poll cannot overwrite a completed save', async t => {
-  const { settings, source, KEYS, callbacks } = await setup(t, { filterWords: [] });
+  const phone = { id: 'phone', title: 'phone' };
+  const local = { id: 'local', title: 'local' };
+  const { settings, source, KEYS, callbacks } = await setup(t, { filters: [] });
   source.startCatalog();
   await source.settingsReady;
   await settle();
@@ -195,21 +201,21 @@ test('an older settings poll cannot overwrite a completed save', async t => {
       return Response.json({ meta: {}, seq: 1, settingsRev: 1, lots: [] });
     }
     if (init.method === 'PUT') {
-      return Response.json({ rev: 2, values: { filterWords: ['phone', 'local'] } });
+      return Response.json({ rev: 2, values: { filters: [phone, local] } });
     }
     return poll.promise;
   });
   callbacks.shift()();
   await settle();
-  settings.setSetting(KEYS.words, ['local']);
+  settings.setSetting(KEYS.filters, [local]);
   await settle();
-  poll.resolve(Response.json({ rev: 1, values: { filterWords: ['phone'] } }));
+  poll.resolve(Response.json({ rev: 1, values: { filters: [phone] } }));
   await settle();
-  assert.deepEqual(settings.getSetting(KEYS.words), ['phone', 'local']);
+  assert.deepEqual(settings.getSetting(KEYS.filters), [phone, local]);
 });
 
 test('failed saves show an explicit error and are not silently queued or persisted locally', async t => {
-  const { settings, source, KEYS, writes, callbacks, vite } = await setup(t, { filterWords: [] });
+  const { settings, source, KEYS, writes, callbacks, vite } = await setup(t, { filters: [] });
   source.startCatalog();
   await source.settingsReady;
   await settle();
@@ -234,7 +240,7 @@ test('failed saves show an explicit error and are not silently queued or persist
     throw new Error(`Unexpected request: ${path}`);
   });
   t.mock.method(globalThis, 'setTimeout', () => 1);
-  settings.setSetting(KEYS.words, ['drill']);
+  settings.setSetting(KEYS.filters, [{ id: 'f1', title: 'drill' }]);
   await settle();
   const { Toasts } = await vite.ssrLoadModule('/src/app/ui/Toasts.tsx');
   const vnode = h(Toasts, {});
@@ -244,7 +250,7 @@ test('failed saves show an explicit error and are not silently queued or persist
   const tree = vnode.type(vnode.props);
   assert.match(
     tree.props.children[0].props.children,
-    /Couldn’t save filterWords: Database unavailable.*not been saved/,
+    /Couldn’t save filters: Database unavailable.*not been saved/,
   );
   callbacks.shift()();
   await settle();
@@ -272,7 +278,7 @@ test('failed startup leaves settings unready and retries the server instead of u
       attempts++;
       return attempts === 1
         ? Response.json({ error: 'Settings unavailable' }, { status: 503 })
-        : Response.json({ values: { filterWords: [] } });
+        : Response.json({ values: { filters: [] } });
     }
     throw new Error(`Unexpected request: ${path}`);
   });
@@ -281,7 +287,7 @@ test('failed startup leaves settings unready and retries the server instead of u
   const { error } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
   assert.equal(source.settingsLoaded.value, false);
   assert.equal(error.value, 'Settings unavailable');
-  assert.deepEqual(settings.getSetting(KEYS.words), []);
+  assert.deepEqual(settings.getSetting(KEYS.filters), []);
   callbacks.shift()();
   await source.settingsReady;
   assert.equal(source.settingsLoaded.value, true);
@@ -291,7 +297,11 @@ test('failed startup leaves settings unready and retries the server instead of u
 test('subsequent polls sync remote setting updates and serialize per-key writes without churning detail maps', async t => {
   const { source, settings, KEYS, callbacks, vite } = await setup(t);
   let serverRev = 1;
-  let remoteWords = ['initial'];
+  const initial = { id: 'initial', title: 'initial' };
+  const fromPhone = { id: 'from-phone', title: 'from-phone' };
+  const first = { id: 'first', title: 'first' };
+  const second = { id: 'second', title: 'second' };
+  let remoteFilters = [initial];
   let releaseFirstPut;
   const putOrder = [];
   const settingsCalls = [];
@@ -311,20 +321,20 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
       });
     }
     if (path === '/api/settings' && init.method === 'PUT') {
-      const { filterWords: patch } = JSON.parse(init.body).patches;
-      const value = applySettingPatch('filterWords', remoteWords, patch);
+      const { filters: patch } = JSON.parse(init.body).patches;
+      const value = applySettingPatch('filters', remoteFilters, patch);
       putOrder.push(['start', value]);
       if (putOrder.length === 1) {
         await new Promise(r => (releaseFirstPut = r));
       }
       serverRev += 1;
-      remoteWords = value;
+      remoteFilters = value;
       putOrder.push(['end', value]);
-      return Response.json({ rev: serverRev, values: { filterWords: value } });
+      return Response.json({ rev: serverRev, values: { filters: value } });
     }
     if (path === '/api/settings' || path.startsWith('/api/settings?')) {
       settingsCalls.push(path);
-      return Response.json({ rev: serverRev, values: { filterWords: remoteWords } });
+      return Response.json({ rev: serverRev, values: { filters: remoteFilters } });
     }
     throw new Error(`Unexpected request: ${path}`);
   });
@@ -335,7 +345,7 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
   source.startCatalog();
   await source.settingsReady;
   await settle();
-  assert.deepEqual(settings.getSetting(KEYS.words), ['initial']);
+  assert.deepEqual(settings.getSetting(KEYS.filters), [initial]);
   assert.deepEqual(settingsCalls, ['/api/settings']);
 
   // Idle poll (same settingsRev, empty lots) keeps detail map references and skips /api/settings.
@@ -353,24 +363,24 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
 
   // Remote change on another device bumps settingsRev -> next poll pulls incremental settings.
   serverRev = 2;
-  remoteWords = ['from-phone'];
+  remoteFilters = [fromPhone];
   callbacks.shift()();
   await settle();
   assert.deepEqual(settingsCalls, ['/api/settings', '/api/settings?since=1']);
-  assert.deepEqual(settings.getSetting(KEYS.words), ['from-phone']);
+  assert.deepEqual(settings.getSetting(KEYS.filters), [fromPhone]);
 
   // Rapid local writes to the same key serialize strictly in order.
-  settings.setSetting(KEYS.words, ['first']);
-  settings.setSetting(KEYS.words, ['second']);
+  settings.setSetting(KEYS.filters, [first]);
+  settings.setSetting(KEYS.filters, [second]);
   await settle();
-  assert.deepEqual(putOrder, [['start', ['first']]]);
+  assert.deepEqual(putOrder, [['start', [first]]]);
   releaseFirstPut();
   await settle();
   assert.deepEqual(putOrder, [
-    ['start', ['first']],
-    ['end', ['first']],
-    ['start', ['second']],
-    ['end', ['second']],
+    ['start', [first]],
+    ['end', [first]],
+    ['start', [second]],
+    ['end', [second]],
   ]);
-  assert.deepEqual(remoteWords, ['second']);
+  assert.deepEqual(remoteFilters, [second]);
 });

@@ -1,5 +1,4 @@
 import { MAX_TYPE_LENGTH } from '../../shared/itemtype';
-import type { HiddenLot } from '../../shared/keys';
 import type { PastClose } from '../../shared/lot';
 import { collator } from '../../shared/sortKey';
 import type { ViewState } from './viewState';
@@ -159,38 +158,6 @@ export function unhideItemTypeView(view: ViewState, type: string): ViewState {
   const key = type.trim().toLowerCase();
   const excludedTypes = view.excludedTypes.filter(t => t.trim().toLowerCase() !== key);
   return excludedTypes.length === view.excludedTypes.length ? view : { ...view, excludedTypes };
-}
-
-/** Add an item type to the global filter list, normalized to lowercase and deduplicated. */
-export function addFilterType(filterTypes: string[], type: string): string[] {
-  const key = type.trim().toLowerCase();
-  if (!key || filterTypes.includes(key)) {
-    return filterTypes;
-  }
-  return [...filterTypes, key];
-}
-
-/** Remove an item type from the global filter list (case-insensitive). */
-export function removeFilterType(filterTypes: string[], type: string): string[] {
-  const key = type.trim().toLowerCase();
-  const next = filterTypes.filter(t => t.trim().toLowerCase() !== key);
-  return next.length === filterTypes.length ? filterTypes : next;
-}
-
-/** Toggle a lot in the hidden-lots map. */
-export function toggleHiddenLot(
-  hidden: Record<string, HiddenLot>,
-  lot: Lot,
-  now = Date.now(),
-): Record<string, HiddenLot> {
-  const { [lot.id]: wasHidden, ...rest } = hidden;
-  if (wasHidden) {
-    return rest;
-  }
-  return {
-    ...rest,
-    [lot.id]: { ts: now },
-  };
 }
 
 /** Add a search to the recent-searches list, deduplicated case-insensitively and capped. */

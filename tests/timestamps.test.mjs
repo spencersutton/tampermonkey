@@ -73,12 +73,9 @@ test('newSince "12h" keeps only lots first seen within the last 12 hours', () =>
     { ...rawLot({ id: 4, title: 'Initial', current_end_time: endsAt }), firstSeenAt: 0 },
   ];
   const ex = {
-    words: [],
-    filterTypes: [],
+    filters: [],
     filterOn: true,
     removeFiltered: false,
-    hidden: {},
-    showHidden: false,
     customCategories: [],
   };
   const result = computeView(lots, { ...DEFAULT_VIEW, newSince: '12h' }, 'Raleigh', ex, now);

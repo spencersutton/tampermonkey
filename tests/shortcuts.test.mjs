@@ -102,8 +102,7 @@ beforeEach(() => {
   applySetting(KEYS.customCategories, []);
   applySetting(KEYS.filterOn, true);
   applySetting(KEYS.removeFiltered, false);
-  applySetting(KEYS.showHidden, false);
-  applySetting(KEYS.hidden, {});
+  applySetting(KEYS.filters, []);
   lots.value = new Map();
   closed.value = null;
   filteredOnly.value = false;
@@ -159,7 +158,7 @@ test('Alt+Shift+F toggles the Apply filters setting and is inactive while a popu
   assert.equal(getSetting(KEYS.filterOn), true);
 });
 
-test('Alt+Shift+R, H, V, and X toggle filter settings, filtered view, and clear filters', t => {
+test('Alt+Shift+R, V, and X toggle filter settings, filtered view, and clear filters', t => {
   const scrollCalls = [];
   globalThis.window = { scrollTo: (...args) => scrollCalls.push(args) };
   t.after(() => delete globalThis.window);
@@ -170,11 +169,6 @@ test('Alt+Shift+R, H, V, and X toggle filter settings, filtered view, and clear 
   assert.equal(getSetting(KEYS.removeFiltered), true);
   assert.equal(keys.press({ code: 'KeyR' }), true);
   assert.equal(getSetting(KEYS.removeFiltered), false);
-
-  assert.equal(keys.press({ code: 'KeyH' }), true);
-  assert.equal(getSetting(KEYS.showHidden), true);
-  assert.equal(keys.press({ code: 'KeyH' }), true);
-  assert.equal(getSetting(KEYS.showHidden), false);
 
   assert.equal(keys.press({ code: 'KeyV' }), true);
   assert.equal(filteredOnly.value, true);
@@ -279,7 +273,6 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
     'k',
     'Alt+Shift+F',
     'Alt+Shift+R',
-    'Alt+Shift+H',
     'Alt+Shift+V',
     'Alt+Shift+X',
     'Alt+Shift+E',
@@ -293,6 +286,7 @@ test('question mark opens the shortcuts guide with the current shortcuts', t => 
     'k',
     'w',
     'h',
+    'f',
     'x',
     'Shift+X',
     'b',
@@ -368,17 +362,22 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
 
   // Ignored while typing in an input.
   assert.equal(press('h', { target: { closest: () => ({}) } }), false);
-  assert.deepEqual(getSetting(KEYS.hidden), {});
+  assert.deepEqual(getSetting(KEYS.filters), []);
 
   // Next / previous lot.
   assert.equal(press('k'), false);
   assert.equal(press('j'), true);
   assert.deepEqual(openedLots, [2]);
 
-  // Pressing h hides the lot and automatically switches to the next lot.
+  // Pressing h hides the lot (creates id=1 filter) and automatically switches to the next lot.
   assert.equal(press('h'), true);
-  assert.ok(getSetting(KEYS.hidden)[1]);
+  assert.ok(getSetting(KEYS.filters).some(r => r.lotId === 1));
   assert.deepEqual(openedLots, [2, 2]);
+
+  // Pressing f opens the unified filter modal seeded with this lot.
+  assert.equal(press('f'), true);
+  assert.deepEqual(modal.value, { kind: 'filters', lot: lot1 });
+  modal.value = null;
 
   // Open on Triangle Liquidators.
   assert.equal(press('o'), true);
@@ -392,7 +391,7 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.equal(press('h'), false);
   modal.value = null;
 
-  // Clicking Unhide on a hidden lot unhides it without advancing.
+  // Clicking Unhide on a hidden lot removes the id=1 filter without advancing.
   const hiddenTree = renderLotContent({
     row: rowOf(lot1),
     onClose: () => {},
@@ -403,7 +402,10 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   );
   assert.ok(unhideBtn);
   unhideBtn.props.onClick();
-  assert.equal(getSetting(KEYS.hidden)[1], undefined);
+  assert.equal(
+    getSetting(KEYS.filters).some(r => r.lotId === 1),
+    false,
+  );
   assert.deepEqual(openedLots, [2, 2]);
 
   // Clicking Hide hides the lot and switches to the next lot.
@@ -417,11 +419,11 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   );
   assert.ok(hideBtn);
   hideBtn.props.onClick();
-  assert.ok(getSetting(KEYS.hidden)[1]);
+  assert.ok(getSetting(KEYS.filters).some(r => r.lotId === 1));
   assert.deepEqual(openedLots, [2, 2, 2]);
 
   // Hiding the last lot falls back to onPrev, or closes when it's the only lot.
-  applySetting(KEYS.hidden, {});
+  applySetting(KEYS.filters, []);
   const prevLots = [];
   const lastTree = renderLotContent({
     row: rowOf(lot2),
@@ -431,10 +433,10 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   nodes(lastTree)
     .find(n => n.type === 'button' && n.props?.['aria-keyshortcuts'] === 'h')
     .props.onClick();
-  assert.ok(getSetting(KEYS.hidden)[2]);
+  assert.ok(getSetting(KEYS.filters).some(r => r.lotId === 2));
   assert.deepEqual(prevLots, [1]);
 
-  applySetting(KEYS.hidden, {});
+  applySetting(KEYS.filters, []);
   let closedCount = 0;
   const onlyTree = renderLotContent({
     row: rowOf(lot2),
@@ -445,7 +447,7 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   nodes(onlyTree)
     .find(n => n.type === 'button' && n.props?.['aria-keyshortcuts'] === 'h')
     .props.onClick();
-  assert.ok(getSetting(KEYS.hidden)[2]);
+  assert.ok(getSetting(KEYS.filters).some(r => r.lotId === 2));
   assert.equal(closedCount, 1);
 
   // Clicking Hide item type in the lot modal filters the type and advances (or falls back / closes).
@@ -455,7 +457,7 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
     [1, typedLot1],
     [2, typedLot2],
   ]);
-  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.filters, []);
   const nextAfterType = [];
   const typedTree = renderLotContent({
     row: rowOf(typedLot1),
@@ -482,7 +484,10 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.ok(hideTypeBtn);
   assert.equal(hideTypeBtn.props['aria-keyshortcuts'], 'x Shift+X');
   hideTypeBtn.props.onClick();
-  assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(r => r.itemType),
+    ['drill'],
+  );
   assert.deepEqual(nextAfterType, [2]);
 
   // Clicking the button again (or pressing x) while already hidden unhides without advancing.
@@ -499,11 +504,11 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   );
   assert.ok(unhideTypeBtn);
   unhideTypeBtn.props.onClick();
-  assert.deepEqual(getSetting(KEYS.filterTypes), []);
+  assert.deepEqual(getSetting(KEYS.filters), []);
   assert.deepEqual(nextAfterType, [2]);
 
   // Pressing x / Shift+X in the lot modal hides the item type and advances.
-  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.filters, []);
   applySetting(KEYS.view, null);
   const pressTyped = (key, extra = {}) => {
     let prevented = false;
@@ -529,24 +534,27 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.deepEqual(modal.value, { kind: 'typeCategory', lot: typedLot1 });
   modal.value = null;
   assert.equal(pressTyped('x'), true);
-  assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(r => r.itemType),
+    ['drill'],
+  );
   assert.deepEqual(nextAfterType, [2, 2]);
-  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.filters, []);
   assert.equal(pressTyped('X', { shiftKey: true }), true);
-  assert.deepEqual(getSetting(KEYS.filterTypes), []);
+  assert.deepEqual(getSetting(KEYS.filters), []);
   assert.deepEqual(getSetting(KEYS.view)?.excludedTypes, ['drill']);
   assert.deepEqual(nextAfterType, [2, 2, 2]);
 
   // Holding Shift on the Hide item type button excludes from the current view only and advances.
-  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.filters, []);
   applySetting(KEYS.view, null);
   hideTypeBtn.props.onClick({ shiftKey: true });
-  assert.deepEqual(getSetting(KEYS.filterTypes), []);
+  assert.deepEqual(getSetting(KEYS.filters), []);
   assert.deepEqual(getSetting(KEYS.view)?.excludedTypes, ['drill']);
   assert.deepEqual(nextAfterType, [2, 2, 2, 2]);
 
   // When it is the only lot, hiding the item type (via button or x) closes the modal.
-  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.filters, []);
   applySetting(KEYS.view, null);
   let typeClosedCount = 0;
   const onlyTypedTree = renderLotContent({
@@ -559,11 +567,14 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   nodes(onlyTypeActions.type(onlyTypeActions.props))
     .find(n => n.type === 'button' && n.props?.['aria-label'] === 'Hide item type: drill')
     .props.onClick();
-  assert.deepEqual(getSetting(KEYS.filterTypes), ['drill']);
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(r => r.itemType),
+    ['drill'],
+  );
   assert.equal(typeClosedCount, 1);
 
   // onAfterHideType overrides default advancing (used by AppDialogs to skip same-type lots).
-  applySetting(KEYS.filterTypes, []);
+  applySetting(KEYS.filters, []);
   const customHiddenTypes = [];
   const customAdvanceTree = renderLotContent({
     row: rowOf(typedLot1),

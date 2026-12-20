@@ -29,11 +29,9 @@ const { descriptionTermsRegex } = await vite.ssrLoadModule('/src/app/logic/highl
 
 const now = Date.now();
 const ex = {
-  words: [],
+  filters: [],
   filterOn: false,
   removeFiltered: false,
-  hidden: {},
-  showHidden: false,
   customCategories: [],
 };
 const fixture = (patch = {}) => ({
@@ -65,8 +63,7 @@ beforeEach(() => {
   applySetting(KEYS.view, DEFAULT_VIEW);
   applySetting(KEYS.defaultFilters, { categories: [], conditions: [] });
   applySetting(KEYS.customCategories, []);
-  applySetting(KEYS.words, []);
-  applySetting(KEYS.hidden, {});
+  applySetting(KEYS.filters, []);
   applySetting(KEYS.savedSearches, []);
   lots.value = new Map();
   lotBrands.value = new Map();

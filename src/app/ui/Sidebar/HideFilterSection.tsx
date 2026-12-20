@@ -1,105 +1,8 @@
-import { useMemo, useState } from 'preact/hooks';
-
-import { compileFilter, countFilterMatches } from '../../../shared/filters';
+import { isPureLotIdRule } from '../../../shared/filters';
 import * as format from '../../../shared/format';
-import { KEYS, lotHref } from '../../../shared/keys';
-import { endsAtMs } from '../../../shared/lot';
-import { parseTypeInput } from '../../logic/filtersPage';
-import { lots } from '../../server/catalog';
-import { clock, EVERY_30_SECONDS } from '../../server/reactive';
+import { KEYS } from '../../../shared/keys';
 import { useSetting } from '../../server/settings';
-import { openHandler } from '../dom';
-import { Icon } from '../icons';
-import { PatternText } from '../PatternText';
-import {
-  filteredOnly,
-  filteredPattern,
-  filterFacets,
-  openFiltered,
-  openFilteredPattern,
-  openFilteredType,
-  openLot,
-} from '../state';
-import { Collapsible } from './Collapsible';
-import { useInlineEdit, type SaveFn } from './useInlineEdit';
-
-interface FilterRowProps {
-  pattern: string;
-  count: number;
-  onOpen: () => void;
-  onRemove: () => void;
-  onSave: (next: string) => void;
-}
-
-// One regex per line: remove button, pattern (click to edit, Option-click to view matches), match count.
-function FilterRow({ pattern, count, onOpen, onRemove, onSave }: FilterRowProps) {
-  const edit = useInlineEdit();
-  const editing = edit.editing != null;
-  const ok = compileFilter(pattern) != null;
-  const save: SaveFn = next => {
-    if (next === pattern) {
-      return;
-    }
-    if (!compileFilter(next)) {
-      return 'Invalid regex';
-    }
-    onSave(next);
-    return;
-  };
-
-  let patternTitle = 'Invalid regex – ignored. Click to edit';
-  if (ok) {
-    patternTitle = `/\\b(?:${pattern})\\b/i – click to edit, Option-click to view filtered lots`;
-  }
-  let body = (
-    <button
-      type="button"
-      class="filter-pattern"
-      title={patternTitle}
-      onClick={(e?: MouseEvent) => {
-        if (e?.altKey && ok) {
-          onOpen();
-          return;
-        }
-        edit.start('pattern', pattern);
-      }}
-    >
-      <PatternText pattern={pattern} />
-    </button>
-  );
-  if (editing) {
-    body = (
-      <div class="filter-edit">
-        <textarea
-          class={edit.error ? 'has-error' : ''}
-          aria-label="Edit filter regex"
-          spellcheck={false}
-          rows={Math.min(6, Math.max(1, Math.ceil(edit.text.length / 26)))}
-          {...edit.boxProps('pattern', save)}
-        />
-        <span class={edit.error ? 'error small' : 'muted small'}>
-          {edit.error ?? 'Enter to save · Esc to cancel'}
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <li class={`filter-row ${ok ? '' : 'filter-error'}`}>
-      <button
-        type="button"
-        class="filter-remove"
-        aria-label={`Remove ${pattern}`}
-        title="Remove filter"
-        onClick={onRemove}
-      >
-        <Icon name="cancel" size={16} />
-      </button>
-      {body}
-      {ok && !editing && <span class="count">{format.num(count)}</span>}
-    </li>
-  );
-}
+import { filteredOnly, modalActions, openFiltered } from '../state';
 
 /** Labeled on/off switch. */
 function Switch({
@@ -129,91 +32,49 @@ function Switch({
   );
 }
 
-/** Regex title/brand filters, item type filters, and the list of manually hidden lots. */
-export function HideFilterSection({
-  matchCounts,
-  typeMatchCounts,
-}: {
-  matchCounts: Map<string, number>;
-  typeMatchCounts: Map<string, number>;
-}) {
-  const [words, setWords] = useSetting(KEYS.words);
-  const [filterTypes, setFilterTypes] = useSetting(KEYS.filterTypes);
+/** Compact summary & toggles for unified exclusion filters, with modal launcher. */
+export function HideFilterSection({ matchedTotal }: { matchedTotal: number }) {
+  const [filters] = useSetting(KEYS.filters);
   const [filterOn, setFilterOn] = useSetting(KEYS.filterOn);
   const [removeFiltered, setRemoveFiltered] = useSetting(KEYS.removeFiltered);
-  const [showHidden, setShowHidden] = useSetting(KEYS.showHidden);
-  const [hiddenLots, setHiddenLots] = useSetting(KEYS.hidden);
-  const [input, setInput] = useState('');
-  const [inputError, setInputError] = useState<string | null>(null);
-  const [typeInput, setTypeInput] = useState('');
-  const add = () => {
-    const pattern = input.trim();
-    if (!pattern) {
-      return;
-    }
-    if (!compileFilter(pattern)) {
-      setInputError('Invalid regex');
-      return;
-    }
-    setWords([...words, pattern].toUnique());
-    setInput('');
-    setInputError(null);
-  };
-  const addType = () => {
-    const next = parseTypeInput(typeInput);
-    if (!next.length) {
-      return;
-    }
-    setFilterTypes([...filterTypes, ...next].toUnique());
-    setTypeInput('');
-  };
-  const unhide = (id: string) => {
-    const { [id]: _, ...rest } = hiddenLots;
-    setHiddenLots(rest);
-  };
-  const hidden = Object.entries(hiddenLots)
-    .sortBy(([, h]) => h.ts)
-    .toReversed();
-  const filteredSet = filterTypes.map(t => t.trim().toLowerCase()).toSet();
-  const typeSuggestions = filterFacets.value.types
-    .map(t => t.value)
-    .filter(t => !filteredSet.has(t.trim().toLowerCase()));
-  const catalog = lots.value;
-  const now30 = clock(EVERY_30_SECONDS);
-  const openLots = useMemo(
-    () =>
-      catalog
-        .values()
-        .filter(l => endsAtMs(l) > now30)
-        .toArray(),
-    [catalog, now30],
-  );
-  const draftPreview = useMemo(
-    () => (input.trim() ? countFilterMatches(input, openLots) : undefined),
-    [input, openLots],
-  );
-
-  let patternHelp =
-    'Case-insensitive, whole words in the title (\\b(?:pattern)\\b) or the whole brand.';
-  let patternHelpBad = false;
-  if (inputError) {
-    patternHelp = inputError;
-    patternHelpBad = true;
-  } else if (draftPreview === null) {
-    patternHelp = 'Invalid regex';
-    patternHelpBad = true;
-  } else if (draftPreview !== undefined) {
-    patternHelp = `Matches ${format.plural(draftPreview, 'open lot')}`;
-  }
+  const lotHideCount = filters.filter(isPureLotIdRule).length;
+  const ruleCount = filters.length - lotHideCount;
 
   return (
     <section class="panel">
       <div class="panel-head">
         <h2>Hide &amp; filter</h2>
-        <a class="btn-text small" href="/filters">
-          Manage
-        </a>
+        <span class="muted small">{format.num(matchedTotal)} matched</span>
       </div>
+
+      <div class="hf-stats">
+        <div class="hf-stat">
+          <strong>{format.num(ruleCount)}</strong>
+          <span>Rules</span>
+        </div>
+        <div class="hf-stat">
+          <strong>{format.num(lotHideCount)}</strong>
+          <span>Lot hides</span>
+        </div>
+        <div class="hf-stat">
+          <strong>{format.num(matchedTotal)}</strong>
+          <span>Matched</span>
+        </div>
+      </div>
+
+      <div class="hf-actions">
+        <button type="button" class="btn btn-small" onClick={() => modalActions.openFilters()}>
+          Manage filters…
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline btn-small"
+          onClick={() => modalActions.openFilters({ createNew: true })}
+        >
+          + New
+        </button>
+      </div>
+
       <button
         type="button"
         class={`btn-text ${filteredOnly.value ? 'on' : ''}`}
@@ -222,163 +83,25 @@ export function HideFilterSection({
         aria-keyshortcuts="Alt+Shift+V"
         onClick={() => openFiltered(!filteredOnly.peek())}
       >
-        View filtered lots
+        View filtered lots ({format.num(matchedTotal)})
       </button>
-      <div class="add-filter-field">
-        <div class="add-filter">
-          <input
-            type="text"
-            class={inputError ? 'has-error' : undefined}
-            placeholder="Regex, e.g. batter(y|ies)"
-            aria-label="Add filter regex"
-            aria-invalid={inputError ? 'true' : undefined}
-            autocomplete="off"
-            spellcheck={false}
-            value={input}
-            onInput={e => {
-              setInput(e.currentTarget.value);
-              setInputError(null);
-            }}
-            onKeyDown={e => e.key === 'Enter' && add()}
-          />
-          <button type="button" class="btn-text" onClick={add}>
-            Add
-          </button>
-        </div>
-        <p class={patternHelpBad ? 'error small' : 'muted small'}>{patternHelp}</p>
+
+      <div class="hf-switches">
+        <Switch
+          label="Apply filters"
+          checked={filterOn}
+          onChange={setFilterOn}
+          title="Toggle applying filters (Alt+Shift+F)"
+          keyShortcuts="Alt+Shift+F"
+        />
+        <Switch
+          label="Remove filtered lots"
+          checked={removeFiltered}
+          onChange={setRemoveFiltered}
+          title="Toggle removing filtered lots (Alt+Shift+R)"
+          keyShortcuts="Alt+Shift+R"
+        />
       </div>
-      <Collapsible id="words" title={`Filter patterns (${words.length})`}>
-        <ul class="filter-list filter-list-scroll">
-          {words.toSorted().map(w => (
-            <FilterRow
-              key={w}
-              pattern={w}
-              count={matchCounts.get(w) ?? 0}
-              onOpen={() => openFilteredPattern(w)}
-              onRemove={() => setWords(words.filter(x => x !== w))}
-              onSave={next => {
-                setWords(words.map(x => (x === w ? next : x)).toUnique());
-                if (filteredPattern.peek() === w) {
-                  filteredPattern.value = next;
-                }
-              }}
-            />
-          ))}
-        </ul>
-      </Collapsible>
-
-      <Collapsible id="filterTypes" title={`Filtered item types (${filterTypes.length})`}>
-        <div class="add-filter">
-          <input
-            type="text"
-            placeholder="Item type, e.g. phone case"
-            aria-label="Add item type filter"
-            autocomplete="off"
-            list="filter-type-options"
-            value={typeInput}
-            onInput={e => setTypeInput(e.currentTarget.value)}
-            onKeyDown={e => e.key === 'Enter' && addType()}
-          />
-          <datalist id="filter-type-options">
-            {typeSuggestions.map(t => (
-              <option key={t} value={t} />
-            ))}
-          </datalist>
-          <button type="button" class="btn-text" onClick={addType}>
-            Add
-          </button>
-        </div>
-        <ul class="filter-list filter-list-scroll">
-          {filterTypes.toSorted().map(t => (
-            <li key={t} class="filter-row">
-              <button
-                type="button"
-                class="filter-remove"
-                aria-label={`Remove ${t}`}
-                title="Remove item type filter"
-                onClick={() => setFilterTypes(filterTypes.filter(x => x !== t))}
-              >
-                <Icon name="cancel" size={16} />
-              </button>
-              <button
-                type="button"
-                class="filter-pattern filter-type-btn"
-                title={`View filtered ${t} lots`}
-                onClick={() => openFilteredType(t)}
-              >
-                {t}
-              </button>
-              <span class="count">{format.num(typeMatchCounts.get(t) ?? 0)}</span>
-            </li>
-          ))}
-        </ul>
-      </Collapsible>
-
-      <Switch
-        label="Apply filters"
-        checked={filterOn}
-        onChange={setFilterOn}
-        title="Toggle applying filters (Alt+Shift+F)"
-        keyShortcuts="Alt+Shift+F"
-      />
-      <Switch
-        label="Remove filtered lots"
-        checked={removeFiltered}
-        onChange={setRemoveFiltered}
-        title="Toggle removing filtered lots (Alt+Shift+R)"
-        keyShortcuts="Alt+Shift+R"
-      />
-      <Switch
-        label="Show hidden lots"
-        checked={showHidden}
-        onChange={setShowHidden}
-        title="Toggle showing hidden lots (Alt+Shift+H)"
-        keyShortcuts="Alt+Shift+H"
-      />
-
-      <Collapsible id="hidden" title={`Hidden lots (${hidden.length})`}>
-        <ul class="hidden-list">
-          {hidden.map(([id]) => {
-            const lot = lots.value.get(Number(id));
-            const label = lot?.title ? format.lotTitle(lot.title) : `Lot ${id}`;
-            return (
-              <li key={id}>
-                {lot ? (
-                  <a
-                    href={lotHref(lot.auction_period, lot.id)}
-                    title={label}
-                    onClick={openHandler(() => openLot(lot))}
-                  >
-                    {label}
-                  </a>
-                ) : (
-                  <span class="muted" title={label}>
-                    {label}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title="Unhide"
-                  aria-label={`Unhide ${label}`}
-                  onClick={() => unhide(id)}
-                >
-                  <Icon name="visibility" size={18} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {hidden.length > 0 && (
-          <button
-            type="button"
-            class="btn-text"
-            onClick={() => confirm('Unhide all hidden lots?') && setHiddenLots({})}
-          >
-            Unhide all
-          </button>
-        )}
-      </Collapsible>
     </section>
   );
 }

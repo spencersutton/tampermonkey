@@ -9,7 +9,7 @@ concerns that only matter for many users or other environments (older
 browsers, broad compatibility, migration paths for other people's data).
 
 When you finish a piece of work, commit it, automatically merge your changes into
-`main` *before* pushing, and push `main` (after typecheck, lint and tests pass)
+`main` _before_ pushing, and push `main` (after typecheck, lint and tests pass)
 without waiting to be asked.
 
 At the completion of any task, review what durable repository conventions,
@@ -107,7 +107,7 @@ committing.
   (title-based extraction and the Wire Gauge → Gauge alias were removed); tests
   that need attributes give lots `manualAttrs` or a spec-block `description`.
   `extractDescriptionAttrs` scans backward across explicit delimiters (`. `,
-  `\n`, `|`, `; `, ` - `) and undelimited space/zero-space blocks (Lowe's,
+  `\n`, `|`, `; `, `-`) and undelimited space/zero-space blocks (Lowe's,
   Target, JCPenney, `Specifications:`/`Specs:`) using the reversed-character trie
   in `src/shared/knownAttrs.ts` plus productive patterns and structural
   fallbacks. Reject all-uppercase headings outside the small technical acronym
@@ -130,18 +130,17 @@ committing.
   `no-unnecessary-condition`).
 - `tsconfig` sets `exactOptionalPropertyTypes`: optional props that may be
   passed a possibly-undefined value need an explicit `| undefined`.
-- Regex hide filters (`KEYS.words`, `src/shared/filters.ts`) match whole words
-  in the title or the entire brand (`^(?:pattern)$`); their helpers take
-  `FilterTarget` (`{ title, brand }`) lots, not title strings, and the app's
-  `lotMatcher` uses `lot.brand`. Keep `regex_filter_matches` in
-  `src/server/views.ts` in sync: `regex_filter_view` reports one row per
-  matching open lot and word. It uses PL/Perl (Postgres native regex treats
-  `\b` as backspace), so verify new regex syntax against the JS matcher.
-  `regex_filter_view` joins live lot data to `regex_filter_cache`. PostgreSQL
-  triggers recompute one word or one lot at a time, not on price changes.
-  After matcher changes rebuild the cache with `UPDATE filter_words SET word = word`.
-- `bun scripts/query.ts` compares nonempty filter match sets using all rows
-  in `lots` and raw `lot_details.brand`, not the open-only cache.
+- Unified exclusion filters (`KEYS.filters`, `src/shared/filters.ts`, `filters`
+  table) combine up to 9 optional properties with AND semantics: `title` and
+  `description` (whole-word, case-insensitive regexes), `brand`, `model`,
+  `itemType`, `condition`, `category` (site or custom), `location` (exact,
+  case-insensitive), and `lotId` (positive integer). The Hide button (`h`) and
+  item-type hide button (`x`) toggle pure `lotId` (`lot:<id>`) and pure
+  `itemType` (`type:<type>`) rules in `KEYS.filters`; all rules follow the same
+  `filterOn` / `removeFiltered` logic. Management lives in `FiltersModal.tsx`
+  (logic in `src/app/logic/filtersModal.ts`).
+- `bun scripts/query.ts` compares nonempty filter match sets across all rows
+  in `all_lots_view` using the `filters` table.
 
 ## Architecture & conventions
 
@@ -149,11 +148,10 @@ committing.
   `Refinements.tsx`; keep both bound to `sidebarFacets` and `view.brands`.
   Brand rating is a separate facet: `view.brandRatings` uses 0 for unrated
   or missing brands; `searchDetails` supplies the same ratings as the pills.
-- In `computeView`, every view (including all `view.mine` views and
-  `filteredOnly`) respects manual hides and “Show hidden lots”, and counts
-  hidden matches in `excludedMatches` for the inline Show/Hide toggle (never as
-  filtered when `view.mine` or `filteredOnly` is active). `view.mine` and
-  `filteredOnly` still bypass automatic `removeFiltered` exclusions.
+- In `computeView`, `view.mine` and `filteredOnly` bypass automatic
+  `removeFiltered` exclusions; when active view filters drop matched lots under
+  `removeFiltered`, `excludedMatches` counts them for the inline Show/Hide
+  toggle.
 - Catalog `page` is cumulative (60 cards per page). Keep offscreen cards as
   measured `article[data-lot]` placeholders for scroll anchoring. `viewport.ts`
   drives rendering and live subscriptions from one observer; each card needs
@@ -292,11 +290,12 @@ committing.
 - `lot_details.lot_id` references `lots.id` with `ON DELETE CASCADE`. Fetch
   details after catalog commit, seed parent lots first in tests, and reopen
   falsely closed lots in place so corrected fields and details survive.
-- `hidden_lots` has an FK to `lots` (`ON DELETE CASCADE`) and only applies to
-  open lots (`replaceAll` deletes closing lots from `hidden_lots`). Clients
-  sync their whole hidden set, which may still name closed lots, so
-  `writeHiddenLots` only inserts ids where `lots.is_open`; tests that hide
-  lots must create them first.
+- `filters.lot_id` references `lots(id)` with `ON DELETE CASCADE` and only
+  applies to open lots (`replaceAll` deletes closing lots from `filters` and
+  bumps `filtersRev`). Clients sync their whole `filters` list, which may still
+  name closed lots, so `writeFilters` only inserts `lot_id` rows where
+  `lots.is_open`; tests that add `lotId` filters must create those lots first.
+  `all_lots_view.is_hidden` reflects pure `lot_id` rows in `filters`.
 - `lots.final` (on closed rows where `NOT is_open`): 0 pending, 1 final, -1
   gone from the site, 2 dubious sold price (`dubiousPrice()` in `history.ts`)
   re-fetched a day after the end, because the site sometimes briefly charges a

@@ -1,18 +1,18 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 
+import {
+  addItemTypeFilter,
+  hasItemTypeFilter,
+  hasLotIdFilter,
+  removeItemTypeFilter,
+  toggleLotIdFilter,
+} from '../../shared/filters';
 import { KEYS } from '../../shared/keys';
 import { ms, within } from '../../shared/time';
 // App-wide UI state as signals, the values derived from it, and the actions
 // that change it. Components read and call these directly instead of passing
 // state and callbacks down.
-import {
-  addFilterType,
-  hideItemTypeView,
-  rememberSearchList,
-  removeFilterType,
-  toggleHiddenLot,
-  unhideItemTypeView,
-} from '../logic/catalog';
+import { hideItemTypeView, rememberSearchList, unhideItemTypeView } from '../logic/catalog';
 import { pinnedAttrsForCategories } from '../logic/categoryTree';
 import { computeFacets, contextualFacets } from '../logic/facets';
 import type { ClosedSection } from '../logic/history';
@@ -44,8 +44,8 @@ export const openId = signal<number | null>(null);
 /** The Won / Lost page, shown in place of the grid. */
 export const closed = signal<ClosedSection | null>(null);
 export const filteredOnly = signal(false);
-export const filteredPattern = signal<string | null>(null);
-/** Temporarily include filtered/hidden lots that match the active filters. */
+export const filteredRuleId = signal<string | null>(null);
+/** Temporarily include filtered lots that match the active filters. */
 export const includeExcluded = signal(false);
 export const sidebarOpen = signal(false);
 
@@ -56,7 +56,7 @@ export function openClosed(section: ClosedSection | null) {
   batch(() => {
     closed.value = section;
     filteredOnly.value = false;
-    filteredPattern.value = null;
+    filteredRuleId.value = null;
     includeExcluded.value = false;
     sidebarOpen.value = false;
   });
@@ -68,7 +68,7 @@ export function goHome() {
   batch(() => {
     setView(DEFAULT_VIEW);
     filteredOnly.value = false;
-    filteredPattern.value = null;
+    filteredRuleId.value = null;
     includeExcluded.value = false;
     highlight.value = null;
     openId.value = null;
@@ -81,7 +81,7 @@ export function goHome() {
 export function openFiltered(show = true) {
   batch(() => {
     filteredOnly.value = show;
-    filteredPattern.value = null;
+    filteredRuleId.value = null;
     includeExcluded.value = false;
     closed.value = null;
     page.value = 1;
@@ -90,29 +90,13 @@ export function openFiltered(show = true) {
   window.scrollTo(0, 0);
 }
 
-/** Open the Filtered lots view narrowed to a single filtered item type. */
-export function openFilteredType(type: string) {
-  const key = type.trim().toLowerCase();
-  batch(() => {
-    resetSearch('');
-    setSetting(KEYS.view, { ...DEFAULT_VIEW, sort: storedView.value.sort, types: [key] });
-    filteredOnly.value = true;
-    filteredPattern.value = null;
-    includeExcluded.value = false;
-    closed.value = null;
-    page.value = 1;
-    sidebarOpen.value = false;
-  });
-  window.scrollTo(0, 0);
-}
-
-/** Open the Filtered lots view narrowed to a single regex filter pattern. */
-export function openFilteredPattern(pattern: string) {
+/** Open the Filtered lots view narrowed to a single unified filter rule. */
+export function openFilteredRule(ruleId: string) {
   batch(() => {
     resetSearch('');
     setSetting(KEYS.view, { ...DEFAULT_VIEW, sort: storedView.value.sort });
     filteredOnly.value = true;
-    filteredPattern.value = pattern;
+    filteredRuleId.value = ruleId;
     includeExcluded.value = false;
     closed.value = null;
     page.value = 1;
@@ -121,8 +105,13 @@ export function openFilteredPattern(pattern: string) {
   window.scrollTo(0, 0);
 }
 
+/** Whether a pure `id=[lotId]` filter rule exists for this lot. */
+export function isLotHidden(lotId: number): boolean {
+  return hasLotIdFilter(getSetting(KEYS.filters), lotId);
+}
+
 export function toggleHide(lot: Lot) {
-  setSetting(KEYS.hidden, toggleHiddenLot(getSetting(KEYS.hidden), lot));
+  setSetting(KEYS.filters, toggleLotIdFilter(getSetting(KEYS.filters), lot.id));
 }
 
 // Modal state and actions
@@ -130,6 +119,7 @@ export function toggleHide(lot: Lot) {
 export type Modal =
   | { kind: 'bid'; req: BidRequest }
   | { kind: 'categories'; category?: string }
+  | { kind: 'filters'; ruleId?: string; createNew?: boolean; lot?: Lot }
   | { kind: 'shortcuts' }
   | { kind: 'typeCategory'; lot: Lot } // making the lot's item type a category
   | { kind: 'itemType'; lot: Lot };
@@ -148,6 +138,14 @@ export const modalActions = {
   },
   editCategories: (category?: string) => {
     modal.value = category ? { kind: 'categories', category } : { kind: 'categories' };
+  },
+  openFilters: (opts?: { ruleId?: string; createNew?: boolean; lot?: Lot }) => {
+    modal.value = {
+      kind: 'filters',
+      ...(opts?.ruleId !== undefined ? { ruleId: opts.ruleId } : {}),
+      ...(opts?.createNew !== undefined ? { createNew: opts.createNew } : {}),
+      ...(opts?.lot !== undefined ? { lot: opts.lot } : {}),
+    };
   },
   showShortcuts: () => {
     modal.value = { kind: 'shortcuts' };
@@ -234,7 +232,7 @@ export function isItemTypeHidden(type: string): boolean {
     return false;
   }
   return (
-    getSetting(KEYS.filterTypes).some(t => t.trim().toLowerCase() === key) ||
+    hasItemTypeFilter(getSetting(KEYS.filters), key) ||
     storedView.value.excludedTypes.some(t => t.trim().toLowerCase() === key)
   );
 }
@@ -252,10 +250,10 @@ export function toggleHideItemType(
   if (isItemTypeHidden(type)) {
     keepScrollAnchor(from, () => {
       batch(() => {
-        const curTypes = getSetting(KEYS.filterTypes);
-        const nextTypes = removeFilterType(curTypes, type);
-        if (nextTypes !== curTypes) {
-          setSetting(KEYS.filterTypes, nextTypes);
+        const curFilters = getSetting(KEYS.filters);
+        const nextFilters = removeItemTypeFilter(curFilters, type);
+        if (nextFilters.length !== curFilters.length) {
+          setSetting(KEYS.filters, nextFilters);
         }
         const curView = storedView.value;
         const nextView = unhideItemTypeView(curView, type);
@@ -275,20 +273,17 @@ export function hideItemType(type: string, from?: EventTarget | null, temporary 
     keepScrollAnchor(from, () => setSetting(KEYS.view, next));
     return;
   }
-  const cur = getSetting(KEYS.filterTypes);
-  const next = addFilterType(cur, type);
-  if (next !== cur) {
-    keepScrollAnchor(from, () => setSetting(KEYS.filterTypes, next));
+  const cur = getSetting(KEYS.filters);
+  const next = addItemTypeFilter(cur, type);
+  if (next.length !== cur.length) {
+    keepScrollAnchor(from, () => setSetting(KEYS.filters, next));
   }
 }
 
 export const exclusionRules = computed(() => ({
-  words: getSetting(KEYS.words),
-  filterTypes: getSetting(KEYS.filterTypes),
+  filters: getSetting(KEYS.filters),
   filterOn: getSetting(KEYS.filterOn),
   removeFiltered: getSetting(KEYS.removeFiltered),
-  hidden: getSetting(KEYS.hidden),
-  showHidden: getSetting(KEYS.showHidden),
   customCategories: getSetting(KEYS.customCategories),
 }));
 
@@ -301,7 +296,7 @@ export const page = signal(1);
 export const onScreen = signal<number[]>([]);
 
 // Closed lots drop out on a 30 s clock; countdowns tick on their own.
-const searchDetails = computed(() => ({
+export const searchDetails = computed(() => ({
   brandRatings: brandRatings.value,
   brands: lotBrands.value,
   models: lotModels.value,
@@ -319,7 +314,7 @@ export const gridView = computed(() => {
     clock(EVERY_30_SECONDS),
     searchDetails.value,
     filteredOnly.value,
-    filteredPattern.value,
+    filteredRuleId.value,
     includeExcluded.value,
   );
 });
@@ -352,7 +347,7 @@ export const suggestions = computed(() =>
     filterFacets.value,
     lots.value.values(),
     clock(EVERY_30_SECONDS),
-    exclusionRules.value.hidden,
+    exclusionRules.value.filters,
     searchDetails.value,
     storedView.value.searchDescriptions,
   ),
@@ -367,7 +362,8 @@ export function rememberSearch(text: string) {
 }
 
 export const shownRows = computed(() => gridView.value.rows.slice(0, page.value * PAGE_SIZE));
-export const rowOf = (lot: Lot) => makeRow(lot, pickupName.value, exclusionRules.value);
+export const rowOf = (lot: Lot) =>
+  makeRow(lot, pickupName.value, exclusionRules.value, searchDetails.value);
 
 // Saved searches and visit tracking
 
