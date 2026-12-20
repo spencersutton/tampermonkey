@@ -13,7 +13,7 @@ import { ms, within } from '../../shared/time';
 // that change it. Components read and call these directly instead of passing
 // state and callbacks down.
 import { hideItemTypeView, rememberSearchList, unhideItemTypeView } from '../logic/catalog';
-import { pinnedAttrsForCategories } from '../logic/categoryTree';
+import { pinnedAttrsForCategories, siteCategoryLabels } from '../logic/categoryTree';
 import { computeFacets, contextualFacets } from '../logic/facets';
 import type { ClosedSection } from '../logic/history';
 import { makeRow } from '../logic/rows';
@@ -280,11 +280,14 @@ export function hideItemType(type: string, from?: EventTarget | null, temporary 
   }
 }
 
+const catalogSiteLabels = computed(() => siteCategoryLabels(lots.value.values()));
+
 export const exclusionRules = computed(() => ({
   filters: getSetting(KEYS.filters),
   filterOn: getSetting(KEYS.filterOn),
   removeFiltered: getSetting(KEYS.removeFiltered),
   customCategories: getSetting(KEYS.customCategories),
+  siteLabels: catalogSiteLabels.value,
 }));
 
 // Catalog rows, facets and pagination

@@ -1120,3 +1120,66 @@ test('filtersModal helpers build counts, filter/sort rules, validate drafts, and
     'EF-QS938',
   ]);
 });
+
+test('category filters match nested custom categories by leaf name, full path, or ancestor regardless of original site category', async () => {
+  const { collectFilterSuggestions, EMPTY_DRAFT, matchingLotsForDraft } = await vite.ssrLoadModule(
+    '/src/app/logic/filtersModal.ts',
+  );
+  const customCategories = [
+    { id: 'lighting', name: 'Lighting & Fans', parent: 'home-improvement', types: ['lamp'] },
+    { id: 'fans', name: 'Ceiling Fans', parent: 'custom:lighting', types: ['ceiling fan'] },
+  ];
+  const openLots = [
+    lot(1, 'Hunter 52" Ceiling Fan', {
+      itemType: 'ceiling fan',
+      category: { value: 'home-improvement', label: 'Home Improvement' },
+    }),
+    lot(2, 'Minka-Aire Ceiling Fan', {
+      itemType: 'ceiling fan',
+      category: { value: 'appliances', label: 'Appliances' },
+    }),
+    lot(3, 'Table Lamp', {
+      itemType: 'lamp',
+      category: { value: 'home-improvement', label: 'Home Improvement' },
+    }),
+    lot(4, 'Toaster Oven', {
+      itemType: 'toaster',
+      category: { value: 'appliances', label: 'Appliances' },
+    }),
+  ];
+  applySetting(KEYS.customCategories, customCategories);
+  lots.value = new Map(openLots.map(l => [l.id, l]));
+
+  // Both ceiling fans match regardless of whether their original site category was Home Improvement or Appliances.
+  for (const cat of [
+    'Ceiling Fans',
+    'Lighting & Fans › Ceiling Fans',
+    'Home Improvement › Lighting & Fans › Ceiling Fans',
+    'custom:fans',
+  ]) {
+    assert.deepEqual(
+      matchingLotsForDraft({ ...EMPTY_DRAFT, category: cat }, openLots, customCategories).map(
+        l => l.id,
+      ),
+      [1, 2],
+      `preview for ${cat}`,
+    );
+    applySetting(KEYS.filters, [{ id: 'c1', category: cat }]);
+    assert.deepEqual(ids(), [3, 4], `gridView for ${cat}`);
+  }
+
+  // Filtering an ancestor custom or site category includes its custom subcategories.
+  applySetting(KEYS.filters, [{ id: 'c2', category: 'Home Improvement › Lighting & Fans' }]);
+  assert.deepEqual(ids(), [4]);
+  applySetting(KEYS.filters, [{ id: 'c3', category: 'Home Improvement' }]);
+  assert.deepEqual(ids(), [4]);
+
+  // Filtering the overridden site category (Appliances) does NOT match lot 2 once moved to Ceiling Fans.
+  applySetting(KEYS.filters, [{ id: 'c4', category: 'Appliances' }]);
+  assert.deepEqual(ids(), [1, 2, 3]);
+
+  // Suggestions expose full custom-category paths.
+  const suggestions = collectFilterSuggestions(openLots, customCategories);
+  assert.ok(suggestions.categories.includes('Home Improvement › Lighting & Fans › Ceiling Fans'));
+  assert.ok(suggestions.categories.includes('Home Improvement › Lighting & Fans'));
+});

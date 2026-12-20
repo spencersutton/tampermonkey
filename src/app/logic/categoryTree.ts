@@ -114,6 +114,74 @@ export function categoryIndex(lot: Lot, { byType }: CompiledCategories): number 
 /** CompileCategories() for the latest category list, reused until it changes. */
 export const compiledCategories = memoLast(compileCategories);
 
+/** Build a lookup map of site category value -> label from an iterable of lots. */
+export function siteCategoryLabels(lots: Iterable<Lot>): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const lot of lots) {
+    if (!labels.has(lot.category.value)) {
+      labels.set(lot.category.value, lot.category.label);
+    }
+  }
+  return labels;
+}
+
+/**
+ * Every category identifier, name, and display path that matches `lot` in the category tree: if
+ * `lot` is in a custom category, includes that category and its ancestors (by value, name, and
+ * path); otherwise includes the lot's site category value and label.
+ */
+export function categoryMatchKeys(
+  lot: Lot,
+  cats: CustomCategory[],
+  siteLabels?: ReadonlyMap<string, string>,
+): string[] {
+  const compiled = compiledCategories(cats);
+  const c = cats[categoryIndex(lot, compiled)];
+  if (!c) {
+    return [lot.category.value, lot.category.label];
+  }
+  const labels = siteLabels ?? new Map([[lot.category.value, lot.category.label]]);
+  const keys = new Set<string>();
+  const seen = new Set<string>();
+  let cur: CustomCategory | undefined = c;
+  for (;;) {
+    const val = customCategoryValue(cur);
+    if (seen.has(val)) {
+      break;
+    }
+    seen.add(val);
+    keys.add(val);
+    const name = cur.name.trim();
+    if (name) {
+      keys.add(name);
+    }
+    const barePath = categoryPath(cur, cats);
+    if (barePath) {
+      keys.add(barePath);
+    }
+    const fullPath = categoryPath(cur, cats, labels);
+    if (fullPath) {
+      keys.add(fullPath);
+    }
+    const parent = cur.parent;
+    if (!parent) {
+      break;
+    }
+    const parentCat = compiled.byValue.get(parent);
+    if (parentCat) {
+      cur = parentCat;
+    } else {
+      keys.add(parent);
+      const siteLabel = labels.get(parent);
+      if (siteLabel) {
+        keys.add(siteLabel);
+      }
+      break;
+    }
+  }
+  return [...keys];
+}
+
 /** The lot's category: its custom category (see categoryIndex) if any, else the site's. */
 export function categoryOf(
   lot: Lot,
