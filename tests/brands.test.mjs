@@ -401,7 +401,7 @@ test('brand reputation uses exact normalized names and distinguishes unknown fro
   }
   assert.equal(text(badge('Apple Accessories')), 'N/A · Not rated');
   setBrandRatings([{ name: '  RYOBI ', rating: 2 }]);
-  assert.equal(text(badge('Ryobi')), '2/5 · Limited recognition');
+  assert.equal(text(badge('Ryobi')), '2/5 · Marketplace white-label');
   assert.equal(text(badge('DeWalt')), 'N/A · Not rated');
   for (const brand of [null, 'NA', 'N/A', 'Unknown', 'Mixed']) {
     assert.equal(badge(brand), undefined);

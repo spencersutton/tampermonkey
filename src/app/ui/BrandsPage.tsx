@@ -1051,7 +1051,7 @@ function Profile({ brand, save }: { brand: Brand; save: Save }) {
         <input
           value={notes}
           maxLength={4000}
-          placeholder="Add a note"
+          placeholder="Type / origin · channel · caveat"
           onInput={event => setNotes(event.currentTarget.value)}
         />
       </label>

@@ -59,19 +59,28 @@ default—for example:
 
 ## 3. Apply the 1–5 rating scale
 
-Match existing ratings in `brands` (query a few peer brands when calibrating):
+Rate for **buyer confidence & provenance** (especially for unfamiliar brands),
+matching existing ratings in `brands`:
 
-- **5** — Top-tier, pro, industry-leading, or heirloom brands (e.g. Knipex
-  Tools, Klipsch, Zurn, Kamado Joe, VELUX, Pelican, LEGO).
-- **4** — Established, reputable national, industrial, or major franchise
-  brands (e.g. GE, Eaton, Southwire, 3M, Carhartt, Mattel, Disney, Funko,
-  Crouse-Hinds, Nashua).
-- **3** — Decent mid-tier, store, or reputable budget/DTC brands (e.g. Amazon
-  Basics, Husky, Target, Threshold, Home Depot, VEVOR, Merkury Innovations,
-  TICONN, Noble House).
-- **2** — Low-tier, generic Amazon, alphabet-soup, or drop-ship marketplace
-  brands (e.g. waykar, GarveeLife, ECCPP, X AUTOHAUX).
-- **1** — Literally unbranded / generic (`Generic`, `Unbranded`, `No Brand`).
+- **5 — Pro / top tier**: Trade, commercial, or heirloom leaders; parts,
+  manuals, and resale value exist (e.g. `Milwaukee`, `Knipex Tools`, `Klipsch`,
+  `Fluke`, `Zurn`, `Kamado Joe`, `VELUX`, `Pelican`, `LEGO`).
+- **4 — Real manufacturer**: Established company with real engineering, QC,
+  major distribution, and warranty support—even if not a household name (e.g.
+  `Steves & Sons`, `Armstrong Flooring`, `Generac`, `Maxim Lighting`, `Eaton`,
+  `3M`, `Southwire`, `Carhartt`).
+- **3 — Store / value brand**: Retailer house brands or known budget/value
+  specialists; predictable quality for the price, limited parts/resale (e.g.
+  `Husky`, `LifeProof`, `Home Decorators Collection`, `Amazon Basics`,
+  `Threshold`, `RYOBI`, `VEVOR`, `Champion Power Equipment`, `ComfortBilt`).
+- **2 — Marketplace white-label**: Rebranded OEM imports or Amazon/Wayfair/HD
+  Marketplace DTC brands with a real catalog; mixed QC, little/no parts
+  support — bid low (e.g. `Koolmore`, `LANBO`, `CAMPLUX`, `ALEKO`,
+  `Vesgantti`, `YITAHOME`, `Costway`, `SeeSii`).
+- **1 — Disposable / generic**: Alphabet-soup drop-shippers, random one-off
+  marketplace names, or unbranded/generic; treat as zero brand value (e.g.
+  `Nipus`, `Beaugreen`, `waykar`, `GarveeLife`, `X AUTOHAUX`, `Generic`,
+  `Unbranded`, `No Brand`).
 
 Rules:
 - **Move fast and skip when unsure**: do not spend long researching any single
@@ -81,8 +90,10 @@ Rules:
   or mangled duplicate (e.g. `Cync` → `GE Lighting`, `TempPro` → `ThermoPro`,
   `Pok mon` → `Pokemon`). Flag clear alias candidates in the report rather than
   merging or aliasing them unless asked.
-- **Write concise notes**: include a short one-line description for every rated
-  brand (brand type, parent/retailer, or why it received that score).
+- **Write scannable notes**: use the compact `<Type / origin> · <Channel / parent> · <Key caveat>`
+  format so unfamiliar brands are legible at a glance (e.g.
+  `US manufacturer (1866) · Home Depot doors · Solid residential build` or
+  `Import white-label · Commercial/home appliances · Mixed QC, hard to get parts`).
 
 ## 4. Update atomically and verify
 
@@ -98,8 +109,8 @@ UPDATE brands AS b
 SET rating = v.rating,
     notes  = v.notes
 FROM (VALUES
-  (12345, 4, 'Established industrial electrical brand (Eaton)'),
-  (67890, 2, 'Generic Amazon alphabet-soup brand')
+  (12345, 4, 'Industrial electrical manufacturer · Eaton · Trade standard'),
+  (67890, 1, 'Alphabet-soup drop-ship · Amazon · Zero brand value')
 ) AS v(id, rating, notes)
 WHERE b.id = v.id
   AND b.rating IS NULL;
