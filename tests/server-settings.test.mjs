@@ -5,11 +5,12 @@ import { Component, h, options } from 'preact';
 
 import { createTestServer } from './vite.mjs';
 
-const servers = [];
-after(() => Promise.all(servers.map(server => server.close())));
-const patchServer = await createTestServer();
-servers.push(patchServer);
-const { applySettingPatch } = await patchServer.ssrLoadModule('/src/shared/settingPatch.ts');
+const vite = await createTestServer();
+after(() => vite.close());
+const { applySettingPatch, diffSetting, isSettingPatch } = await vite.ssrLoadModule(
+  '/src/shared/settingPatch.ts',
+);
+const { KEYS: SHARED_KEYS } = await vite.ssrLoadModule('/src/shared/keys.ts');
 const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise(setImmediate);
 };
@@ -69,8 +70,7 @@ async function setup(t, values = {}) {
     if (path === '/api/settings') return Response.json({ values });
     throw new Error(`Unexpected request: ${path}`);
   });
-  const vite = await createTestServer();
-  servers.push(vite);
+  vite.moduleGraph.invalidateAll();
   const settings = await vite.ssrLoadModule('/src/app/server/settings.ts');
   const keys = await vite.ssrLoadModule('/src/shared/keys.ts');
   const source = await vite.ssrLoadModule('/src/app/server/source.ts');
@@ -383,4 +383,120 @@ test('subsequent polls sync remote setting updates and serialize per-key writes 
     ['end', [second]],
   ]);
   assert.deepEqual(remoteFilters, [second]);
+});
+
+test('catalog polling and manual refresh preserve the visible pull status', async t => {
+  const { source, vite } = await setup(t);
+  const { error, fetchedAt, loaded, progress } = await vite.ssrLoadModule(
+    '/src/app/server/catalog.ts',
+  );
+  const now = Date.now();
+  const status = {
+    now,
+    nextPullAt: now + 60_000,
+    meta: { fetchedAt: 12_000, pullStartedAt: 10_000, count: 3, authed: false },
+    progress: null,
+    error: null,
+  };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    requests.push([path, init.method]);
+    if (path === '/api/catalog?since=0')
+      return Response.json({ ...status, seq: 1, full: true, ids: null, lots: [] });
+    if (path === '/api/settings') return Response.json({ rev: 0, values: {} });
+    if (path === '/api/pull') return Response.json({ ...status, progress: { done: 2, total: 3 } });
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  source.startCatalog();
+  await source.settingsReady;
+  assert.equal(loaded.peek(), true);
+  assert.equal(fetchedAt.peek(), 12_000);
+  assert.equal(progress.peek(), null);
+  assert.equal(error.peek(), null);
+  assert.ok(source.nextPullAt() > now);
+  await source.pullCatalog();
+  assert.deepEqual(progress.peek(), { done: 2, total: 3 });
+  assert.deepEqual(requests, [
+    ['/api/catalog?since=0', 'GET'],
+    ['/api/settings', 'GET'],
+    ['/api/pull', 'POST'],
+  ]);
+});
+
+const mergePatch = (key, base, mine, theirs) =>
+  applySettingPatch(key, theirs, diffSetting(key, base, mine));
+
+test('unified filters merge by rule id across devices', () => {
+  const r = (id, props) => ({ id, ...props });
+  const base = [r('lot:1', { lotId: 1 }), r('lot:2', { lotId: 2 }), r('f1', { title: 'drill' })];
+  const mine = [
+    r('lot:1', { lotId: 1 }),
+    r('f1', { title: 'drill', brand: 'Acme' }),
+    r('lot:3', { lotId: 3 }),
+  ];
+  const theirs = [
+    r('lot:1', { lotId: 1 }),
+    r('lot:2', { lotId: 2 }),
+    r('f1', { title: 'drill' }),
+    r('lot:4', { lotId: 4 }),
+  ];
+  assert.deepEqual(mergePatch(SHARED_KEYS.filters, base, mine, theirs), [
+    r('lot:1', { lotId: 1 }),
+    r('f1', { title: 'drill', brand: 'Acme' }),
+    r('lot:4', { lotId: 4 }),
+    r('lot:3', { lotId: 3 }),
+  ]);
+});
+
+test('lists merge by id, keeping order and putting new entries last', () => {
+  const s = (id, name) => ({ id, name, view: {}, lastViewedAt: 0 });
+  const base = [s('a', 'A'), s('b', 'B'), s('c', 'C')];
+  const mine = [s('a', 'A2'), s('c', 'C'), s('e', 'E')];
+  const theirs = [s('a', 'A'), s('b', 'B'), s('c', 'C3'), s('d', 'D')];
+  assert.deepEqual(mergePatch(SHARED_KEYS.savedSearches, base, mine, theirs), [
+    s('a', 'A2'),
+    s('c', 'C3'),
+    s('d', 'D'),
+    s('e', 'E'),
+  ]);
+  const cats = mergePatch(
+    SHARED_KEYS.customCategories,
+    [{ name: 'Saws', types: ['saw'] }],
+    [{ name: 'Saws', types: ['saw', 'jigsaw'] }],
+    [
+      { name: 'Saws', types: ['saw'] },
+      { id: 'x', name: 'Drills', types: ['drill'] },
+    ],
+  );
+  assert.deepEqual(cats, [
+    { name: 'Saws', types: ['saw', 'jigsaw'] },
+    { id: 'x', name: 'Drills', types: ['drill'] },
+  ]);
+});
+
+test('other settings are replaced whole, and unchanged ones send nothing', () => {
+  assert.deepEqual(diffSetting(SHARED_KEYS.syncMinutes, 5, 10), { value: 10 });
+  assert.equal(applySettingPatch(SHARED_KEYS.syncMinutes, 5, { value: 10 }), 10);
+  const rule = { id: 'f1', title: 'a' };
+  assert.equal(diffSetting(SHARED_KEYS.filters, [rule], [rule]), null);
+  assert.deepEqual(diffSetting(SHARED_KEYS.filters, undefined, [rule]), {
+    put: [['f1', rule]],
+    remove: [],
+  });
+  assert.deepEqual(
+    applySettingPatch(SHARED_KEYS.filters, undefined, {
+      put: [['lot:7', { id: 'lot:7', lotId: 7 }]],
+      remove: [],
+    }),
+    [{ id: 'lot:7', lotId: 7 }],
+  );
+});
+
+test('patch bodies are validated', () => {
+  assert.ok(isSettingPatch({ value: 1 }));
+  assert.ok(isSettingPatch({ put: [['a', 1]], remove: ['b'] }));
+  for (const bad of [null, 1, {}, { put: [['a']], remove: [] }, { put: [], remove: [1] }]) {
+    assert.equal(isSettingPatch(bad), false, JSON.stringify(bad));
+  }
 });
