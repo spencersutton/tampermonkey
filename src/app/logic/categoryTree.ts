@@ -35,14 +35,15 @@ export function categoryPath(
   cat: CustomCategory,
   cats: readonly CustomCategory[],
   siteLabels?: ReadonlyMap<string, string>,
+  byValue?: ReadonlyMap<string, CustomCategory>,
 ): string {
-  const byValue = categoriesByValue(cats);
+  const map = byValue ?? categoriesByValue(cats);
   const parts = [cat.name.trim()];
   const seen = new Set([customCategoryValue(cat)]);
   let parent = cat.parent;
   while (parent && !seen.has(parent)) {
     seen.add(parent);
-    const p = byValue.get(parent);
+    const p = map.get(parent);
     if (p) {
       parts.push(p.name.trim());
       parent = p.parent;
@@ -125,6 +126,118 @@ export function siteCategoryLabels(lots: Iterable<Lot>): Map<string, string> {
   return labels;
 }
 
+const normCatKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+interface PreparedCategoryInfo {
+  value: string;
+  label: string;
+  rawKeys: string[];
+  normKeys: ReadonlySet<string>;
+}
+
+const preparedCategoryTable = memoLast(
+  (cats: CustomCategory[], siteLabels: ReadonlyMap<string, string> | undefined) => {
+    const compiled = compiledCategories(cats);
+    const info: PreparedCategoryInfo[] = cats.map(c => {
+      const raw = new Set<string>();
+      const seen = new Set<string>();
+      let cur: CustomCategory = c;
+      for (;;) {
+        const val = customCategoryValue(cur);
+        if (seen.has(val)) {
+          break;
+        }
+        seen.add(val);
+        raw.add(val);
+        const name = cur.name.trim();
+        if (name) {
+          raw.add(name);
+        }
+        const barePath = categoryPath(cur, cats, undefined, compiled.byValue);
+        if (barePath) {
+          raw.add(barePath);
+        }
+        if (siteLabels) {
+          const fullPath = categoryPath(cur, cats, siteLabels, compiled.byValue);
+          if (fullPath) {
+            raw.add(fullPath);
+          }
+        }
+        const parent = cur.parent;
+        if (!parent) {
+          break;
+        }
+        const parentCat = compiled.byValue.get(parent);
+        if (parentCat) {
+          cur = parentCat;
+        } else {
+          raw.add(parent);
+          const siteLabel = siteLabels?.get(parent);
+          if (siteLabel) {
+            raw.add(siteLabel);
+          }
+          break;
+        }
+      }
+      const rawKeys = [...raw];
+      const normKeys = new Set(rawKeys.map(normCatKey).filter(Boolean));
+      return {
+        value: customCategoryValue(c),
+        label: categoryPath(c, cats, siteLabels, compiled.byValue),
+        rawKeys,
+        normKeys,
+      };
+    });
+    const siteKeyCache = new Map<string, ReadonlySet<string>>();
+    return { compiled, info, siteKeyCache };
+  },
+);
+
+/**
+ * O(1) lookup of normalized category keys for `lot` (precomputed per custom category + cached per
+ * site category), suitable for tight inner loops across thousands of lots.
+ */
+export function categoryNormalizedKeySet(
+  lot: Lot,
+  cats: CustomCategory[],
+  siteLabels?: ReadonlyMap<string, string>,
+): ReadonlySet<string> {
+  const table = preparedCategoryTable(cats, siteLabels);
+  const idx = categoryIndex(lot, table.compiled);
+  if (idx >= 0) {
+    const entry = table.info[idx]!;
+    if (siteLabels) {
+      return entry.normKeys;
+    }
+    const fallback = new Map([[lot.category.value, lot.category.label]]);
+    const full = categoryPath(cats[idx]!, cats, fallback, table.compiled.byValue);
+    const normFull = normCatKey(full);
+    if (!normFull || entry.normKeys.has(normFull)) {
+      return entry.normKeys;
+    }
+    const merged = new Set(entry.normKeys);
+    merged.add(normFull);
+    merged.add(normCatKey(lot.category.label));
+    return merged;
+  }
+  const cacheKey = `${lot.category.value}\0${lot.category.label}`;
+  let hit = table.siteKeyCache.get(cacheKey);
+  if (!hit) {
+    const set = new Set<string>();
+    const v = normCatKey(lot.category.value);
+    const l = normCatKey(lot.category.label);
+    if (v) {
+      set.add(v);
+    }
+    if (l) {
+      set.add(l);
+    }
+    hit = set;
+    table.siteKeyCache.set(cacheKey, hit);
+  }
+  return hit;
+}
+
 /**
  * Every category identifier, name, and display path that matches `lot` in the category tree: if
  * `lot` is in a custom category, includes that category and its ancestors (by value, name, and
@@ -135,51 +248,21 @@ export function categoryMatchKeys(
   cats: CustomCategory[],
   siteLabels?: ReadonlyMap<string, string>,
 ): string[] {
-  const compiled = compiledCategories(cats);
-  const c = cats[categoryIndex(lot, compiled)];
-  if (!c) {
+  const table = preparedCategoryTable(cats, siteLabels);
+  const idx = categoryIndex(lot, table.compiled);
+  if (idx < 0) {
     return [lot.category.value, lot.category.label];
   }
-  const labels = siteLabels ?? new Map([[lot.category.value, lot.category.label]]);
-  const keys = new Set<string>();
-  const seen = new Set<string>();
-  let cur: CustomCategory | undefined = c;
-  for (;;) {
-    const val = customCategoryValue(cur);
-    if (seen.has(val)) {
-      break;
-    }
-    seen.add(val);
-    keys.add(val);
-    const name = cur.name.trim();
-    if (name) {
-      keys.add(name);
-    }
-    const barePath = categoryPath(cur, cats);
-    if (barePath) {
-      keys.add(barePath);
-    }
-    const fullPath = categoryPath(cur, cats, labels);
-    if (fullPath) {
-      keys.add(fullPath);
-    }
-    const parent = cur.parent;
-    if (!parent) {
-      break;
-    }
-    const parentCat = compiled.byValue.get(parent);
-    if (parentCat) {
-      cur = parentCat;
-    } else {
-      keys.add(parent);
-      const siteLabel = labels.get(parent);
-      if (siteLabel) {
-        keys.add(siteLabel);
-      }
-      break;
-    }
+  const entry = table.info[idx]!;
+  if (siteLabels) {
+    return entry.rawKeys;
   }
-  return [...keys];
+  const fallback = new Map([[lot.category.value, lot.category.label]]);
+  const full = categoryPath(cats[idx]!, cats, fallback, table.compiled.byValue);
+  if (!full || entry.rawKeys.includes(full)) {
+    return entry.rawKeys;
+  }
+  return [...entry.rawKeys, full, lot.category.label];
 }
 
 /** The lot's category: its custom category (see categoryIndex) if any, else the site's. */
@@ -188,13 +271,21 @@ export function categoryOf(
   cats: CustomCategory[],
   siteLabels?: ReadonlyMap<string, string>,
 ): Lot['category'] {
-  const compiled = compiledCategories(cats);
-  const c = cats[categoryIndex(lot, compiled)];
-  if (!c) {
+  const table = preparedCategoryTable(cats, siteLabels);
+  const idx = categoryIndex(lot, table.compiled);
+  if (idx < 0) {
     return lot.category;
   }
-  const labels = siteLabels ?? new Map([[lot.category.value, lot.category.label]]);
-  return { value: customCategoryValue(c), label: categoryPath(c, cats, labels) };
+  if (siteLabels) {
+    const entry = table.info[idx]!;
+    return { value: entry.value, label: entry.label };
+  }
+  const c = cats[idx]!;
+  const labels = new Map([[lot.category.value, lot.category.label]]);
+  return {
+    value: customCategoryValue(c),
+    label: categoryPath(c, cats, labels, table.compiled.byValue),
+  };
 }
 
 /**

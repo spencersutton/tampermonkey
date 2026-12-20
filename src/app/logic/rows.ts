@@ -4,17 +4,26 @@
 import { DEFAULT_LOT_FEE, preTaxCost, totalCost } from '../../shared/cost';
 import {
   compileFilters,
+  createFilterTargetIndex,
   firstMatchingFilterRule,
   formatRuleLabel,
   matchingFilterRules,
+  normFilterValue,
   type CompiledFilterSet,
   type FilterRule,
   type FilterTarget,
+  type FilterTargetIndex,
+  type PreparedFilterTarget,
 } from '../../shared/filters';
 import type { CustomCategory } from '../../shared/keys';
 import type { ItemDetails } from '../../shared/names';
 import { pastPrice } from './catalog';
-import { categoryMatchKeys, categoryOf } from './categoryTree';
+import {
+  categoryMatchKeys,
+  categoryNormalizedKeySet,
+  categoryOf,
+  siteCategoryLabels,
+} from './categoryTree';
 import { itemDescription, itemIdentity } from './lotDetails';
 import { memoLast } from './util';
 
@@ -39,6 +48,7 @@ export interface Exclusions {
   removeFiltered: boolean;
   customCategories: CustomCategory[];
   siteLabels?: ReadonlyMap<string, string> | undefined;
+  filterIndex?: FilterTargetIndex | undefined;
 }
 
 /** Build the unified filter target for a lot, respecting detail caches and custom categories. */
@@ -67,6 +77,47 @@ export function lotFilterTarget(
   };
 }
 
+/** Build a pre-normalized target for fast filter evaluation. */
+export function prepareLotFilterTarget(
+  lot: Lot,
+  customCategories: CustomCategory[],
+  siteLabels?: ReadonlyMap<string, string>,
+  details?: ItemDetails,
+): PreparedFilterTarget {
+  const { brand, model } = itemIdentity(lot, details);
+  const desc = itemDescription(lot, details);
+  return {
+    id: lot.id,
+    title: lot.title,
+    description: desc ? desc.trim() : '',
+    brand: normFilterValue(brand),
+    model: normFilterValue(model),
+    itemType: normFilterValue(lot.itemType),
+    condition: normFilterValue(lot.condition.display_name),
+    location: normFilterValue(lot.location.name),
+    categoryKeys: categoryNormalizedKeySet(lot, customCategories, siteLabels),
+  };
+}
+
+/**
+ * Memoized inverted index + per-rule match cache for a snapshot of open lots. Reused across filter
+ * rule edits/deletions so unchanged rules hit the cache in O(1).
+ */
+export const buildLotFilterIndex = memoLast(
+  (
+    openLots: readonly Lot[],
+    customCategories: CustomCategory[],
+    details: ItemDetails | undefined,
+    siteLabels: ReadonlyMap<string, string> | undefined,
+  ): FilterTargetIndex => {
+    const labels = siteLabels ?? siteCategoryLabels(openLots);
+    const targets = openLots.map(lot =>
+      prepareLotFilterTarget(lot, customCategories, labels, details),
+    );
+    return createFilterTargetIndex(targets);
+  },
+);
+
 /** Compiled unified filter set, memoized by array reference so view changes don't recompile regexes. */
 export const compiledFilters = memoLast((filters: readonly FilterRule[]): CompiledFilterSet =>
   compileFilters(filters),
@@ -91,7 +142,13 @@ export function matchedRulesForLot(
 }
 
 /** Build the grid row for a lot: pickup/transfer cost, total, % of retail, and unified filter match. */
-export function makeRow(lot: Lot, pickup: string, ex: Exclusions, details?: ItemDetails): Row {
+export function makeRow(
+  lot: Lot,
+  pickup: string,
+  ex: Exclusions,
+  details?: ItemDetails,
+  precomputedMatch?: { rule: FilterRule | null },
+): Row {
   const elsewhere = lot.location.name !== pickup;
   const transferFee = elsewhere && lot.is_transferable ? lot.transfer_fee : 0;
   const lotFee = lot.lot_fee ?? DEFAULT_LOT_FEE;
@@ -107,7 +164,9 @@ export function makeRow(lot: Lot, pickup: string, ex: Exclusions, details?: Item
     past && past.median > 0 ? Math.round((lot.current_price / past.median) * 100) / 100 : null;
   const category = categoryOf(lot, ex.customCategories, ex.siteLabels);
   let matchedRule: FilterRule | null = null;
-  if (ex.filterOn && ex.filters.length) {
+  if (precomputedMatch !== undefined) {
+    matchedRule = precomputedMatch.rule;
+  } else if (ex.filterOn && ex.filters.length) {
     matchedRule = firstMatchingFilterRule(
       compiledFilters(ex.filters),
       lotFilterTarget(lot, category, details, ex.customCategories, ex.siteLabels),

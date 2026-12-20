@@ -1,6 +1,5 @@
 import { batch } from '@preact/signals';
 
-import { endsAtMs } from '../../shared/lot';
 import { sameItemListings } from '../logic/grouping';
 import { getLot, lots } from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
@@ -12,12 +11,15 @@ import { closeLot } from './history';
 import { ItemTypeEditor } from './ItemType';
 import { LotModal } from './LotModal';
 import {
+  catalogFilterIndex,
+  catalogSiteLabels,
   exclusionRules,
   gridView,
   modal,
   modalActions,
   openId,
   openLot,
+  openLots,
   page,
   PAGE_SIZE,
   pickupName,
@@ -95,12 +97,6 @@ export function AppDialogs() {
       )
     : undefined;
 
-  const openLots = () =>
-    lots.value
-      .values()
-      .filter(l => endsAtMs(l) > now30)
-      .toArray();
-
   return (
     <>
       {openLotObj && (
@@ -125,7 +121,7 @@ export function AppDialogs() {
       )}
       {curModal?.kind === 'categories' && (
         <CategoryEditor
-          lots={openLots()}
+          lots={openLots.value}
           visibleCategories={storedView.value.categories}
           initialCategory={curModal.category}
           onClose={() => modalActions.close(curModal)}
@@ -133,7 +129,9 @@ export function AppDialogs() {
       )}
       {curModal?.kind === 'filters' && (
         <FiltersModal
-          openLots={openLots()}
+          openLots={openLots.value}
+          siteLabels={catalogSiteLabels.value}
+          filterIndex={catalogFilterIndex.value}
           matchCounts={gridView.value.matchCounts}
           matchedTotal={gridView.value.matchedTotal}
           initialRuleId={curModal.ruleId}
@@ -145,7 +143,7 @@ export function AppDialogs() {
       {curModal?.kind === 'typeCategory' && (
         <TypeCategory
           lot={curModal.lot}
-          lots={openLots()}
+          lots={openLots.value}
           onClose={() => modalActions.close(curModal)}
         />
       )}
