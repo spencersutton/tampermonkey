@@ -4,7 +4,7 @@
 // Query syntax (case-insensitive, every term must match):
 //   cordless drill           words anywhere in title, lot number, brand, model or item type
 //   "cordless drill"         an exact phrase
-//   brand:dewalt             exact (case-insensitive) brand match (quote multi-word values)
+//   brand:dewalt             exact (case-insensitive) brand match (quote multi-word values; brand:NULL matches missing brands)
 //   model:dcd                restrict a term to the model
 //   type:"pressure washer"   restrict a term to the item type
 //   desc:brushless           restrict a term to the lot description
@@ -18,7 +18,7 @@ export type Field = 'brand' | 'model' | 'type' | 'desc';
 
 export interface Term {
   field: Field | null;
-  value: string; // lowercased, unquoted
+  value: string; // lowercased, unquoted (except exact case-sensitive "NULL" for brand:)
   phrase: boolean; // was quoted: matched exactly, no stemming or synonyms
   negate: boolean;
 }
@@ -34,18 +34,25 @@ export interface SearchDoc {
 }
 
 const TERM_RE =
-  /(?:^|\s+)(-(?=\S))?(?:(brand|model|type|desc):\s*)?("(?:\\.|[^"\\])*"(?=\s|$)|\S+)/g;
+  /(?:^|\s+)(-(?=\S))?(?:(brand|model|type|desc):\s*)?("(?:\\.|[^"\\])*"(?=\s|$)|\S+)/gi;
 
 /** Split a query into terms. Blank input gives no terms. */
 export function parseQuery(query: string): Term[] {
-  return Array.from(query.toLowerCase().matchAll(TERM_RE), ([, neg, field, raw = '']) => {
+  return Array.from(query.matchAll(TERM_RE), ([, neg, rawField, raw = '']) => {
+    const fieldLower = rawField?.toLowerCase();
+    const field: Field | null =
+      fieldLower === 'brand' ||
+      fieldLower === 'model' ||
+      fieldLower === 'type' ||
+      fieldLower === 'desc'
+        ? fieldLower
+        : null;
     const phrase = raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"');
+    const unquoted = phrase ? raw.slice(1, -1).replace(/\\(["\\])/g, '$1') : raw;
+    const value = field === 'brand' && unquoted === 'NULL' ? 'NULL' : unquoted.toLowerCase();
     return {
-      field:
-        field === 'brand' || field === 'model' || field === 'type' || field === 'desc'
-          ? field
-          : null,
-      value: phrase ? raw.slice(1, -1).replace(/\\(["\\])/g, '$1') : raw,
+      field,
+      value,
       phrase,
       negate: Boolean(neg),
     };
@@ -137,6 +144,9 @@ const stemWords = (text: string) => text.replace(/[\p{L}\p{N}]+/gu, stem);
 const normalizeBrand = (s: string) => s.trim().replace(/\s+/g, ' ');
 
 function brandMatches(docBrand: string, queryBrand: string): boolean {
+  if (queryBrand === 'NULL') {
+    return docBrand === '';
+  }
   const wanted = normalizeBrand(queryBrand);
   return Boolean(wanted) && docBrand === wanted;
 }
@@ -182,11 +192,11 @@ function termQuality(text: string, value: string): number {
 
 /** Best weighted score for one positive term in one field, or 0. */
 function termFieldScore(term: Term, text: string, stems: string | undefined, weight: number) {
-  if (!text) {
-    return 0;
-  }
   if (term.field === 'brand') {
     return brandMatches(text, term.value) ? weight : 0;
+  }
+  if (!text) {
+    return 0;
   }
   const exact = termQuality(text, term.value);
   if (term.phrase || term.field === 'model') {
@@ -367,7 +377,13 @@ export function correctQuery(
   const includeDesc = Boolean(opts.includeDescription);
   const terms = parseQuery(query);
   const fixed = terms.map(t => {
-    if (t.phrase || t.negate || t.field === 'model' || !t.value) {
+    if (
+      t.phrase ||
+      t.negate ||
+      t.field === 'model' ||
+      (t.field === 'brand' && t.value === 'NULL') ||
+      !t.value
+    ) {
       return t;
     }
     if (docs.some(d => termScore(t, d, includeDesc) > 0)) {

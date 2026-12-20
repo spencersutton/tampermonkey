@@ -140,6 +140,33 @@ test('negated words exclude lots', () => {
   assert.deepEqual(titles(run(items, { search: '-drill' })), []);
 });
 
+test('brand:NULL (exact case) matches lots with a null/missing brand', () => {
+  const items = [
+    lot('Unbranded Drill', { brand: null }),
+    lot('Blank Brand Saw', { brand: '   ' }),
+    lot('Literal Null Brand', { brand: 'Null' }),
+    lot('DeWalt Driver', { brand: 'DeWalt' }),
+  ];
+  assert.deepEqual(titles(run(items, { search: 'brand:NULL' })), [
+    'Unbranded Drill',
+    'Blank Brand Saw',
+  ]);
+  assert.deepEqual(titles(run(items, { search: 'brand:"NULL"' })), [
+    'Unbranded Drill',
+    'Blank Brand Saw',
+  ]);
+  assert.deepEqual(titles(run(items, { search: 'brand:null' })), ['Literal Null Brand']);
+  assert.deepEqual(titles(run(items, { search: 'brand:Null' })), ['Literal Null Brand']);
+  assert.deepEqual(titles(run(items, { search: '-brand:NULL' })), [
+    'Literal Null Brand',
+    'DeWalt Driver',
+  ]);
+  assert.equal(search.formatQuery(search.parseQuery('brand:NULL')), 'brand:NULL');
+  // Spelling correction must not rewrite brand:NULL.
+  const docs = [search.prepareDoc({ title: 'Hull Paint', lotNumber: '1', brand: 'Hull' })];
+  assert.equal(search.correctQuery('brand:NULL', docs, search.buildVocabulary(docs)), null);
+});
+
 test('best match ranks item type and whole-word matches above incidental ones', () => {
   const items = [
     lot('Drill Bit Set 100pc', { itemType: 'drill bit set' }),
