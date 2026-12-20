@@ -129,7 +129,6 @@ DECLARE
   v_sold boolean;
   v_final integer;
   v_seq bigint;
-  v_rev bigint;
   v_open_changed boolean := FALSE;
   v_closed_changed boolean := FALSE;
   v_type_changed boolean := FALSE;
@@ -461,12 +460,6 @@ BEGIN
         AND title IS NULL AND description IS NULL AND brand IS NULL AND model IS NULL
         AND item_type IS NULL AND condition IS NULL AND category IS NULL AND location IS NULL;
     END IF;
-    INSERT INTO meta (key, value) VALUES ('settingsRev', '1')
-      ON CONFLICT (key) DO UPDATE
-      SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
-      RETURNING value::bigint INTO v_rev;
-    INSERT INTO meta (key, value) VALUES ('filtersRev', v_rev::text)
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
   END IF;
 
   RETURN NEW;
@@ -646,6 +639,43 @@ BEGIN
 END;
 $fn$`;
 
+const CREATE_SETTINGS_TABLE_REV_FN_SQL = `CREATE OR REPLACE FUNCTION settings_table_bump_rev() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_rev bigint;
+BEGIN
+  IF current_setting('tlx.skip_settings_rev_trg', true) = '1' THEN
+    RETURN NULL;
+  END IF;
+  INSERT INTO meta (key, value) VALUES ('settingsRev', '1')
+    ON CONFLICT (key) DO UPDATE
+    SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
+    RETURNING value::bigint INTO v_rev;
+  IF TG_NARGS > 0 THEN
+    INSERT INTO meta (key, value) VALUES (TG_ARGV[0], v_rev::text)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+  END IF;
+  RETURN NULL;
+END;
+$fn$`;
+
+const CREATE_SETTINGS_ROW_REV_FN_SQL = `CREATE OR REPLACE FUNCTION settings_row_bump_rev() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_rev bigint;
+BEGIN
+  IF current_setting('tlx.skip_settings_rev_trg', true) = '1' THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO meta (key, value) VALUES ('settingsRev', '1')
+    ON CONFLICT (key) DO UPDATE
+    SET value = (CASE WHEN meta.value ~ '^[0-9]+$' THEN meta.value::bigint ELSE 0 END + 1)::text
+    RETURNING value::bigint INTO v_rev;
+  NEW.rev := v_rev;
+  RETURN NEW;
+END;
+$fn$`;
+
 export const CREATE_VIEWS_SQL = [
   CREATE_REGEX_FILTER_MATCHES_SQL,
   CREATE_ALL_LOTS_VIEW_SQL,
@@ -653,7 +683,15 @@ export const CREATE_VIEWS_SQL = [
   CREATE_MANUAL_ATTRS_FN_SQL,
   CREATE_MANUAL_ATTRS_VIEW_FN_SQL,
   CREATE_ITEM_TYPES_REV_FN_SQL,
+  CREATE_SETTINGS_TABLE_REV_FN_SQL,
+  CREATE_SETTINGS_ROW_REV_FN_SQL,
   'CREATE OR REPLACE TRIGGER all_lots_view_dml_trg INSTEAD OF UPDATE OR DELETE ON all_lots_view FOR EACH ROW EXECUTE FUNCTION all_lots_view_dml()',
   'CREATE OR REPLACE TRIGGER manual_attrs_touch_lots_trg AFTER INSERT OR UPDATE OR DELETE ON manual_attrs FOR EACH ROW EXECUTE FUNCTION manual_attrs_touch_lots()',
   'CREATE OR REPLACE TRIGGER item_types_bump_rev_trg AFTER INSERT OR UPDATE OR DELETE ON item_types FOR EACH STATEMENT EXECUTE FUNCTION item_types_bump_rev()',
+  "CREATE OR REPLACE TRIGGER filters_bump_rev_trg AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON filters FOR EACH STATEMENT EXECUTE FUNCTION settings_table_bump_rev('filtersRev')",
+  "CREATE OR REPLACE TRIGGER custom_categories_bump_rev_trg AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON custom_categories FOR EACH STATEMENT EXECUTE FUNCTION settings_table_bump_rev('customCategoriesRev')",
+  "CREATE OR REPLACE TRIGGER custom_category_types_bump_rev_trg AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON custom_category_types FOR EACH STATEMENT EXECUTE FUNCTION settings_table_bump_rev('customCategoriesRev')",
+  "CREATE OR REPLACE TRIGGER custom_category_pinned_attrs_bump_rev_trg AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON custom_category_pinned_attrs FOR EACH STATEMENT EXECUTE FUNCTION settings_table_bump_rev('customCategoriesRev')",
+  'CREATE OR REPLACE TRIGGER settings_bump_rev_trg BEFORE INSERT OR UPDATE ON settings FOR EACH ROW EXECUTE FUNCTION settings_row_bump_rev()',
+  'CREATE OR REPLACE TRIGGER settings_delete_bump_rev_trg AFTER DELETE OR TRUNCATE ON settings FOR EACH STATEMENT EXECUTE FUNCTION settings_table_bump_rev()',
 ];

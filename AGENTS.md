@@ -185,6 +185,13 @@ committing.
   change related keys together with `setSettings([...])` so other devices never
   sync half of an edit. The save hook (`setSaveHook`) receives `[key, value]`
   entries, so tests collect saves with `entries => saves.push(...entries)`.
+  Bump `CACHE_VERSION` in `src/app/server/catalogCache.ts` whenever the
+  IndexedDB snapshot or `SERVER_KEYS` changes (`isValidCache` also requires
+  every `SERVER_KEYS` key). Triggers on `filters`, `custom_categories`,
+  `custom_category_types`, `custom_category_pinned_attrs`, and `settings` bump
+  `settingsRev` and their table/row revisions on direct SQL edits/truncates;
+  app transactions managing their own revision set
+  `set_config('tlx.skip_settings_rev_trg', '1', true)`.
 - Meta counters (`seq`, `settingsRev`, `closedRev`) must be bumped with
   `nextCounter()` in `src/server/store/db.ts` (atomic `UPDATE ... RETURNING`),
   never read-then-set.
