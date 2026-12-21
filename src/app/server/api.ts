@@ -176,12 +176,17 @@ export interface LotInfoReply {
   id: number;
   title: string;
   brand: string | null;
+  model: string | null;
   lot: Lot | null;
   seq: number;
 }
 
-export const saveLotInfo = (lotId: number, title: string, brand: string | null) =>
-  callServer<LotInfoReply>('PUT', '/api/lot-info', { lotId, title, brand });
+export const saveLotInfo = (
+  lotId: number,
+  title: string,
+  brand: string | null,
+  model: string | null,
+) => callServer<LotInfoReply>('PUT', '/api/lot-info', { lotId, title, brand, model });
 
 export const fetchServerSettings = (since = 0) =>
   callServer<{ rev?: number; values: Record<string, unknown> }>(

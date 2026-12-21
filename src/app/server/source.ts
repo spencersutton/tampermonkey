@@ -229,13 +229,17 @@ export async function deleteManualAttr(lotId: number, name: string, value: strin
   applyManualAttrReply(reply);
 }
 
-/** Persist a lot's edited title and brand and update the catalog and detail caches immediately. */
+/**
+ * Persist a lot's edited title, brand, and model and update the catalog and detail caches
+ * immediately.
+ */
 export async function setLotInfo(
   lotId: number,
   title: string,
   brand: string | null,
+  model: string | null,
 ): Promise<LotInfoReply> {
-  const reply = await saveLotInfo(lotId, title, brand);
+  const reply = await saveLotInfo(lotId, title, brand, model);
   if (reply.lot && reply.seq > seq && (lotInfoEdits.get(lotId)?.seq ?? 0) <= reply.seq) {
     lotInfoEdits.set(lotId, { lot: reply.lot, seq: reply.seq });
     batch(() => {

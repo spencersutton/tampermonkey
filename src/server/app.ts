@@ -635,7 +635,22 @@ export function createApp(deps: Deps) {
       }
       brand = trimmed || null;
     }
-    const updated = await store.updateLotInfo(id, { title, brand });
+    const rawModel = prop(body, 'model');
+    let model: string | null | undefined;
+    if (rawModel !== undefined) {
+      if (rawModel === null) {
+        model = null;
+      } else if (typeof rawModel !== 'string') {
+        throw new BadRequest('Model must be a string or null');
+      } else {
+        const trimmed = rawModel.trim();
+        if (trimmed.length > 200 || UNPRINTABLE.test(trimmed) || /[\r\n]/.test(trimmed)) {
+          throw new BadRequest('Model must be at most 200 characters');
+        }
+        model = trimmed || null;
+      }
+    }
+    const updated = await store.updateLotInfo(id, { title, brand, model });
     if (!updated) {
       return error(404, 'No such lot');
     }
@@ -646,6 +661,7 @@ export function createApp(deps: Deps) {
       id: updated.id,
       title: updated.title,
       brand: updated.brand,
+      model: updated.model,
       lot: updated.lot,
       seq: updated.seq,
     });

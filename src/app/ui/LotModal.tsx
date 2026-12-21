@@ -297,7 +297,7 @@ function LotContent({
             <button
               type="button"
               class="btn btn-text"
-              title="Edit brand & title (e)"
+              title="Edit brand, model & title (e)"
               aria-keyshortcuts="e"
               onClick={() => modalActions.editLot(lot)}
             >

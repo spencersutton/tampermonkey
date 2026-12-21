@@ -401,7 +401,14 @@ export function ClosedBrowsePage() {
                 ? {
                     ...prev,
                     items: prev.items.map(item =>
-                      item.id === id ? { ...item, title: update.title, brand: update.brand } : item,
+                      item.id === id
+                        ? {
+                            ...item,
+                            title: update.title,
+                            brand: update.brand,
+                            model: update.model,
+                          }
+                        : item,
                     ),
                   }
                 : prev,

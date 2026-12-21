@@ -288,31 +288,35 @@ export class BrandManager extends DetailStore {
   }
 
   /**
-   * Update a lot's title and/or brand (open or closed). Preserves any existing raw site brand
-   * spelling while pinning `brand_id`, resolves aliases and canonical names, or clears the brand
-   * when null/empty.
+   * Update a lot's title, brand, and/or model (open or closed). Preserves any existing raw site
+   * brand spelling while pinning `brand_id`, resolves aliases and canonical names, or clears the
+   * brand/model when null/empty.
    */
   async updateLotInfo(
     id: number,
-    fields: { title: string; brand: string | null },
+    fields: { title: string; brand: string | null; model?: string | null | undefined },
   ): Promise<{
     id: number;
     title: string;
     brand: string | null;
+    model: string | null;
     lot: Lot | null;
     seq: number;
     changed: boolean;
   } | null> {
     const cleanTitle = fields.title.trim();
     const cleanBrand = fields.brand?.trim().replace(/\s+/g, ' ') || null;
+    const hasModel = fields.model !== undefined;
+    const cleanModel = hasModel ? fields.model?.trim() || null : undefined;
     return this.serializeCatalog(() =>
       this.tx(async tx => {
         const existing = await this.get<{
           isOpen: boolean;
           title: string;
           resolvedBrand: string | null;
+          model: string | null;
         }>(
-          `SELECT l.is_open AS "isOpen", l.title, d.brand AS "resolvedBrand"
+          `SELECT l.is_open AS "isOpen", l.title, d.brand AS "resolvedBrand", d.model
            FROM lots l
            LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
            WHERE l.id = $1`,
@@ -325,9 +329,21 @@ export class BrandManager extends DetailStore {
         const titleChanged = cleanTitle !== existing.title;
         const currentBrand = existing.resolvedBrand?.trim() || null;
         const brandChanged = cleanBrand !== currentBrand;
+        const currentModel = existing.model?.trim() || null;
+        const modelChanged = hasModel && cleanModel !== currentModel;
 
         if (titleChanged) {
           await this.run('UPDATE lots SET title = $2 WHERE id = $1', [id, cleanTitle], tx);
+        }
+
+        if (modelChanged) {
+          await this.run(
+            `INSERT INTO lot_details (lot_id, model)
+             VALUES ($1, $2)
+             ON CONFLICT (lot_id) DO UPDATE SET model = EXCLUDED.model`,
+            [id, cleanModel ?? null],
+            tx,
+          );
         }
 
         if (brandChanged) {
@@ -364,7 +380,7 @@ export class BrandManager extends DetailStore {
           }
         }
 
-        const changed = titleChanged || brandChanged;
+        const changed = titleChanged || brandChanged || modelChanged;
         if (changed) {
           if (existing.isOpen) {
             await this.run(
@@ -384,13 +400,14 @@ export class BrandManager extends DetailStore {
             id,
             title: lot?.title ?? cleanTitle,
             brand: lot?.brand ?? null,
+            model: lot?.model ?? null,
             lot,
             seq,
             changed,
           };
         }
-        const saved = await this.get<{ title: string; brand: string | null }>(
-          `SELECT l.title, d.brand
+        const saved = await this.get<{ title: string; brand: string | null; model: string | null }>(
+          `SELECT l.title, d.brand, d.model
            FROM lots l
            LEFT JOIN resolved_lot_details d ON d.lot_id = l.id
            WHERE l.id = $1`,
@@ -401,6 +418,7 @@ export class BrandManager extends DetailStore {
           id,
           title: saved?.title ?? cleanTitle,
           brand: saved?.brand ?? null,
+          model: saved?.model ?? null,
           lot: null,
           seq,
           changed,

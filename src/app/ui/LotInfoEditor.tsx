@@ -6,26 +6,35 @@ import { Dialog } from './Dialog';
 
 const MAX_TITLE_LENGTH = 500;
 const MAX_BRAND_LENGTH = 200;
+const MAX_MODEL_LENGTH = 200;
 
 interface Props {
   title: string;
   brand: string | null;
+  model: string | null;
   brandSuggestions?: readonly string[] | undefined;
-  onSave: (title: string, brand: string | null) => Promise<{ title: string; brand: string | null }>;
+  onSave: (
+    title: string,
+    brand: string | null,
+    model: string | null,
+  ) => Promise<{ title: string; brand: string | null; model: string | null }>;
   onClose: () => void;
 }
 
-/** Popup form to edit a lot's brand and title from the details modal. */
-export function LotInfoEditor({ title, brand, brandSuggestions, onSave, onClose }: Props) {
+/** Popup form to edit a lot's brand, model, and title from the details modal. */
+export function LotInfoEditor({ title, brand, model, brandSuggestions, onSave, onClose }: Props) {
   const initialTitle = title.trim();
   const initialBrand = brand?.trim() || null;
+  const initialModel = model?.trim() || null;
   const [titleInput, setTitleInput] = useState(title);
   const [brandInput, setBrandInput] = useState(brand ?? '');
+  const [modelInput, setModelInput] = useState(model ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const cleanTitle = titleInput.trim();
   const cleanBrand = brandInput.trim() || null;
+  const cleanModel = modelInput.trim() || null;
   let validation: string | null = null;
   if (!cleanTitle) {
     validation = 'Title is required';
@@ -33,8 +42,11 @@ export function LotInfoEditor({ title, brand, brandSuggestions, onSave, onClose 
     validation = `Title must be at most ${MAX_TITLE_LENGTH} characters`;
   } else if (cleanBrand && cleanBrand.length > MAX_BRAND_LENGTH) {
     validation = `Brand must be at most ${MAX_BRAND_LENGTH} characters`;
+  } else if (cleanModel && cleanModel.length > MAX_MODEL_LENGTH) {
+    validation = `Model must be at most ${MAX_MODEL_LENGTH} characters`;
   }
-  const unchanged = cleanTitle === initialTitle && cleanBrand === initialBrand;
+  const unchanged =
+    cleanTitle === initialTitle && cleanBrand === initialBrand && cleanModel === initialModel;
 
   const close = () => {
     if (!saving) {
@@ -49,7 +61,7 @@ export function LotInfoEditor({ title, brand, brandSuggestions, onSave, onClose 
     setSaving(true);
     setError(null);
     try {
-      await onSave(cleanTitle, cleanBrand);
+      await onSave(cleanTitle, cleanBrand, cleanModel);
       toast('good', 'Lot details saved');
       onClose();
     } catch (err) {
@@ -94,6 +106,20 @@ export function LotInfoEditor({ title, brand, brandSuggestions, onSave, onClose 
             )}
           </label>
           <label class="field">
+            <span>Model</span>
+            <input
+              type="text"
+              value={modelInput}
+              maxLength={MAX_MODEL_LENGTH}
+              placeholder="Leave blank to clear"
+              disabled={saving}
+              onInput={e => {
+                setModelInput(e.currentTarget.value);
+                setError(null);
+              }}
+            />
+          </label>
+          <label class="field">
             <span>Title</span>
             <textarea
               rows={3}
@@ -115,8 +141,8 @@ export function LotInfoEditor({ title, brand, brandSuggestions, onSave, onClose 
             />
           </label>
           <p class="muted small">
-            Leave brand blank to clear it. Existing brands and aliases resolve to their canonical
-            name; new names are added to Brands.
+            Leave brand or model blank to clear it. Existing brands and aliases resolve to their
+            canonical name; new names are added to Brands.
           </p>
           {(error || validation) && (
             <p class="error" role="alert">

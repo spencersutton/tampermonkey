@@ -590,38 +590,55 @@ describe('/api/lot-info', () => {
     expect(ambig.status).toBe(400);
     expect((await ambig.json()).error).toContain('Delta (faucets)');
 
-    // Accepts qualified brand name + new title, bumps seq, and survives a later catalog pull.
+    // Accepts qualified brand name + new title + model, bumps seq, and survives a later catalog pull.
     const seqBefore = await s.store.seq();
-    const ok = await edit({ lotId: 1, title: 'Updated Drill Kit', brand: 'Delta (tools)' });
+    const ok = await edit({
+      lotId: 1,
+      title: 'Updated Drill Kit',
+      brand: 'Delta (tools)',
+      model: 'DT-900',
+    });
     expect(ok.status).toBe(200);
     const okBody = await ok.json();
     expect(okBody.title).toBe('Updated Drill Kit');
     expect(okBody.brand).toBe('Delta (tools)');
+    expect(okBody.model).toBe('DT-900');
     expect(okBody.lot.title).toBe('Updated Drill Kit');
     expect(okBody.lot.brand).toBe('Delta (tools)');
+    expect(okBody.lot.model).toBe('DT-900');
     expect(okBody.seq).toBeGreaterThan(seqBefore);
 
-    // Upstream pull must not overwrite the edited title or brand.
+    // Upstream pull must not overwrite the edited title, brand, or model.
     await s.store.replaceAll([lot(1, 'Site Reverted Title')]);
     const afterPull = await s.store.lot(1);
     expect(afterPull?.title).toBe('Updated Drill Kit');
     expect(afterPull?.brand).toBe('Delta (tools)');
+    expect(afterPull?.model).toBe('DT-900');
 
-    // Clearing brand sets it to null.
-    const cleared = await edit({ lotId: 1, title: 'Updated Drill Kit', brand: '' });
+    // Clearing brand and model sets them to null.
+    const cleared = await edit({ lotId: 1, title: 'Updated Drill Kit', brand: '', model: '' });
     expect(cleared.status).toBe(200);
-    expect((await cleared.json()).lot.brand).toBeNull();
+    const clearedBody = await cleared.json();
+    expect(clearedBody.lot.brand).toBeNull();
+    expect(clearedBody.lot.model).toBeNull();
 
     // Closed lot can also be edited.
-    const closedRes = await edit({ lotId: 2, title: 'Brass Table Lamp', brand: 'Acme Lighting' });
+    const closedRes = await edit({
+      lotId: 2,
+      title: 'Brass Table Lamp',
+      brand: 'Acme Lighting',
+      model: 'TL-42',
+    });
     expect(closedRes.status).toBe(200);
     const closedBody = await closedRes.json();
     expect(closedBody.title).toBe('Brass Table Lamp');
     expect(closedBody.brand).toBe('Acme Lighting');
+    expect(closedBody.model).toBe('TL-42');
     expect(closedBody.lot).toBeNull();
     const closedDetail = await (await s.request('/api/closed-lots/2')).json();
     expect(closedDetail.lot.title).toBe('Brass Table Lamp');
     expect(closedDetail.lot.brand).toBe('Acme Lighting');
+    expect(closedDetail.lot.model).toBe('TL-42');
 
     // Validation & 404.
     expect((await edit({ lotId: 1, title: '   ', brand: null })).status).toBe(400);

@@ -73,47 +73,67 @@ test('manual attribute additions and deletions survive older polls and save repl
   assert.deepEqual(lots.peek().get(1).manualAttrs, manualAttrs);
 });
 
-test('lot info edits update title, brand, and metadata immediately and survive older polls', async () => {
+test('lot info edits update title, brand, model, and metadata immediately and survive older polls', async () => {
   const { setLotInfo } = await vite.ssrLoadModule('/src/app/server/source.ts');
-  const { lotBrands } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
-  const drill = lot(1, 'Old Drill', 'drill', { brand: 'DeWalt', version: 5, current_price: 40 });
+  const { lotBrands, lotModels } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+  const drill = lot(1, 'Old Drill', 'drill', {
+    brand: 'DeWalt',
+    model: 'DCD771',
+    version: 5,
+    current_price: 40,
+  });
   applyCatalog(reply(1, [drill]));
   assert.equal(lotBrands.peek().get(1), 'DeWalt');
+  assert.equal(lotModels.peek().get(1), 'DCD771');
 
   const updated = {
     ...drill,
     title: 'New Drill',
     brand: 'Milwaukee',
+    model: '2804-20',
     version: 3,
     current_price: 20,
   };
   globalThis.fetch = async () =>
-    Response.json({ id: 1, title: 'New Drill', brand: 'Milwaukee', lot: updated, seq: 3 });
-  await setLotInfo(1, 'New Drill', 'Milwaukee');
+    Response.json({
+      id: 1,
+      title: 'New Drill',
+      brand: 'Milwaukee',
+      model: '2804-20',
+      lot: updated,
+      seq: 3,
+    });
+  await setLotInfo(1, 'New Drill', 'Milwaukee', '2804-20');
 
-  // Title & brand updated, while newer live price/version preserved.
+  // Title, brand & model updated, while newer live price/version preserved.
   assert.equal(lots.peek().get(1).title, 'New Drill');
   assert.equal(lots.peek().get(1).brand, 'Milwaukee');
+  assert.equal(lots.peek().get(1).model, '2804-20');
   assert.equal(lots.peek().get(1).current_price, 40);
   assert.equal(lotBrands.peek().get(1), 'Milwaukee');
+  assert.equal(lotModels.peek().get(1), '2804-20');
 
   // An older in-flight poll (seq 2 < 3) must not revert the edit.
   applyCatalog(reply(2, [drill]));
   assert.equal(lots.peek().get(1).title, 'New Drill');
   assert.equal(lotBrands.peek().get(1), 'Milwaukee');
+  assert.equal(lotModels.peek().get(1), '2804-20');
 
-  // Clearing brand to null updates both lots and lotBrands.
+  // Clearing brand and model to null updates lots, lotBrands, and lotModels.
   globalThis.fetch = async () =>
     Response.json({
       id: 1,
       title: 'New Drill',
       brand: null,
-      lot: { ...updated, brand: null },
+      model: null,
+      lot: { ...updated, brand: null, model: null },
       seq: 4,
     });
-  await setLotInfo(1, 'New Drill', null);
+  await setLotInfo(1, 'New Drill', null, null);
   assert.equal(lots.peek().get(1).brand, null);
+  assert.equal(lots.peek().get(1).model, null);
   assert.equal(lotBrands.peek().get(1), null);
+  assert.equal(lotModels.peek().get(1), null);
 });
 
 test('title corrections replace the catalog Map and update item type counts immediately', () => {

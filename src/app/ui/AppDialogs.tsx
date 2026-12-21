@@ -1,6 +1,13 @@
 import { collator } from '../../shared/sortKey';
 import { sameItemListings } from '../logic/grouping';
-import { cachedMetadata, getBrandRatingRows, getLot, lotBrands, lots } from '../server/catalog';
+import {
+  cachedMetadata,
+  getBrandRatingRows,
+  getLot,
+  lotBrands,
+  lotModels,
+  lots,
+} from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { setLotInfo } from '../server/source';
 import { BidConfirm } from './BidConfirm';
@@ -154,6 +161,10 @@ export function AppDialogs() {
             meta?.brand ??
             (lotBrands.value.has(target.id) ? lotBrands.value.get(target.id) : target.brand) ??
             null;
+          const model =
+            meta?.model ??
+            (lotModels.value.has(target.id) ? lotModels.value.get(target.id) : target.model) ??
+            null;
           const suggestions = [
             ...Iterator.from(lotBrands.value.values()).filter((b): b is string => Boolean(b)),
             ...getBrandRatingRows().map(r => r.name),
@@ -165,8 +176,11 @@ export function AppDialogs() {
               key={target.id}
               title={target.title}
               brand={brand}
+              model={model}
               brandSuggestions={suggestions}
-              onSave={(title, nextBrand) => setLotInfo(target.id, title, nextBrand)}
+              onSave={(title, nextBrand, nextModel) =>
+                setLotInfo(target.id, title, nextBrand, nextModel)
+              }
               onClose={() => modalActions.close(curModal)}
             />
           );
@@ -252,7 +266,7 @@ export function AppDialogs() {
                 <dt>
                   <kbd>e</kbd>
                 </dt>
-                <dd>Edit brand &amp; title</dd>
+                <dd>Edit brand, model &amp; title</dd>
                 <dt>
                   <kbd>t</kbd>
                 </dt>

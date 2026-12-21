@@ -41,7 +41,9 @@ interface Props {
   onSelectLot: (id: number) => void;
   onFilterBrand: (brand: string) => void;
   onSearchQuery: (q: string) => void;
-  onUpdated?: ((id: number, update: { title: string; brand: string | null }) => void) | undefined;
+  onUpdated?:
+    | ((id: number, update: { title: string; brand: string | null; model: string | null }) => void)
+    | undefined;
   onPrev?: (() => void) | undefined;
   onNext?: (() => void) | undefined;
   position?: LotPosition | undefined;
@@ -171,7 +173,7 @@ function ClosedLotModalContent({
             <button
               type="button"
               class="btn btn-text"
-              title="Edit brand & title (e)"
+              title="Edit brand, model & title (e)"
               aria-keyshortcuts="e"
               onClick={() => setEditing(true)}
             >
@@ -386,15 +388,24 @@ function ClosedLotModalContent({
           key={lot.id}
           title={lot.title}
           brand={lot.brand}
+          model={lot.model}
           brandSuggestions={brandSuggestions}
-          onSave={async (nextTitle, nextBrand) => {
-            const saved = await saveLotInfo(lot.id, nextTitle, nextBrand);
+          onSave={async (nextTitle, nextBrand, nextModel) => {
+            const saved = await saveLotInfo(lot.id, nextTitle, nextBrand, nextModel);
             setReply(prev =>
               prev
-                ? { ...prev, lot: { ...prev.lot, title: saved.title, brand: saved.brand } }
+                ? {
+                    ...prev,
+                    lot: {
+                      ...prev.lot,
+                      title: saved.title,
+                      brand: saved.brand,
+                      model: saved.model,
+                    },
+                  }
                 : prev,
             );
-            onUpdated?.(lot.id, { title: saved.title, brand: saved.brand });
+            onUpdated?.(lot.id, { title: saved.title, brand: saved.brand, model: saved.model });
             return saved;
           }}
           onClose={() => setEditing(false)}
