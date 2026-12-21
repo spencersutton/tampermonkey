@@ -185,21 +185,23 @@ describe('extractAttrs', () => {
     ]);
   });
 
-  it('merges manualAttrs with description attributes case-insensitively', () => {
+  it('replaces description attributes with manualAttrs of the same name case-insensitively', () => {
     const attrs = extractAttrs(
       rawLot({
         title: '16-Gauge Black Extension Cord',
         description: 'Wire Gauge: 16. Color: Black. Pack Size: 1.',
         manualAttrs: {
-          'wire gauge': ['16', '14'],
+          'wire gauge': ['14', '12'],
           Length: ['50 ft'],
         },
       }),
     );
-    assert.deepEqual(attrs['Wire Gauge'], ['16', '14']);
+    assert.equal(attrs['Wire Gauge'], undefined);
+    assert.deepEqual(attrs['wire gauge'], ['14', '12']);
     assert.deepEqual(attrs['Color'], ['Black']);
+    assert.deepEqual(attrs['Pack Size'], ['1']);
     assert.deepEqual(attrs['Length'], ['50 ft']);
-    assert.equal(AttrKey.of('Wire Gauge', '16'), 'wire gauge:16');
+    assert.equal(AttrKey.of('Wire Gauge', '14'), 'wire gauge:14');
   });
 
   it('extracts space-delimited Lowe’s specs while ignoring all-caps headings and Prop 65 prose', () => {

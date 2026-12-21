@@ -919,23 +919,26 @@ export function extractDescriptionAttrs(description: Nullable<string>): Attrs {
 }
 
 /**
- * Extract normalized item attributes from a lot title and any trailing specification block in its
- * description.
- *
- * Runs all declarative {@link RULES}, adds inferred `Power source` values when `Battery system` or
- * `Engine (cc)` is present, attaches a normalized `Size` attribute if {@link extractSize} matches,
- * and merges trailing `Key: Value.` fields from the description via {@link extractDescriptionAttrs}.
+ * Extract normalized item attributes from any trailing specification block in a lot's description
+ * and combine them with `lot.manualAttrs`. Manual attributes replace description-extracted
+ * attributes of the same name (case-insensitively).
  */
 export function extractAttrs(lot: Lot, description: Nullable<string> = lot.description): Attrs {
-  const out: Attrs = {};
-
-  for (const [name, values] of Object.entries(extractDescriptionAttrs(description))) {
-    addAttr(out, name, values);
-  }
+  const manual: Attrs = {};
   if (lot.manualAttrs) {
     for (const [name, values] of Object.entries(lot.manualAttrs)) {
+      addAttr(manual, name, values);
+    }
+  }
+  const manualKeys = new Set(Object.keys(manual).map(k => k.toLowerCase()));
+  const out: Attrs = {};
+  for (const [name, values] of Object.entries(extractDescriptionAttrs(description))) {
+    if (!manualKeys.has(name.toLowerCase())) {
       addAttr(out, name, values);
     }
+  }
+  for (const [name, values] of Object.entries(manual)) {
+    addAttr(out, name, values);
   }
   return out;
 }

@@ -920,9 +920,8 @@ test('attrValueSuggestions returns sorted values from lots with the same item ty
   assert.deepEqual(attrValueSuggestions(untyped, 'Voltage', all), []);
 
   // Also uses cached descriptions from details.
-  const cachedDesc = new Map([[1, 'Voltage: 24V. Power source: Battery. Color: Black.']]);
+  const cachedDesc = new Map([[2, 'Voltage: 24V. Power source: Battery. Color: Black.']]);
   assert.deepEqual(attrValueSuggestions(drill1, 'Voltage', all, { descriptions: cachedDesc }), [
-    '12V',
     '18V',
     '20V',
     '24V',
