@@ -24,8 +24,10 @@ import {
   filteredRuleId,
   gridView,
   setView,
+  showAllAttrs,
   sidebarFacets,
   storedView,
+  visibleAttrFacets,
 } from './state';
 
 const MAX_TYPE_PILLS = 10;
@@ -258,7 +260,15 @@ export function Refinements() {
   const types = view.types.length ? [] : facets.types.slice(0, MAX_TYPE_PILLS);
   const showTypes = result.rows.length > 0 && types.length > 1;
   const showBrands = view.brands.length > 0 || (result.rows.length > 0 && facets.brands.length > 1);
-  const showAttrs = showBrands || facets.attrs.length > 0;
+  const attrFacets = visibleAttrFacets.value;
+  const extraAttrs = Math.max(0, facets.totalAttrs - facets.attrs.length);
+  const showAttrs = showBrands || facets.totalAttrs > 0;
+  let toggleLabel = `All attributes (${format.num(extraAttrs)})`;
+  if (showAllAttrs.value) {
+    toggleLabel = facets.attrs.length > 0 ? 'Show fewer' : 'Hide attributes';
+  } else if (facets.attrs.length > 0) {
+    toggleLabel = `All attributes (+${format.num(extraAttrs)})`;
+  }
   if (!result.correctedSearch && !totalChips && !showTypes && !showAttrs) {
     return null;
   }
@@ -347,7 +357,7 @@ export function Refinements() {
               onClear={() => setView({ brands: [] })}
             />
           )}
-          {facets.attrs.map(group => {
+          {attrFacets.map(group => {
             const prefix = `${group.key}:`;
             const selected = view.attrs.filter(a => a.startsWith(prefix));
             const rest = view.attrs.filter(a => !a.startsWith(prefix));
@@ -368,6 +378,16 @@ export function Refinements() {
               />
             );
           })}
+          {extraAttrs > 0 && (
+            <button
+              type="button"
+              class="attr-menus-toggle"
+              aria-expanded={showAllAttrs.value}
+              onClick={() => (showAllAttrs.value = !showAllAttrs.value)}
+            >
+              {toggleLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

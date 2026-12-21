@@ -149,6 +149,7 @@ export interface Facets {
   types: Facet<string>[]; // item types, most lots first
   brands: Facet<string>[]; // by brandKey, labelled with the most common spelling; most lots first
   attrs: AttrFacetGroup[]; // contextual item attributes relevant to the current results
+  totalAttrs: number; // total distinct attribute groups available in the current results
   prices: Facet<number>[]; // index into PRICE_BUCKETS
 }
 
@@ -259,6 +260,7 @@ export function computeFacets(
       count: ratings.get(value) ?? 0,
     })),
     attrs: [],
+    totalAttrs: 0,
     prices: PRICE_BUCKETS.map((b, i) => ({
       value: i,
       label: b.label,
@@ -300,6 +302,74 @@ export function attrGroupsFromLots(
     .toSorted((a, b) => b.count - a.count || collator.compare(a.label, b.label));
 }
 
+function buildAttrGroup(groupKey: string, counts: FacetCounts, selected: string[]): AttrFacetGroup {
+  const valueMap = counts.attr.get(groupKey);
+  const lotCount = counts.attrLots.get(groupKey) ?? 0;
+  const label =
+    counts.attrLabels.get(groupKey) ?? groupKey.replace(/\b[a-z]/g, c => c.toUpperCase());
+  const noneKey = AttrKey.none(groupKey);
+  const noneSelected = selected.includes(noneKey);
+  const regularSelected = selected.filter(k => k !== noneKey);
+  const keys = [...(valueMap?.keys() ?? []), ...regularSelected].toSet();
+  const facets = Array.from(keys, key => {
+    const entry = valueMap?.get(key);
+    return {
+      value: key,
+      label: entry?.label ?? AttrKey.parse(key)?.value ?? key,
+      count: entry?.count ?? 0,
+    };
+  }).toSorted((a, b) => compareAttrValues(a.label, b.label));
+  const groupTotal = counts.total + (counts.attrExtra.get(groupKey) ?? 0);
+  const noneCount = Math.max(0, groupTotal - lotCount);
+  if (noneCount > 0 || noneSelected) {
+    facets.push({ value: noneKey, label: 'None', count: noneCount });
+  }
+  return { key: groupKey, label, facets };
+}
+
+function selectedAttrsByGroup(attrs: readonly string[]): Map<string, string[]> {
+  const selectedByGroup = new Map<string, string[]>();
+  for (const key of attrs) {
+    const parsed = AttrKey.parse(key);
+    if (parsed) {
+      selectedByGroup.getOrInsertComputed(parsed.name, () => []).push(key);
+    }
+  }
+  return selectedByGroup;
+}
+
+/**
+ * Every attribute facet group present in `counts` (plus any selected or pinned), with the default
+ * contextual groups first in their existing order followed by the remaining groups sorted by lot
+ * count descending then label.
+ */
+export function allAttrFacets(
+  counts: FacetCounts,
+  view: ViewState,
+  defaultAttrs: readonly AttrFacetGroup[],
+  pinnedAttrs: readonly string[] = [],
+): AttrFacetGroup[] {
+  const selectedByGroup = selectedAttrsByGroup(view.attrs);
+  const shownKeys = defaultAttrs.map(g => g.key).toSet();
+  const pinnedSet = pinnedAttrs
+    .map(k => k.trim().toLowerCase())
+    .filter(Boolean)
+    .toSet();
+  const extraKeys = [...counts.attr.keys(), ...selectedByGroup.keys(), ...pinnedSet]
+    .toSet()
+    .values()
+    .filter(k => !shownKeys.has(k))
+    .toArray();
+  const extras = extraKeys
+    .map(groupKey => ({
+      group: buildAttrGroup(groupKey, counts, selectedByGroup.get(groupKey) ?? []),
+      coverage: counts.attrLots.get(groupKey) ?? 0,
+    }))
+    .toSorted((a, b) => b.coverage - a.coverage || collator.compare(a.group.label, b.group.label))
+    .map(x => x.group);
+  return [...defaultAttrs, ...extras];
+}
+
 /**
  * The filter lists with counts from the current results (each facet ignoring its own selection),
  * like a shop's sidebar. Every category, condition and location stays listed; item types and brands
@@ -326,13 +396,7 @@ export function contextualFacets(
   // Show contextual attribute facets only when narrowed (search, category, type, brand, or an
   // active attribute) and when an attribute covers >= 25% of matching lots with >= 2 values,
   // unless the attribute is actively selected or pinned by the user.
-  const selectedByGroup = new Map<string, string[]>();
-  for (const key of view.attrs) {
-    const parsed = AttrKey.parse(key);
-    if (parsed) {
-      selectedByGroup.getOrInsertComputed(parsed.name, () => []).push(key);
-    }
-  }
+  const selectedByGroup = selectedAttrsByGroup(view.attrs);
   const pinnedSet = pinnedAttrs
     .map(k => k.trim().toLowerCase())
     .filter(Boolean)
@@ -363,29 +427,9 @@ export function contextualFacets(
     if (!selected.length && !pinned && !relevant) {
       continue;
     }
-    const label =
-      counts.attrLabels.get(groupKey) ?? groupKey.replace(/\b[a-z]/g, c => c.toUpperCase());
-    const noneKey = AttrKey.none(groupKey);
-    const noneSelected = selected.includes(noneKey);
-    const regularSelected = selected.filter(k => k !== noneKey);
-    const keys = [...(valueMap?.keys() ?? []), ...regularSelected].toSet();
-    const facets = Array.from(keys, key => {
-      const entry = valueMap?.get(key);
-      return {
-        value: key,
-        label: entry?.label ?? AttrKey.parse(key)?.value ?? key,
-        count: entry?.count ?? 0,
-      };
-    }).toSorted((a, b) => compareAttrValues(a.label, b.label));
-    const groupTotal = counts.total + (counts.attrExtra.get(groupKey) ?? 0);
-    const noneCount = Math.max(0, groupTotal - lotCount);
-    if (noneCount > 0 || noneSelected) {
-      facets.push({ value: noneKey, label: 'None', count: noneCount });
-    }
+    const group = buildAttrGroup(groupKey, counts, selected);
     attrGroups.push({
-      key: groupKey,
-      label,
-      facets,
+      ...group,
       selected: selected.length > 0,
       pinned,
       coverage: lotCount,
@@ -418,6 +462,7 @@ export function contextualFacets(
     brands: present(all.brands, counts.brand, view.brands),
     brandRatings: recount(all.brandRatings, counts.brandRating),
     attrs,
+    totalAttrs: groupKeys.size,
     prices: all.prices.map(f => ({ ...f, count: counts.price[f.value] ?? 0 })),
   };
 }

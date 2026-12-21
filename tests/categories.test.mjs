@@ -27,7 +27,7 @@ const { groupCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
 );
 const { categoryBreadcrumbs, chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
 const { Refinements } = await vite.ssrLoadModule('/src/app/ui/Refinements.tsx');
-const { storedView } = await vite.ssrLoadModule('/src/app/ui/state.ts');
+const { setView, showAllAttrs, storedView } = await vite.ssrLoadModule('/src/app/ui/state.ts');
 
 function setup(categories, selected) {
   storage.clear();
@@ -514,6 +514,109 @@ test('Refinements renders category breadcrumb that navigates to intermediate cat
   buttons[0].props.onClick();
   assert.deepEqual(storedView.value.categories, []);
   assert.equal(storedView.value.search, 'Lot');
+});
+
+test('Refinements expands and collapses all attribute facets and resets on view context change', () => {
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const makeLot = (id, manualAttrs) => ({
+    id,
+    title: `Cable ${id}`,
+    itemType: 'cable',
+    ends_at: future,
+    current_price: 10,
+    next_min_increment: 1,
+    bid_count: 0,
+    estimated_retail_price: 50,
+    category: { value: 'tools', label: 'Tools' },
+    condition: { value: 1, display_name: 'New' },
+    location: { name: 'Austin' },
+    is_watchlisted: false,
+    has_bid: false,
+    manualAttrs,
+  });
+  const walk = node => {
+    if (!node || typeof node !== 'object') {
+      return [];
+    }
+    if (Array.isArray(node)) {
+      return node.flatMap(walk);
+    }
+    if (typeof node.type === 'function') {
+      if (node.type.name === 'AttrMenu') {
+        return [node];
+      }
+      return walk(node.type(node.props));
+    }
+    return [node, ...walk(node.props?.children)];
+  };
+  const renderRefinements = () => {
+    const vnode = { type: Refinements, props: {} };
+    vnode.__c = new Component(vnode.props);
+    options.__r(vnode);
+    const tree = Refinements();
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+    return walk(tree);
+  };
+
+  storage.clear();
+  showAllAttrs.value = false;
+  applySetting(KEYS.filters, []);
+  applySetting(KEYS.customCategories, []);
+  lots.value = new Map(
+    [
+      makeLot(1, { Color: ['Red'], Gauge: ['10'], Watts: ['500W'] }),
+      makeLot(2, { Color: ['Blue'], Gauge: ['12'] }),
+      makeLot(3, { Color: ['Black'] }),
+      makeLot(4, { Color: ['White'] }),
+      makeLot(5, { Color: ['Green'] }),
+      makeLot(6, { Color: ['Yellow'] }),
+      makeLot(7, { Color: ['Orange'] }),
+      makeLot(8, { Color: ['Brown'] }),
+      makeLot(9, { Color: ['Gray'] }),
+    ].map(l => [l.id, l]),
+  );
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, types: ['cable'] });
+
+  // Collapsed: only Color is shown, with a button to expand the remaining 2 attributes.
+  let list = renderRefinements();
+  let menus = list.filter(n => typeof n.type === 'function' && n.type.name === 'AttrMenu');
+  assert.deepEqual(
+    menus.map(m => m.props.label),
+    ['Color'],
+  );
+  let toggle = list.find(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
+  assert.ok(toggle);
+  assert.equal(toggle.props['aria-expanded'], false);
+  assert.equal(toggle.props.children, 'All attributes (+2)');
+
+  // Clicking expand shows all attributes in order and flips the toggle to "Show fewer".
+  toggle.props.onClick();
+  list = renderRefinements();
+  menus = list.filter(n => typeof n.type === 'function' && n.type.name === 'AttrMenu');
+  assert.deepEqual(
+    menus.map(m => m.props.label),
+    ['Color', 'Gauge', 'Watts'],
+  );
+  toggle = list.find(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
+  assert.equal(toggle.props['aria-expanded'], true);
+  assert.equal(toggle.props.children, 'Show fewer');
+
+  // Selecting an attribute keeps the bar expanded, while switching search collapses it.
+  setView({ attrs: ['gauge:10'] });
+  assert.equal(showAllAttrs.value, true);
+  setView({ search: 'hose' });
+  assert.equal(showAllAttrs.value, false);
+
+  // Clicking collapse hides the extra attributes again.
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, types: ['cable'] });
+  showAllAttrs.value = true;
+  list = renderRefinements();
+  toggle = list.find(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
+  toggle.props.onClick();
+  assert.equal(showAllAttrs.value, false);
+
+  lots.value = new Map();
 });
 
 test('syncCategoryCollapse expands focused categories, collapses unfocused ones, and respects a collapsed Category menu', () => {

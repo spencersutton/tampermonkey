@@ -13,9 +13,8 @@ after(() => vite.close());
 const search = await vite.ssrLoadModule('/src/shared/search.ts');
 const { AttrKey } = await vite.ssrLoadModule('/src/shared/attrs.ts');
 const { DEFAULT_VIEW, normalizeView } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
-const { attrGroupsFromLots, computeFacets, contextualFacets } = await vite.ssrLoadModule(
-  '/src/app/logic/facets.ts',
-);
+const { allAttrFacets, attrGroupsFromLots, computeFacets, contextualFacets } =
+  await vite.ssrLoadModule('/src/app/logic/facets.ts');
 const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
 const { pinnedAttrsForCategories } = await vite.ssrLoadModule('/src/app/logic/categoryTree.ts');
 const { savedFilters } = await vite.ssrLoadModule('/src/app/logic/savedSearches.ts');
@@ -616,6 +615,62 @@ test('pinnedAttrsForCategories resolves per-category pins with downward inherita
     'gauge',
     'watts',
   ]);
+});
+
+test('allAttrFacets appends hidden attributes after contextual defaults in coverage order', () => {
+  const items = [
+    lot('Cable A', {
+      itemType: 'cable',
+      manualAttrs: { Color: ['Red'], Gauge: ['10'], Watts: ['500W'], Jacket: ['PVC'] },
+    }),
+    lot('Cable B', {
+      itemType: 'cable',
+      manualAttrs: { Color: ['Blue'], Gauge: ['12'], Jacket: ['PVC'] },
+    }),
+    lot('Cable C', { itemType: 'cable', manualAttrs: { Color: ['Black'], Jacket: ['PVC'] } }),
+    lot('Cable D', { itemType: 'cable', manualAttrs: { Color: ['White'] } }),
+    lot('Cable E', { itemType: 'cable', manualAttrs: { Color: ['Green'] } }),
+    lot('Cable F', { itemType: 'cable', manualAttrs: { Color: ['Yellow'] } }),
+    lot('Cable G', { itemType: 'cable', manualAttrs: { Color: ['Orange'] } }),
+    lot('Cable H', { itemType: 'cable', manualAttrs: { Color: ['Brown'] } }),
+    lot('Cable I', { itemType: 'cable', manualAttrs: { Color: ['Gray'] } }),
+  ];
+  const all = computeFacets(items, now);
+
+  // Unfiltered: contextual attrs are empty, but totalAttrs counts every attribute present.
+  const unfilteredCounts = run(items, DEFAULT_VIEW).facetCounts;
+  const unfiltered = contextualFacets(all, unfilteredCounts, DEFAULT_VIEW);
+  assert.deepEqual(unfiltered.attrs, []);
+  assert.equal(unfiltered.totalAttrs, 4);
+  assert.deepEqual(
+    allAttrFacets(unfilteredCounts, DEFAULT_VIEW, unfiltered.attrs).map(g => g.key),
+    ['color', 'jacket', 'gauge', 'watts'],
+  );
+
+  // Narrowed: only Color meets the 25% + 2-value rule (Jacket has 1 value; Gauge/Watts are <25%).
+  const cableView = { ...DEFAULT_VIEW, types: ['cable'] };
+  const cableCounts = run(items, cableView).facetCounts;
+  const narrowed = contextualFacets(all, cableCounts, cableView, ['watts']);
+  assert.deepEqual(
+    narrowed.attrs.map(g => g.key),
+    ['color', 'watts'],
+  );
+  assert.equal(narrowed.totalAttrs, 4);
+
+  // Expanding keeps contextual defaults first in their order, then appends the rest by coverage.
+  const expanded = allAttrFacets(cableCounts, cableView, narrowed.attrs, ['watts']);
+  assert.deepEqual(
+    expanded.map(g => g.key),
+    ['color', 'watts', 'jacket', 'gauge'],
+  );
+  assert.deepEqual(
+    expanded.find(g => g.key === 'gauge').facets.map(f => [f.label, f.count]),
+    [
+      ['10', 1],
+      ['12', 1],
+      ['None', 7],
+    ],
+  );
 });
 
 test('location checkboxes combine, and "Transferable only" drops lots that cannot move', () => {

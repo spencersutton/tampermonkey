@@ -283,6 +283,25 @@
   color: var(--primary);
 }
 
+.attr-menus-toggle {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attr-menus-toggle:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
 .attr-menu-n {
   min-width: 18px;
   padding: 0 5px;

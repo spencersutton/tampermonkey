@@ -20,7 +20,7 @@ import {
   unhideItemTypeView,
 } from '../logic/catalog';
 import { pinnedAttrsForCategories, siteCategoryLabels } from '../logic/categoryTree';
-import { computeFacets, contextualFacets } from '../logic/facets';
+import { allAttrFacets, computeFacets, contextualFacets } from '../logic/facets';
 import type { ClosedSection } from '../logic/history';
 import { buildLotFilterIndex, makeRow, type Row } from '../logic/rows';
 import { savedSearchStats } from '../logic/savedSearches';
@@ -53,6 +53,8 @@ export const filteredOnly = signal(false);
 export const filteredRuleId = signal<string | null>(null);
 /** Temporarily include filtered lots that match the active filters. */
 export const includeExcluded = signal(false);
+/** Show every attribute facet above the grid instead of only the contextual defaults. */
+export const showAllAttrs = signal(false);
 export const sidebarOpen = signal(false);
 
 export const openLot = (lot: Lot) => void (openId.value = lot.id);
@@ -75,6 +77,7 @@ export function openClosed(section: ClosedSection | null) {
     filteredOnly.value = false;
     filteredRuleId.value = null;
     includeExcluded.value = false;
+    showAllAttrs.value = false;
     sidebarOpen.value = false;
   });
   window.scrollTo(0, 0);
@@ -87,6 +90,7 @@ export function goHome() {
     filteredOnly.value = false;
     filteredRuleId.value = null;
     includeExcluded.value = false;
+    showAllAttrs.value = false;
     highlight.value = null;
     openId.value = null;
     modal.value = null;
@@ -100,6 +104,7 @@ export function openFiltered(show = true) {
     filteredOnly.value = show;
     filteredRuleId.value = null;
     includeExcluded.value = false;
+    showAllAttrs.value = false;
     closed.value = null;
     page.value = 1;
     sidebarOpen.value = false;
@@ -115,6 +120,7 @@ export function openFilteredRule(ruleId: string) {
     filteredOnly.value = true;
     filteredRuleId.value = ruleId;
     includeExcluded.value = false;
+    showAllAttrs.value = false;
     closed.value = null;
     page.value = 1;
     sidebarOpen.value = false;
@@ -226,16 +232,27 @@ export function resetSearch(text: string) {
   });
 }
 
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
 export function setView(patch: Partial<ViewState>) {
   batch(() => {
     const prev = storedView.peek();
     const next = { ...prev, ...patch };
-    if (
-      (patch.search != null && patch.search.trim() !== prev.search.trim()) ||
-      (patch.mine != null && patch.mine !== prev.mine) ||
-      (activeFilterCount(next) === 0 && !filteredOnly.peek())
-    ) {
+    const searchChanged = patch.search != null && patch.search.trim() !== prev.search.trim();
+    const mineChanged = patch.mine != null && patch.mine !== prev.mine;
+    const cleared = activeFilterCount(next) === 0 && !filteredOnly.peek();
+    if (searchChanged || mineChanged || cleared) {
       includeExcluded.value = false;
+    }
+    if (
+      searchChanged ||
+      mineChanged ||
+      cleared ||
+      (patch.categories != null && !sameList(patch.categories, prev.categories)) ||
+      (patch.types != null && !sameList(patch.types, prev.types))
+    ) {
+      showAllAttrs.value = false;
     }
     if (patch.search != null) {
       resetSearch(patch.search);
@@ -386,6 +403,19 @@ export const sidebarFacets = computed(() =>
     pinnedAttrsForCategories(storedView.value.categories, getSetting(KEYS.customCategories)),
   ),
 );
+/** Attribute facets shown above the grid: all available when expanded, else contextual defaults. */
+export const visibleAttrFacets = computed(() => {
+  const facets = sidebarFacets.value;
+  if (!showAllAttrs.value) {
+    return facets.attrs;
+  }
+  return allAttrFacets(
+    gridView.value.facetCounts,
+    storedView.value,
+    facets.attrs,
+    pinnedAttrsForCategories(storedView.value.categories, getSetting(KEYS.customCategories)),
+  );
+});
 /** The search that produced the grid: the typed one, or its spelling correction. */
 export const effectiveSearch = computed(() =>
   storedView.value.searchRegex ? '' : (gridView.value.correctedSearch ?? storedView.value.search),
