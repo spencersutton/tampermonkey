@@ -28,6 +28,7 @@ const { closed, filteredOnly, modal, openId, rowOf } =
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
 const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
 const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotAttrs.tsx');
+const { attrValueSuggestions } = await vite.ssrLoadModule('/src/app/logic/lotDetails.ts');
 
 const nodes = v => {
   if (!v || typeof v !== 'object') {
@@ -878,4 +879,148 @@ test('LotAttrs opens and focuses the add-attribute form on openAddRequest and re
   );
   assert.ok(restoredAddBtn);
   assert.equal(restoredAddBtn.focusCount, 1);
+});
+
+test('attrValueSuggestions returns sorted values from lots with the same item type and feeds LotAttrs datalist', async t => {
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const drill1 = rawLot({
+    id: 1,
+    title: 'Drill 1',
+    itemType: 'Drill',
+    ends_at: future,
+    manualAttrs: { Voltage: ['20V'], Color: ['black'] },
+  });
+  const drill2 = rawLot({
+    id: 2,
+    title: 'Drill 2',
+    itemType: 'drill',
+    ends_at: future,
+    description: 'Voltage: 12V. Power source: Battery. Color: Black.',
+  });
+  const drill3 = rawLot({
+    id: 3,
+    title: 'Drill 3',
+    itemType: 'Drill',
+    ends_at: future,
+    manualAttrs: { Voltage: ['18V'], Color: ['Black', 'Red'] },
+  });
+  const saw = rawLot({
+    id: 4,
+    title: 'Saw',
+    itemType: 'Saw',
+    ends_at: future,
+    manualAttrs: { Voltage: ['60V'], Color: ['Yellow'] },
+  });
+  const untyped = rawLot({ id: 5, title: 'Unknown', ends_at: future });
+
+  const all = [drill1, drill2, drill3, saw, untyped];
+  assert.deepEqual(attrValueSuggestions(drill1, 'voltage', all), ['12V', '18V', '20V']);
+  assert.deepEqual(attrValueSuggestions(drill1, 'Color', all), ['Black', 'Red']);
+  assert.deepEqual(attrValueSuggestions(drill1, '  ', all), []);
+  assert.deepEqual(attrValueSuggestions(untyped, 'Voltage', all), []);
+
+  // Also uses cached descriptions from details.
+  const cachedDesc = new Map([[1, 'Voltage: 24V. Power source: Battery. Color: Black.']]);
+  assert.deepEqual(attrValueSuggestions(drill1, 'Voltage', all, { descriptions: cachedDesc }), [
+    '12V',
+    '18V',
+    '20V',
+    '24V',
+  ]);
+
+  // LotAttrs renders matching value suggestions in #lot-attr-values when an attribute name is entered.
+  class FakeNode {
+    childNodes = [];
+    parentNode = null;
+    attrs = new Map();
+    listeners = new Map();
+    className = '';
+    oninput = null;
+    scrollHeight = 60;
+    clientHeight = 60;
+    constructor(tag = '') {
+      this.tagName = tag.toUpperCase();
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null;
+    }
+    insertBefore(child, before) {
+      child.parentNode?.removeChild(child);
+      const i = before ? this.childNodes.indexOf(before) : -1;
+      this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, child);
+      child.parentNode = this;
+    }
+    removeChild(child) {
+      const i = this.childNodes.indexOf(child);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      child.parentNode = null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+    }
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+    focus() {}
+    scrollIntoView() {}
+    find(pred) {
+      if (pred(this)) return this;
+      for (const c of this.childNodes) {
+        const hit = c.find?.(pred);
+        if (hit) return hit;
+      }
+      return null;
+    }
+  }
+  const prevDocument = globalThis.document;
+  globalThis.document = {
+    createElement: tag => new FakeNode(tag),
+    createElementNS: (_ns, tag) => new FakeNode(tag),
+    createTextNode: data => ({ nodeType: 3, data: String(data), parentNode: null }),
+  };
+  const root = new FakeNode('div');
+  t.after(() => {
+    mount(null, root);
+    if (prevDocument === undefined) {
+      delete globalThis.document;
+    } else {
+      globalThis.document = prevDocument;
+    }
+  });
+
+  lots.value = new Map(all.map(l => [l.id, l]));
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  mount(h(LotAttrs, { lot: drill1, allowEdit: true, openAddRequest: 0, onSelect() {} }), root);
+  mount(h(LotAttrs, { lot: drill1, allowEdit: true, openAddRequest: 1, onSelect() {} }), root);
+  await flush();
+
+  const nameInput = root.find(
+    n => n.tagName === 'INPUT' && n.attrs.get('aria-label') === 'Attribute name',
+  );
+  const valueInput = root.find(
+    n => n.tagName === 'INPUT' && n.attrs.get('aria-label') === 'Attribute value',
+  );
+  assert.equal(valueInput.attrs.get('list'), 'lot-attr-values');
+
+  nameInput.listeners.get('input').call(nameInput, {
+    type: 'input',
+    currentTarget: { value: 'Voltage' },
+  });
+  await flush();
+
+  const datalist = root.find(
+    n => n.tagName === 'DATALIST' && n.attrs.get('id') === 'lot-attr-values',
+  );
+  assert.ok(datalist);
+  assert.deepEqual(
+    datalist.childNodes.map(o => o.value ?? o.attrs.get('value')),
+    ['12V', '18V', '20V'],
+  );
 });

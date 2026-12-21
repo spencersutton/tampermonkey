@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { AttrKey, extractAttrs } from '../../shared/attrs';
+import { attrValueSuggestions } from '../logic/lotDetails';
 import { errorMessage } from '../logic/util';
 import { addManualAttr, deleteManualAttr } from '../server/source';
 import { toast } from '../server/toast';
 import { Icon } from './icons';
-import { sidebarFacets } from './state';
+import { openLots, searchDetails, sidebarFacets } from './state';
 
 /** All attributes extracted from the lot title and description, regardless of dropdown facets. */
 export function LotAttrs({
@@ -145,7 +146,11 @@ export function LotAttrs({
     setAdding(false);
   };
 
-  const attrSuggestions = allowEdit ? sidebarFacets.value.attrs.map(g => g.label) : [];
+  const attrSuggestions = allowEdit && adding ? sidebarFacets.value.attrs.map(g => g.label) : [];
+  const valueSuggestions =
+    allowEdit && adding
+      ? attrValueSuggestions(lot, attrName, openLots.value, searchDetails.value)
+      : [];
 
   return (
     <div class="lot-attrs-wrap">
@@ -255,10 +260,16 @@ export function LotAttrs({
             placeholder="Value"
             aria-label="Attribute value"
             maxLength={100}
+            list="lot-attr-values"
             value={attrValue}
             disabled={saving}
             onInput={e => setAttrValue(e.currentTarget.value)}
           />
+          <datalist id="lot-attr-values">
+            {valueSuggestions.map(val => (
+              <option key={val} value={val} />
+            ))}
+          </datalist>
           <button
             type="submit"
             class="btn"

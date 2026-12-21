@@ -1,7 +1,7 @@
 // Lot fields as the view sees them: brand, model, description and attributes,
 // preferring the newest client detail cache, plus each lot's prepared search text.
 
-import { extractAttrs, type Attrs } from '../../shared/attrs';
+import { compareAttrValues, extractAttrs, type Attrs } from '../../shared/attrs';
 import { identityKey } from '../../shared/identity';
 import type { ItemDetails, ItemIdentity } from '../../shared/names';
 import { prepareDoc, type PreparedDoc } from '../../shared/search';
@@ -51,6 +51,55 @@ export function lotAttrs(lot: Lot, details?: ItemDetails): Attrs {
   const attrs = extractAttrs(lot, description);
   attrsCache.set(lot, { description, attrs });
   return attrs;
+}
+
+/**
+ * Distinct existing values for `attrName` across `lots` sharing `lot`'s item type, sorted in
+ * natural attribute-value order.
+ */
+export function attrValueSuggestions(
+  lot: Lot,
+  attrName: string,
+  lots: Iterable<Lot>,
+  details?: ItemDetails,
+): string[] {
+  const typeKey = lot.itemType?.trim().toLowerCase();
+  const nameKey = attrName.trim().toLowerCase();
+  if (!typeKey || !nameKey) {
+    return [];
+  }
+  const byValue = new Map<string, Map<string, number>>();
+  for (const other of lots) {
+    if (other.itemType?.trim().toLowerCase() !== typeKey) {
+      continue;
+    }
+    const attrs = lotAttrs(other, details);
+    for (const [name, values] of Object.entries(attrs)) {
+      if (name.toLowerCase() !== nameKey) {
+        continue;
+      }
+      for (const value of values) {
+        const key = value.toLowerCase();
+        const spellings = byValue.getOrInsertComputed(key, () => new Map());
+        spellings.set(value, (spellings.get(value) ?? 0) + 1);
+      }
+    }
+  }
+  const result: string[] = [];
+  for (const spellings of byValue.values()) {
+    let best = '';
+    let bestCount = -1;
+    for (const [spelling, count] of spellings) {
+      if (count > bestCount) {
+        best = spelling;
+        bestCount = count;
+      }
+    }
+    if (best) {
+      result.push(best);
+    }
+  }
+  return result.toSorted(compareAttrValues);
 }
 
 /** Prepared search text per lot, reused until the lot or its cached details change. */
