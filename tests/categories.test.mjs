@@ -27,7 +27,7 @@ const { groupCategories, syncCategoryCollapse } = await vite.ssrLoadModule(
 );
 const { categoryBreadcrumbs, chipsFor } = await vite.ssrLoadModule('/src/app/logic/refinements.ts');
 const { Refinements } = await vite.ssrLoadModule('/src/app/ui/Refinements.tsx');
-const { setView, showAllAttrs, storedView } = await vite.ssrLoadModule('/src/app/ui/state.ts');
+const { extraAttrLimit, setView, storedView } = await vite.ssrLoadModule('/src/app/ui/state.ts');
 
 function setup(categories, selected) {
   storage.clear();
@@ -516,7 +516,7 @@ test('Refinements renders category breadcrumb that navigates to intermediate cat
   assert.equal(storedView.value.search, 'Lot');
 });
 
-test('Refinements expands and collapses all attribute facets and resets on view context change', () => {
+test('Refinements reveals extra attributes in batches ordered by value count and resets on view context change', () => {
   const future = new Date(Date.now() + 3_600_000).toISOString();
   const makeLot = (id, manualAttrs) => ({
     id,
@@ -559,14 +559,20 @@ test('Refinements expands and collapses all attribute facets and resets on view 
     return walk(tree);
   };
 
+  // Build 12 extra attributes beyond Color (1 default + 12 extra => 2 batches of 10 and 2).
+  const extraA = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [`Attr ${String(i + 1).padStart(2, '0')}`, [`A${i}`]]),
+  );
+  const extraB = { 'Attr 12': ['B12'], 'Attr 11': ['B11'] };
+
   storage.clear();
-  showAllAttrs.value = false;
+  extraAttrLimit.value = 0;
   applySetting(KEYS.filters, []);
   applySetting(KEYS.customCategories, []);
   lots.value = new Map(
     [
-      makeLot(1, { Color: ['Red'], Gauge: ['10'], Watts: ['500W'] }),
-      makeLot(2, { Color: ['Blue'], Gauge: ['12'] }),
+      makeLot(1, { Color: ['Red'], ...extraA }),
+      makeLot(2, { Color: ['Blue'], ...extraB }),
       makeLot(3, { Color: ['Black'] }),
       makeLot(4, { Color: ['White'] }),
       makeLot(5, { Color: ['Green'] }),
@@ -578,43 +584,58 @@ test('Refinements expands and collapses all attribute facets and resets on view 
   );
   applySetting(KEYS.view, { ...DEFAULT_VIEW, types: ['cable'] });
 
-  // Collapsed: only Color is shown, with a button to expand the remaining 2 attributes.
+  // Collapsed: only Color is shown, with a button to show the next 10 of 12 remaining.
   let list = renderRefinements();
   let menus = list.filter(n => typeof n.type === 'function' && n.type.name === 'AttrMenu');
   assert.deepEqual(
     menus.map(m => m.props.label),
     ['Color'],
   );
-  let toggle = list.find(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
-  assert.ok(toggle);
-  assert.equal(toggle.props['aria-expanded'], false);
-  assert.equal(toggle.props.children, 'All attributes (+2)');
+  let toggles = list.filter(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
+  assert.deepEqual(
+    toggles.map(b => b.props.children),
+    ['Show 10 more (12 left)'],
+  );
 
-  // Clicking expand shows all attributes in order and flips the toggle to "Show fewer".
-  toggle.props.onClick();
+  // First click shows 10 extra attributes with 2-value attributes first, plus both Show more & Show fewer.
+  toggles[0].props.onClick();
   list = renderRefinements();
   menus = list.filter(n => typeof n.type === 'function' && n.type.name === 'AttrMenu');
+  assert.equal(menus.length, 11);
   assert.deepEqual(
-    menus.map(m => m.props.label),
-    ['Color', 'Gauge', 'Watts'],
+    menus.slice(0, 3).map(m => m.props.label),
+    ['Color', 'Attr 11', 'Attr 12'],
   );
-  toggle = list.find(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
-  assert.equal(toggle.props['aria-expanded'], true);
-  assert.equal(toggle.props.children, 'Show fewer');
+  toggles = list.filter(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
+  assert.deepEqual(
+    toggles.map(b => b.props.children),
+    ['Show 2 more attributes', 'Show fewer'],
+  );
 
-  // Selecting an attribute keeps the bar expanded, while switching search collapses it.
-  setView({ attrs: ['gauge:10'] });
-  assert.equal(showAllAttrs.value, true);
-  setView({ search: 'hose' });
-  assert.equal(showAllAttrs.value, false);
-
-  // Clicking collapse hides the extra attributes again.
-  applySetting(KEYS.view, { ...DEFAULT_VIEW, types: ['cable'] });
-  showAllAttrs.value = true;
+  // Second click shows the final 2 attributes; only "Show fewer" remains.
+  toggles[0].props.onClick();
   list = renderRefinements();
-  toggle = list.find(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
-  toggle.props.onClick();
-  assert.equal(showAllAttrs.value, false);
+  menus = list.filter(n => typeof n.type === 'function' && n.type.name === 'AttrMenu');
+  assert.equal(menus.length, 13);
+  toggles = list.filter(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
+  assert.deepEqual(
+    toggles.map(b => b.props.children),
+    ['Show fewer'],
+  );
+
+  // Selecting an attribute keeps expansion, while switching search resets to collapsed.
+  setView({ attrs: ['attr 11:a10'] });
+  assert.equal(extraAttrLimit.value, 20);
+  setView({ search: 'hose' });
+  assert.equal(extraAttrLimit.value, 0);
+
+  // Clicking "Show fewer" collapses back to the defaults.
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, types: ['cable'] });
+  extraAttrLimit.value = 10;
+  list = renderRefinements();
+  toggles = list.filter(n => n.type === 'button' && n.props?.class === 'attr-menus-toggle');
+  toggles[1].props.onClick();
+  assert.equal(extraAttrLimit.value, 0);
 
   lots.value = new Map();
 });

@@ -617,7 +617,7 @@ test('pinnedAttrsForCategories resolves per-category pins with downward inherita
   ]);
 });
 
-test('allAttrFacets appends hidden attributes after contextual defaults in coverage order', () => {
+test('allAttrFacets appends hidden attributes sorted by distinct value count with batch limit', () => {
   const items = [
     lot('Cable A', {
       itemType: 'cable',
@@ -637,14 +637,18 @@ test('allAttrFacets appends hidden attributes after contextual defaults in cover
   ];
   const all = computeFacets(items, now);
 
-  // Unfiltered: contextual attrs are empty, but totalAttrs counts every attribute present.
+  // Unfiltered: contextual attrs are empty, sorted by distinct values (Color 9, Gauge 2, Jacket 1 on 3 lots, Watts 1 on 1 lot).
   const unfilteredCounts = run(items, DEFAULT_VIEW).facetCounts;
   const unfiltered = contextualFacets(all, unfilteredCounts, DEFAULT_VIEW);
   assert.deepEqual(unfiltered.attrs, []);
   assert.equal(unfiltered.totalAttrs, 4);
   assert.deepEqual(
     allAttrFacets(unfilteredCounts, DEFAULT_VIEW, unfiltered.attrs).map(g => g.key),
-    ['color', 'jacket', 'gauge', 'watts'],
+    ['color', 'gauge', 'jacket', 'watts'],
+  );
+  assert.deepEqual(
+    allAttrFacets(unfilteredCounts, DEFAULT_VIEW, unfiltered.attrs, [], 2).map(g => g.key),
+    ['color', 'gauge'],
   );
 
   // Narrowed: only Color meets the 25% + 2-value rule (Jacket has 1 value; Gauge/Watts are <25%).
@@ -657,11 +661,15 @@ test('allAttrFacets appends hidden attributes after contextual defaults in cover
   );
   assert.equal(narrowed.totalAttrs, 4);
 
-  // Expanding keeps contextual defaults first in their order, then appends the rest by coverage.
+  // Expanding keeps contextual defaults first, then appends extras by distinct value count (Gauge: 2 values > Jacket: 1 value).
+  assert.deepEqual(
+    allAttrFacets(cableCounts, cableView, narrowed.attrs, ['watts'], 1).map(g => g.key),
+    ['color', 'watts', 'gauge'],
+  );
   const expanded = allAttrFacets(cableCounts, cableView, narrowed.attrs, ['watts']);
   assert.deepEqual(
     expanded.map(g => g.key),
-    ['color', 'watts', 'jacket', 'gauge'],
+    ['color', 'watts', 'gauge', 'jacket'],
   );
   assert.deepEqual(
     expanded.find(g => g.key === 'gauge').facets.map(f => [f.label, f.count]),

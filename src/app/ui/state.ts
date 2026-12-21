@@ -53,8 +53,10 @@ export const filteredOnly = signal(false);
 export const filteredRuleId = signal<string | null>(null);
 /** Temporarily include filtered lots that match the active filters. */
 export const includeExcluded = signal(false);
-/** Show every attribute facet above the grid instead of only the contextual defaults. */
-export const showAllAttrs = signal(false);
+/** How many extra attribute facets to reveal per "Show more" click above the grid. */
+export const ATTR_BATCH_SIZE = 10;
+/** Number of extra attribute facets currently expanded above the grid (0 = contextual defaults). */
+export const extraAttrLimit = signal(0);
 export const sidebarOpen = signal(false);
 
 export const openLot = (lot: Lot) => void (openId.value = lot.id);
@@ -77,7 +79,7 @@ export function openClosed(section: ClosedSection | null) {
     filteredOnly.value = false;
     filteredRuleId.value = null;
     includeExcluded.value = false;
-    showAllAttrs.value = false;
+    extraAttrLimit.value = 0;
     sidebarOpen.value = false;
   });
   window.scrollTo(0, 0);
@@ -90,7 +92,7 @@ export function goHome() {
     filteredOnly.value = false;
     filteredRuleId.value = null;
     includeExcluded.value = false;
-    showAllAttrs.value = false;
+    extraAttrLimit.value = 0;
     highlight.value = null;
     openId.value = null;
     modal.value = null;
@@ -104,7 +106,7 @@ export function openFiltered(show = true) {
     filteredOnly.value = show;
     filteredRuleId.value = null;
     includeExcluded.value = false;
-    showAllAttrs.value = false;
+    extraAttrLimit.value = 0;
     closed.value = null;
     page.value = 1;
     sidebarOpen.value = false;
@@ -120,7 +122,7 @@ export function openFilteredRule(ruleId: string) {
     filteredOnly.value = true;
     filteredRuleId.value = ruleId;
     includeExcluded.value = false;
-    showAllAttrs.value = false;
+    extraAttrLimit.value = 0;
     closed.value = null;
     page.value = 1;
     sidebarOpen.value = false;
@@ -252,7 +254,7 @@ export function setView(patch: Partial<ViewState>) {
       (patch.categories != null && !sameList(patch.categories, prev.categories)) ||
       (patch.types != null && !sameList(patch.types, prev.types))
     ) {
-      showAllAttrs.value = false;
+      extraAttrLimit.value = 0;
     }
     if (patch.search != null) {
       resetSearch(patch.search);
@@ -403,10 +405,10 @@ export const sidebarFacets = computed(() =>
     pinnedAttrsForCategories(storedView.value.categories, getSetting(KEYS.customCategories)),
   ),
 );
-/** Attribute facets shown above the grid: all available when expanded, else contextual defaults. */
+/** Attribute facets shown above the grid: contextual defaults plus any expanded batches. */
 export const visibleAttrFacets = computed(() => {
   const facets = sidebarFacets.value;
-  if (!showAllAttrs.value) {
+  if (extraAttrLimit.value <= 0) {
     return facets.attrs;
   }
   return allAttrFacets(
@@ -414,6 +416,7 @@ export const visibleAttrFacets = computed(() => {
     storedView.value,
     facets.attrs,
     pinnedAttrsForCategories(storedView.value.categories, getSetting(KEYS.customCategories)),
+    extraAttrLimit.value,
   );
 });
 /** The search that produced the grid: the typed one, or its spelling correction. */

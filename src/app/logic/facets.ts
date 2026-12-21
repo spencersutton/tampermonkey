@@ -339,16 +339,20 @@ function selectedAttrsByGroup(attrs: readonly string[]): Map<string, string[]> {
 }
 
 /**
- * Every attribute facet group present in `counts` (plus any selected or pinned), with the default
- * contextual groups first in their existing order followed by the remaining groups sorted by lot
- * count descending then label.
+ * Extra attribute facet groups from `counts` (plus any selected or pinned) appended after the
+ * default contextual groups, sorted by distinct value count descending, then lot count descending,
+ * then label. Pass `limit` to take only the next `limit` extra groups.
  */
 export function allAttrFacets(
   counts: FacetCounts,
   view: ViewState,
   defaultAttrs: readonly AttrFacetGroup[],
   pinnedAttrs: readonly string[] = [],
+  limit?: number,
 ): AttrFacetGroup[] {
+  if (limit != null && limit <= 0) {
+    return [...defaultAttrs];
+  }
   const selectedByGroup = selectedAttrsByGroup(view.attrs);
   const shownKeys = defaultAttrs.map(g => g.key).toSet();
   const pinnedSet = pinnedAttrs
@@ -359,14 +363,23 @@ export function allAttrFacets(
     .toSet()
     .values()
     .filter(k => !shownKeys.has(k))
-    .toArray();
-  const extras = extraKeys
     .map(groupKey => ({
-      group: buildAttrGroup(groupKey, counts, selectedByGroup.get(groupKey) ?? []),
+      groupKey,
+      valueCount: counts.attr.get(groupKey)?.size ?? 0,
       coverage: counts.attrLots.get(groupKey) ?? 0,
+      label: counts.attrLabels.get(groupKey) ?? groupKey.replace(/\b[a-z]/g, c => c.toUpperCase()),
     }))
-    .toSorted((a, b) => b.coverage - a.coverage || collator.compare(a.group.label, b.group.label))
-    .map(x => x.group);
+    .toArray()
+    .toSorted(
+      (a, b) =>
+        b.valueCount - a.valueCount ||
+        b.coverage - a.coverage ||
+        collator.compare(a.label, b.label),
+    );
+  const chosen = limit == null ? extraKeys : extraKeys.slice(0, limit);
+  const extras = chosen.map(({ groupKey }) =>
+    buildAttrGroup(groupKey, counts, selectedByGroup.get(groupKey) ?? []),
+  );
   return [...defaultAttrs, ...extras];
 }
 
