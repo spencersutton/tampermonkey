@@ -100,6 +100,7 @@ function LotContent({
   const [error, setError] = useState<string | null>(null);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [addAttrRequest, setAddAttrRequest] = useState(0);
   const conditions = siteConditions();
   const authed = isAuthenticated();
 
@@ -253,6 +254,9 @@ function LotContent({
     } else if (e.key === 'c' && lot.itemType) {
       e.preventDefault();
       modalActions.addType(lot);
+    } else if (e.key === 'a' && getLot(lot.id)) {
+      e.preventDefault();
+      setAddAttrRequest(n => n + 1);
     }
   };
 
@@ -417,6 +421,7 @@ function LotContent({
             lot={lot}
             description={description || lot.description}
             allowEdit={Boolean(getLot(lot.id))}
+            openAddRequest={addAttrRequest}
             onSelect={key => {
               const cur = storedView.value.attrs;
               if (cur.includes(key)) {

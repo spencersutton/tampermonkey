@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 
-import { Component, h, options } from 'preact';
+import { Component, h, options, render as mount } from 'preact';
 
 import { rawLot } from './raw-lot.mjs';
 import { createTestServer } from './vite.mjs';
@@ -27,6 +27,7 @@ const { closed, filteredOnly, modal, openId, rowOf } =
   await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
 const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotAttrs.tsx');
 
 const nodes = v => {
   if (!v || typeof v !== 'object') {
@@ -340,7 +341,18 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.equal(press('t'), true);
   assert.deepEqual(modal.value, { kind: 'itemType', lot: lot1 });
   assert.equal(press('h'), false);
+  assert.equal(press('a'), false);
   modal.value = null;
+
+  // Pressing a triggers the add-attribute form only when the lot is editable.
+  assert.equal(press('a', { target: { closest: () => ({}) } }), false);
+  assert.equal(press('a'), true);
+  lots.value = new Map();
+  assert.equal(press('a'), false);
+  lots.value = new Map([
+    [1, lot1],
+    [2, lot2],
+  ]);
 
   // Clicking Unhide on a hidden lot removes the id=1 filter without advancing.
   const hiddenTree = renderLotContent({
@@ -736,4 +748,134 @@ test('toggling watch in the lot modal advances when the lot leaves the view', as
   await flush();
   assert.equal(lots.value.get(5).is_watchlisted, true);
   assert.deepEqual(moved, ['next', 'next', 'prev', 'close', 'next']);
+});
+
+test('LotAttrs opens and focuses the add-attribute form on openAddRequest and restores focus on Escape', async t => {
+  class FakeNode {
+    childNodes = [];
+    parentNode = null;
+    attrs = new Map();
+    listeners = new Map();
+    className = '';
+    onkeydown = null;
+    scrollHeight = 60;
+    clientHeight = 60;
+    focusCount = 0;
+    scrollIntoViewCount = 0;
+    constructor(tag = '') {
+      this.tagName = tag.toUpperCase();
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null;
+    }
+    insertBefore(child, before) {
+      child.parentNode?.removeChild(child);
+      const i = before ? this.childNodes.indexOf(before) : -1;
+      this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, child);
+      child.parentNode = this;
+    }
+    removeChild(child) {
+      const i = this.childNodes.indexOf(child);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      child.parentNode = null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+    }
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+    focus() {
+      this.focusCount++;
+    }
+    scrollIntoView() {
+      this.scrollIntoViewCount++;
+    }
+    find(pred) {
+      if (pred(this)) return this;
+      for (const c of this.childNodes) {
+        const hit = c.find?.(pred);
+        if (hit) return hit;
+      }
+      return null;
+    }
+  }
+  const prevDocument = globalThis.document;
+  globalThis.document = {
+    createElement: tag => new FakeNode(tag),
+    createElementNS: (_ns, tag) => new FakeNode(tag),
+    createTextNode: data => ({ nodeType: 3, data: String(data), parentNode: null }),
+  };
+  const root = new FakeNode('div');
+  t.after(() => {
+    mount(null, root);
+    if (prevDocument === undefined) {
+      delete globalThis.document;
+    } else {
+      globalThis.document = prevDocument;
+    }
+  });
+
+  const sample = rawLot({ id: 1, title: 'Drill' });
+  mount(h(LotAttrs, { lot: sample, allowEdit: true, openAddRequest: 0, onSelect() {} }), root);
+
+  const addBtn = root.find(n => n.tagName === 'BUTTON' && n.className.includes('lot-attrs-add'));
+  assert.ok(addBtn);
+  assert.equal(addBtn.attrs.get('aria-keyshortcuts'), 'a');
+  assert.equal(
+    root.find(n => n.tagName === 'FORM'),
+    null,
+  );
+
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  // Incrementing openAddRequest opens the form and focuses the attribute name input.
+  mount(h(LotAttrs, { lot: sample, allowEdit: true, openAddRequest: 1, onSelect() {} }), root);
+  await flush();
+  const nameInput = root.find(
+    n => n.tagName === 'INPUT' && n.attrs.get('aria-label') === 'Attribute name',
+  );
+  assert.ok(nameInput);
+  assert.equal(nameInput.focusCount, 1);
+  assert.equal(nameInput.scrollIntoViewCount, 1);
+
+  // Another openAddRequest while already open re-focuses the attribute name input.
+  mount(h(LotAttrs, { lot: sample, allowEdit: true, openAddRequest: 2, onSelect() {} }), root);
+  await flush();
+  assert.equal(nameInput.focusCount, 2);
+
+  // Pressing Escape inside the form closes it and restores focus to the + Add attribute button.
+  const form = root.find(n => n.tagName === 'FORM');
+  assert.ok(form);
+  let prevented = false;
+  let stopped = false;
+  form.listeners.get('keydown').call(form, {
+    type: 'keydown',
+    key: 'Escape',
+    preventDefault: () => {
+      prevented = true;
+    },
+    stopPropagation: () => {
+      stopped = true;
+    },
+  });
+  await flush();
+  assert.equal(prevented, true);
+  assert.equal(stopped, true);
+  assert.equal(
+    root.find(n => n.tagName === 'FORM'),
+    null,
+  );
+  const restoredAddBtn = root.find(
+    n => n.tagName === 'BUTTON' && n.className.includes('lot-attrs-add'),
+  );
+  assert.ok(restoredAddBtn);
+  assert.equal(restoredAddBtn.focusCount, 1);
 });

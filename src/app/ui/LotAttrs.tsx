@@ -13,11 +13,13 @@ export function LotAttrs({
   description,
   onSelect,
   allowEdit = false,
+  openAddRequest = 0,
 }: {
   lot: Lot;
   description?: Nullable<string>;
   onSelect: (key: string) => void;
   allowEdit?: boolean;
+  openAddRequest?: number;
 }) {
   const desc = description ?? lot.description;
   const entries = Object.entries(extractAttrs(lot, desc));
@@ -37,13 +39,43 @@ export function LotAttrs({
   const [saving, setSaving] = useState(false);
   const listRef = useRef<HTMLDListElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const addBtnRef = useRef<HTMLButtonElement>(null);
+  const lastOpenRequest = useRef(openAddRequest);
+  const restoreFocusOnClose = useRef(false);
 
   useLayoutEffect(() => {
     setExpanded(false);
     setAdding(false);
     setAttrName('');
     setAttrValue('');
+    restoreFocusOnClose.current = false;
   }, [lot.id]);
+
+  useLayoutEffect(() => {
+    if (openAddRequest === lastOpenRequest.current) {
+      return;
+    }
+    lastOpenRequest.current = openAddRequest;
+    if (!allowEdit) {
+      return;
+    }
+    if (adding) {
+      nameRef.current?.focus();
+      nameRef.current?.scrollIntoView({ block: 'nearest' });
+    } else {
+      setAdding(true);
+    }
+  }, [openAddRequest, allowEdit, adding]);
+
+  useLayoutEffect(() => {
+    if (adding) {
+      nameRef.current?.focus();
+      nameRef.current?.scrollIntoView({ block: 'nearest' });
+    } else if (restoreFocusOnClose.current) {
+      restoreFocusOnClose.current = false;
+      addBtnRef.current?.focus({ preventScroll: true });
+    }
+  }, [adding]);
 
   useLayoutEffect(() => {
     const el = listRef.current;
@@ -108,6 +140,11 @@ export function LotAttrs({
     }
   };
 
+  const closeForm = () => {
+    restoreFocusOnClose.current = true;
+    setAdding(false);
+  };
+
   const attrSuggestions = allowEdit ? sidebarFacets.value.attrs.map(g => g.label) : [];
 
   return (
@@ -169,7 +206,14 @@ export function LotAttrs({
           </button>
         )}
         {allowEdit && !adding && (
-          <button type="button" class="btn-text lot-attrs-add" onClick={() => setAdding(true)}>
+          <button
+            ref={addBtnRef}
+            type="button"
+            class="btn-text lot-attrs-add"
+            title="Add attribute (a)"
+            aria-keyshortcuts="a"
+            onClick={() => setAdding(true)}
+          >
             + Add attribute
           </button>
         )}
@@ -185,7 +229,7 @@ export function LotAttrs({
             if (e.key === 'Escape') {
               e.preventDefault();
               e.stopPropagation();
-              setAdding(false);
+              closeForm();
             }
           }}
         >
@@ -222,7 +266,7 @@ export function LotAttrs({
           >
             Add
           </button>
-          <button type="button" class="btn-text" disabled={saving} onClick={() => setAdding(false)}>
+          <button type="button" class="btn-text" disabled={saving} onClick={closeForm}>
             Done
           </button>
         </form>
