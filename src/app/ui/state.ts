@@ -1,9 +1,12 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 
 import {
+  addBrandFilter,
   addItemTypeFilter,
+  hasBrandFilter,
   hasItemTypeFilter,
   hasLotIdFilter,
+  removeBrandFilter,
   removeItemTypeFilter,
   toggleLotIdFilter,
 } from '../../shared/filters';
@@ -318,6 +321,27 @@ export function hideItemType(type: string, from?: EventTarget | null, temporary 
   if (next.length !== cur.length) {
     keepScrollAnchor(from, () => setSetting(KEYS.filters, next));
   }
+}
+
+export function isBrandHidden(brand: string): boolean {
+  return hasBrandFilter(getSetting(KEYS.filters), brand);
+}
+
+/** Toggle a pure brand exclusion filter; returns true when added and false when removed. */
+export function toggleHideBrand(brand: string): boolean {
+  const cur = getSetting(KEYS.filters);
+  if (hasBrandFilter(cur, brand)) {
+    const next = removeBrandFilter(cur, brand);
+    if (next.length !== cur.length) {
+      setSetting(KEYS.filters, next);
+    }
+    return false;
+  }
+  const next = addBrandFilter(cur, brand);
+  if (next.length !== cur.length) {
+    setSetting(KEYS.filters, next);
+  }
+  return true;
 }
 
 /** Open catalog lots (recomputed only when the catalog or 30 s clock changes, not on filter edits). */

@@ -52,6 +52,7 @@ import {
   filteredOnly,
   filteredRuleId,
   highlight,
+  isBrandHidden,
   isLotHidden,
   modal,
   modalActions,
@@ -60,6 +61,7 @@ import {
   setView,
   storedView,
   toggleHide,
+  toggleHideBrand,
   toggleHideItemType,
 } from './state';
 import { WatchButton } from './WatchButton';
@@ -218,6 +220,22 @@ function LotContent({
     });
   };
 
+  const handleHideBrand = (b: string) => {
+    const clean = b.trim();
+    if (!clean) {
+      return;
+    }
+    batch(() => {
+      const hiddenBrand = toggleHideBrand(clean);
+      if (hiddenBrand) {
+        toast('info', `Filtered brand “${clean}”`);
+        advanceOrClose();
+      } else {
+        toast('info', `Restored brand “${clean}”`);
+      }
+    });
+  };
+
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'w' && canWatch(lot)) {
       e.preventDefault();
@@ -321,7 +339,25 @@ function LotContent({
         />
 
         <div class="modal-info">
-          <BrandModel brand={brand} model={model} />
+          <BrandModel
+            brand={brand}
+            model={model}
+            brandAction={b => {
+              const filtered = isBrandHidden(b);
+              return (
+                <button
+                  type="button"
+                  class="icon-btn brand-filter-btn"
+                  title={filtered ? `Remove brand filter: ${b}` : `Filter brand: ${b}`}
+                  aria-label={filtered ? `Remove brand filter: ${b}` : `Filter brand: ${b}`}
+                  aria-pressed={filtered}
+                  onClick={() => handleHideBrand(b)}
+                >
+                  <Icon name={filtered ? 'visibility' : 'visibilityOff'} size={14} />
+                </button>
+              );
+            }}
+          />
           <div class="card-meta">
             <LocationText row={row} />
             <span title={conditions.get(lot.condition.value)?.description}>
