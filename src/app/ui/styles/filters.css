@@ -44,6 +44,39 @@
   border-top: 1px solid var(--line);
 }
 
+/* Full-page /filters shell */
+.fm-page {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.fm-topbar-right {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.fm-page-split {
+  grid-template-columns: clamp(320px, 32vw, 440px) minmax(0, 1fr);
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  background: var(--paper);
+  border-inline: 1px solid var(--line);
+}
+
+.fm-page .fm-detail-pane {
+  padding: 20px 28px 40px;
+}
+
+.fm-page .fm-inspector {
+  max-width: 960px;
+}
+
 /* Modal shell (follows CategoryEditor full master-detail proportions) */
 .fm-modal {
   display: flex;
@@ -584,6 +617,15 @@
 }
 
 @media (max-width: 900px) {
+  .fm-page-split {
+    border-inline: 0;
+  }
+
+  .fm-topbar-right {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
   .fm-modal {
     height: 100%;
     max-width: none;
@@ -599,7 +641,8 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .fm-detail-pane {
+  .fm-detail-pane,
+  .fm-page .fm-detail-pane {
     padding: 14px;
   }
 

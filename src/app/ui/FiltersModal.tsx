@@ -31,6 +31,8 @@ import {
   draftToRule,
   EMPTY_DRAFT,
   filterAndSortRules,
+  FILTERS_PAGE_PATH,
+  filtersPageHref,
   isDraftDirty,
   matchingLotsForDraft,
   resolveInitialRule,
@@ -347,6 +349,7 @@ const PreviewLotsSection = memo(function PreviewLotsSection({
   details,
   now,
   onOpenLot,
+  onBeforeNavigate,
 }: {
   previewLots: readonly Lot[] | null;
   titlePattern: string;
@@ -355,7 +358,8 @@ const PreviewLotsSection = memo(function PreviewLotsSection({
   siteLabels: ReadonlyMap<string, string>;
   details: ItemDetails;
   now: number;
-  onOpenLot: (lot: Lot) => void;
+  onOpenLot?: ((lot: Lot) => void) | undefined;
+  onBeforeNavigate?: (() => void) | undefined;
 }) {
   const [previewLimit, setPreviewLimit] = useState(PREVIEW_PAGE_SIZE);
   useEffect(() => {
@@ -394,13 +398,25 @@ const PreviewLotsSection = memo(function PreviewLotsSection({
                   <span class="fm-thumb fm-noimg" aria-hidden="true" />
                 )}
                 <div class="fm-lot-main">
-                  <a
-                    class="fm-lot-title"
-                    href={lotHref(lot.auction_period, lot.id)}
-                    onClick={openHandler(() => onOpenLot(lot))}
-                  >
-                    <HighlightedTitle title={lot.title} pattern={titlePattern} />
-                  </a>
+                  {onOpenLot ? (
+                    <a
+                      class="fm-lot-title"
+                      href={lotHref(lot.auction_period, lot.id)}
+                      onClick={openHandler(() => onOpenLot(lot))}
+                    >
+                      <HighlightedTitle title={lot.title} pattern={titlePattern} />
+                    </a>
+                  ) : (
+                    <a
+                      class="fm-lot-title"
+                      href={`/?lot=${lot.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={onBeforeNavigate}
+                    >
+                      <HighlightedTitle title={lot.title} pattern={titlePattern} />
+                    </a>
+                  )}
                   <div class="fm-lot-meta">
                     <span class="fm-price">{format.dollars(lot.current_price)}</span>
                     {lot.estimated_retail_price > 0 && (
@@ -446,7 +462,8 @@ const PreviewLotsSection = memo(function PreviewLotsSection({
   );
 });
 
-interface Props {
+interface WorkspaceProps {
+  mode: 'modal' | 'page';
   openLots: Lot[];
   siteLabels?: ReadonlyMap<string, string> | undefined;
   filterIndex?: FilterTargetIndex | undefined;
@@ -455,11 +472,22 @@ interface Props {
   initialRuleId?: string | undefined;
   createNew?: boolean | undefined;
   initialLot?: Lot | undefined;
+  onClose?: (() => void) | undefined;
+  onSelectionChange?:
+    | ((state: { ruleId: string | null; createNew: boolean; lotId: number | null }) => void)
+    | undefined;
+}
+
+interface Props extends Omit<WorkspaceProps, 'mode' | 'onClose' | 'onSelectionChange'> {
   onClose: () => void;
 }
 
-/** Unified multi-property exclusion filter manager modal. */
-export function FiltersModal({
+/**
+ * Shared master-detail filter management workspace, rendered as either a modal or the /filters
+ * page.
+ */
+export function FiltersWorkspace({
+  mode,
   openLots,
   siteLabels: propSiteLabels,
   filterIndex,
@@ -469,7 +497,8 @@ export function FiltersModal({
   createNew,
   initialLot,
   onClose,
-}: Props) {
+  onSelectionChange,
+}: WorkspaceProps) {
   const [rules, setRules] = useSetting(KEYS.filters);
   const [filterOn, setFilterOn] = useSetting(KEYS.filterOn);
   const [removeFiltered, setRemoveFiltered] = useSetting(KEYS.removeFiltered);
@@ -556,6 +585,14 @@ export function FiltersModal({
     [persistExistingRule],
   );
 
+  useEffect(() => {
+    if (mode !== 'page') {
+      return;
+    }
+    window.addEventListener('pagehide', flushAutoSave);
+    return () => window.removeEventListener('pagehide', flushAutoSave);
+  }, [mode, flushAutoSave]);
+
   useEffect(
     () => () => {
       clearTimeout(previewTimer.current);
@@ -603,6 +640,14 @@ export function FiltersModal({
       setSetting(KEYS.lastFilter, selectedRule.id);
     }
   }, [selectedRule?.id]);
+
+  useEffect(() => {
+    onSelectionChange?.({
+      ruleId: selectedRule?.id ?? null,
+      createNew: isNew && !sourceLot,
+      lotId: sourceLot?.id ?? null,
+    });
+  }, [onSelectionChange, selectedRule?.id, isNew, sourceLot]);
 
   const suggestionIndex = useMemo(
     () => buildFilterSuggestionIndex(openLots, customCategories, details, siteLabels),
@@ -748,14 +793,14 @@ export function FiltersModal({
 
   const handleClose = useCallback(() => {
     flushAutoSave();
-    onClose();
+    onClose?.();
   }, [flushAutoSave, onClose]);
 
   const handleOpenPreviewLot = useCallback(
     (lot: Lot) => {
       flushAutoSave();
       batch(() => {
-        onClose();
+        onClose?.();
         openLot(lot);
       });
     },
@@ -870,46 +915,431 @@ export function FiltersModal({
     modelBadge = `Scoped to ${draft.brand.trim()}`;
   }
 
+  const fullPageHref = filtersPageHref({
+    ruleId: selectedRule?.id,
+    createNew: isNew && !sourceLot,
+    lotId: sourceLot?.id,
+  });
+
+  const controls = (
+    <>
+      <label class="switch-row fm-head-switch" title="Apply filters to the catalog">
+        <span>Apply</span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={filterOn}
+          onChange={e => setFilterOn(e.currentTarget.checked)}
+        />
+      </label>
+      <label class="switch-row fm-head-switch" title="Remove filtered lots instead of dimming">
+        <span>Remove</span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={removeFiltered}
+          onChange={e => setRemoveFiltered(e.currentTarget.checked)}
+        />
+      </label>
+      <button
+        type="button"
+        class="btn btn-small"
+        onClick={() => selectRule(null)}
+        aria-pressed={isNew && !sourceLot}
+      >
+        <Icon name="add" size={16} /> New filter
+      </button>
+    </>
+  );
+
+  const countBadge = (
+    <span class="cat-badge">
+      {format.plural(rules.length, 'rule')} · {format.plural(matchedTotal, 'open lot')}
+    </span>
+  );
+
+  const splitContent = (
+    <>
+      <RuleListPane
+        entries={entries}
+        selectedId={selectedRule?.id ?? null}
+        onSelect={selectRule}
+        onDelete={deleteRule}
+      />
+
+      <section class="fm-detail-pane" aria-label="Filter editor and preview">
+        <div class="fm-inspector">
+          <div class="fm-inspector-head">
+            <div class="fm-rule-chips fm-detail-expr">
+              {isNew && <span class="cat-badge">New filter</span>}
+              <PropChips props={activeDraftProps} />
+            </div>
+            <div class="fm-inspector-actions">
+              {canGeneralizeBrandModel && pureLotIdentity && (
+                <button
+                  type="button"
+                  class="btn btn-outline btn-small"
+                  onClick={() => {
+                    const next = {
+                      ...EMPTY_DRAFT,
+                      brand: pureLotIdentity.brand?.trim() ?? '',
+                      model: pureLotIdentity.model?.trim() ?? '',
+                    };
+                    commitDraftImmediate(next);
+                    if (selectedRule) {
+                      cancelAutoSave();
+                      if (persistExistingRule(selectedRule.id, next)) {
+                        setJustSaved(true);
+                      }
+                    }
+                  }}
+                >
+                  Generalize to Brand + Model
+                </button>
+              )}
+              {selectedRule && (
+                <>
+                  {mode === 'page' ? (
+                    <a
+                      class="btn btn-outline btn-small"
+                      href={`/?filtered=1&filteredRule=${encodeURIComponent(selectedRule.id)}`}
+                      onClick={flushAutoSave}
+                    >
+                      View in catalog
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-small"
+                      onClick={() => {
+                        flushAutoSave();
+                        batch(() => {
+                          openFilteredRule(selectedRule.id);
+                          onClose?.();
+                        });
+                      }}
+                    >
+                      View in catalog
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-small fm-btn-danger"
+                    onClick={() => deleteRule(selectedRule)}
+                  >
+                    <Icon name="delete" size={15} /> Delete
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {sourceLot && sourceSeed && (
+            <div class="fm-seed-box">
+              <p class="small">
+                <strong>From Lot #{sourceLot.id}:</strong> toggle properties from this lot to
+                combine them:
+              </p>
+              <div class="fm-pills">
+                {(
+                  [
+                    ['brand', 'brand', sourceSeed.brand],
+                    ['model', 'model', sourceSeed.model],
+                    ['itemType', 'type', sourceSeed.itemType],
+                    ['condition', 'cond', sourceSeed.condition],
+                    ['category', 'cat', sourceSeed.category],
+                    ['location', 'loc', sourceSeed.location],
+                    ['lotId', 'id', sourceSeed.lotId],
+                  ] as const
+                )
+                  .filter(([, , val]) => Boolean(val))
+                  .map(([key, label, val]) => {
+                    const pressed =
+                      key === 'lotId'
+                        ? draft.lotId.trim() === val
+                        : normFilterValue(draft[key]) === normFilterValue(val);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        class="fm-pill"
+                        aria-pressed={pressed}
+                        onClick={() => toggleSeed(key)}
+                      >
+                        {label}: {val}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
+          <form
+            class="fm-editor-box"
+            onSubmit={e => {
+              e.preventDefault();
+              saveNewDraft();
+            }}
+          >
+            <p class="muted small">
+              A lot matches when <strong>every</strong> filled property matches (AND). Leave fields
+              blank to ignore them.
+            </p>
+
+            <div class="fm-fields-grid">
+              <label class="field fm-span-2">
+                <span class="fm-field-top">
+                  <span>Title regex</span>
+                  <span class={`fm-field-tag ${draft.title.trim() ? 'on' : ''}`}>
+                    {draft.title.trim() ? 'Active' : 'whole-word, case-insensitive'}
+                  </span>
+                </span>
+                <input
+                  type="text"
+                  class={`fm-mono-input ${titleInvalid ? 'has-error' : ''}`}
+                  placeholder='e.g. batter(y|ies) or 42[\s"-]*in'
+                  spellcheck={false}
+                  autocomplete="off"
+                  value={draft.title}
+                  onInput={e => updateField('title', e.currentTarget.value)}
+                  onBlur={flushAutoSave}
+                />
+              </label>
+
+              <label class="field fm-span-2">
+                <span class="fm-field-top">
+                  <span>Description regex</span>
+                  <span class={`fm-field-tag ${draft.description.trim() ? 'on' : ''}`}>
+                    {draft.description.trim() ? 'Active' : 'whole-word, case-insensitive'}
+                  </span>
+                </span>
+                <input
+                  type="text"
+                  class={`fm-mono-input ${descInvalid ? 'has-error' : ''}`}
+                  placeholder="e.g. missing\s+parts|for\s+parts"
+                  spellcheck={false}
+                  autocomplete="off"
+                  value={draft.description}
+                  onInput={e => updateField('description', e.currentTarget.value)}
+                  onBlur={flushAutoSave}
+                />
+              </label>
+
+              <label class="field">
+                <span class="fm-field-top">
+                  <span>Brand</span>
+                  <span class={`fm-field-tag ${draft.brand.trim() ? 'on' : ''}`}>
+                    {draft.brand.trim() ? 'Active' : 'Exact, case-insensitive'}
+                  </span>
+                </span>
+                <input
+                  type="text"
+                  list="fm-brand-options"
+                  placeholder="e.g. Samsung"
+                  autocomplete="off"
+                  value={draft.brand}
+                  onInput={e => updateField('brand', e.currentTarget.value)}
+                  onBlur={flushAutoSave}
+                />
+              </label>
+
+              <label class="field">
+                <span class="fm-field-top">
+                  <span>Model</span>
+                  <span class={`fm-field-tag ${draft.model.trim() ? 'on' : ''}`}>{modelBadge}</span>
+                </span>
+                <input
+                  type="text"
+                  class="fm-mono-input"
+                  list="fm-model-options"
+                  placeholder="e.g. DCD771C2"
+                  autocomplete="off"
+                  value={draft.model}
+                  onInput={e => updateField('model', e.currentTarget.value)}
+                  onBlur={flushAutoSave}
+                />
+              </label>
+
+              <label class="field">
+                <span class="fm-field-top">
+                  <span>Item type</span>
+                  <span class={`fm-field-tag ${draft.itemType.trim() ? 'on' : ''}`}>
+                    {draft.itemType.trim() ? 'Active' : 'Exact, case-insensitive'}
+                  </span>
+                </span>
+                <input
+                  type="text"
+                  list="fm-type-options"
+                  placeholder="e.g. phone case"
+                  autocomplete="off"
+                  value={draft.itemType}
+                  onInput={e => updateField('itemType', e.currentTarget.value)}
+                  onBlur={flushAutoSave}
+                />
+              </label>
+
+              <label class="field">
+                <span class="fm-field-top">
+                  <span>Category</span>
+                  <span class={`fm-field-tag ${draft.category.trim() ? 'on' : ''}`}>
+                    {draft.category.trim() ? 'Active' : 'Site or custom'}
+                  </span>
+                </span>
+                <input
+                  type="text"
+                  list="fm-category-options"
+                  placeholder="e.g. Tools & Hardware"
+                  autocomplete="off"
+                  value={draft.category}
+                  onInput={e => updateField('category', e.currentTarget.value)}
+                  onBlur={flushAutoSave}
+                />
+              </label>
+
+              <label class="field">
+                <span class="fm-field-top">
+                  <span>Condition</span>
+                  <span class={`fm-field-tag ${draft.condition.trim() ? 'on' : ''}`}>
+                    {draft.condition.trim() ? 'Active' : 'Any'}
+                  </span>
+                </span>
+                <select
+                  value={draft.condition}
+                  onChange={e => updateField('condition', e.currentTarget.value, true)}
+                >
+                  <option value="">Any condition</option>
+                  {conditionOptions.map(c => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="fm-field-top">
+                  <span>Location</span>
+                  <span class={`fm-field-tag ${draft.location.trim() ? 'on' : ''}`}>
+                    {draft.location.trim() ? 'Active' : 'Any'}
+                  </span>
+                </span>
+                <select
+                  value={draft.location}
+                  onChange={e => updateField('location', e.currentTarget.value, true)}
+                >
+                  <option value="">Any location</option>
+                  {locationOptions.map(l => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label class="field fm-span-2">
+                <span class="fm-field-top">
+                  <span>Lot ID</span>
+                  <span class={`fm-field-tag ${draft.lotId.trim() ? 'on' : ''}`}>
+                    {draft.lotId.trim() ? 'Active' : 'Used by Hide button'}
+                  </span>
+                </span>
+                <input
+                  type="text"
+                  class={`fm-mono-input ${lotIdInvalid ? 'has-error' : ''}`}
+                  inputMode="numeric"
+                  placeholder="e.g. 482910"
+                  autocomplete="off"
+                  value={draft.lotId}
+                  onInput={e => updateField('lotId', e.currentTarget.value)}
+                  onBlur={flushAutoSave}
+                />
+              </label>
+            </div>
+
+            <div class="fm-editor-footer">
+              {statusLine}
+              <div class="fm-inspector-actions">{footerActions}</div>
+            </div>
+          </form>
+
+          <PreviewLotsSection
+            previewLots={previewLots}
+            titlePattern={previewDraft.title}
+            hasAnyProp={activeDraftProps.length > 0}
+            customCategories={customCategories}
+            siteLabels={siteLabels}
+            details={details}
+            now={now}
+            onOpenLot={mode === 'modal' ? handleOpenPreviewLot : undefined}
+            onBeforeNavigate={mode === 'page' ? flushAutoSave : undefined}
+          />
+        </div>
+      </section>
+    </>
+  );
+
+  const datalists = (
+    <>
+      <StaticDatalists
+        brands={suggestionIndex.brands}
+        itemTypes={suggestionIndex.itemTypes}
+        categories={suggestionIndex.categories}
+      />
+      <ModelDatalist models={modelSuggestions} />
+    </>
+  );
+
+  if (mode === 'page') {
+    return (
+      <div class="fm-page">
+        <header class="topbar">
+          <a class="brand" href="/" onClick={flushAutoSave}>
+            TL <span>Catalog</span>
+          </a>
+          <nav class="topbar-nav" aria-label="Pages">
+            <a class="topbar-link" href="/" onClick={flushAutoSave}>
+              Open
+            </a>
+            <a class="topbar-link" href="/closed" onClick={flushAutoSave}>
+              Closed
+            </a>
+            <a class="topbar-link" href="/brands" onClick={flushAutoSave}>
+              Brands
+            </a>
+            <a class="topbar-link on" href={FILTERS_PAGE_PATH} aria-current="page">
+              Filters
+            </a>
+          </nav>
+          <div class="fm-topbar-right">
+            {countBadge}
+            {controls}
+          </div>
+        </header>
+        <main class="fm-split fm-page-split">{splitContent}</main>
+        {datalists}
+      </div>
+    );
+  }
+
   return (
     <Dialog onClose={handleClose} aria-labelledby="filters-modal-title">
       <div class="modal fm-modal" tabIndex={-1}>
         <div class="fm-head">
           <div class="fm-head-left">
             <h2 id="filters-modal-title">Filters</h2>
-            <span class="cat-badge">
-              {format.plural(rules.length, 'rule')} · {format.plural(matchedTotal, 'open lot')}
-            </span>
+            {countBadge}
           </div>
           <div class="fm-head-right">
-            <label class="switch-row fm-head-switch" title="Apply filters to the catalog">
-              <span>Apply</span>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={filterOn}
-                onChange={e => setFilterOn(e.currentTarget.checked)}
-              />
-            </label>
-            <label
-              class="switch-row fm-head-switch"
-              title="Remove filtered lots instead of dimming"
+            {controls}
+            <a
+              class="icon-btn"
+              href={fullPageHref}
+              title="Open full page"
+              aria-label="Open filters in full page"
+              onClick={flushAutoSave}
             >
-              <span>Remove</span>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={removeFiltered}
-                onChange={e => setRemoveFiltered(e.currentTarget.checked)}
-              />
-            </label>
-            <button
-              type="button"
-              class="btn btn-small"
-              onClick={() => selectRule(null)}
-              aria-pressed={isNew && !sourceLot}
-            >
-              <Icon name="add" size={16} /> New filter
-            </button>
+              <Icon name="open" size={18} />
+            </a>
             <button
               type="button"
               class="icon-btn"
@@ -922,322 +1352,14 @@ export function FiltersModal({
           </div>
         </div>
 
-        <div class="fm-split">
-          <RuleListPane
-            entries={entries}
-            selectedId={selectedRule?.id ?? null}
-            onSelect={selectRule}
-            onDelete={deleteRule}
-          />
-
-          <section class="fm-detail-pane" aria-label="Filter editor and preview">
-            <div class="fm-inspector">
-              <div class="fm-inspector-head">
-                <div class="fm-rule-chips fm-detail-expr">
-                  {isNew && <span class="cat-badge">New filter</span>}
-                  <PropChips props={activeDraftProps} />
-                </div>
-                <div class="fm-inspector-actions">
-                  {canGeneralizeBrandModel && pureLotIdentity && (
-                    <button
-                      type="button"
-                      class="btn btn-outline btn-small"
-                      onClick={() => {
-                        const next = {
-                          ...EMPTY_DRAFT,
-                          brand: pureLotIdentity.brand?.trim() ?? '',
-                          model: pureLotIdentity.model?.trim() ?? '',
-                        };
-                        commitDraftImmediate(next);
-                        if (selectedRule) {
-                          cancelAutoSave();
-                          if (persistExistingRule(selectedRule.id, next)) {
-                            setJustSaved(true);
-                          }
-                        }
-                      }}
-                    >
-                      Generalize to Brand + Model
-                    </button>
-                  )}
-                  {selectedRule && (
-                    <>
-                      <button
-                        type="button"
-                        class="btn btn-outline btn-small"
-                        onClick={() => {
-                          flushAutoSave();
-                          batch(() => {
-                            openFilteredRule(selectedRule.id);
-                            onClose();
-                          });
-                        }}
-                      >
-                        View in catalog
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-outline btn-small fm-btn-danger"
-                        onClick={() => deleteRule(selectedRule)}
-                      >
-                        <Icon name="delete" size={15} /> Delete
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {sourceLot && sourceSeed && (
-                <div class="fm-seed-box">
-                  <p class="small">
-                    <strong>From Lot #{sourceLot.id}:</strong> toggle properties from this lot to
-                    combine them:
-                  </p>
-                  <div class="fm-pills">
-                    {(
-                      [
-                        ['brand', 'brand', sourceSeed.brand],
-                        ['model', 'model', sourceSeed.model],
-                        ['itemType', 'type', sourceSeed.itemType],
-                        ['condition', 'cond', sourceSeed.condition],
-                        ['category', 'cat', sourceSeed.category],
-                        ['location', 'loc', sourceSeed.location],
-                        ['lotId', 'id', sourceSeed.lotId],
-                      ] as const
-                    )
-                      .filter(([, , val]) => Boolean(val))
-                      .map(([key, label, val]) => {
-                        const pressed =
-                          key === 'lotId'
-                            ? draft.lotId.trim() === val
-                            : normFilterValue(draft[key]) === normFilterValue(val);
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            class="fm-pill"
-                            aria-pressed={pressed}
-                            onClick={() => toggleSeed(key)}
-                          >
-                            {label}: {val}
-                          </button>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
-
-              <form
-                class="fm-editor-box"
-                onSubmit={e => {
-                  e.preventDefault();
-                  saveNewDraft();
-                }}
-              >
-                <p class="muted small">
-                  A lot matches when <strong>every</strong> filled property matches (AND). Leave
-                  fields blank to ignore them.
-                </p>
-
-                <div class="fm-fields-grid">
-                  <label class="field fm-span-2">
-                    <span class="fm-field-top">
-                      <span>Title regex</span>
-                      <span class={`fm-field-tag ${draft.title.trim() ? 'on' : ''}`}>
-                        {draft.title.trim() ? 'Active' : 'whole-word, case-insensitive'}
-                      </span>
-                    </span>
-                    <input
-                      type="text"
-                      class={`fm-mono-input ${titleInvalid ? 'has-error' : ''}`}
-                      placeholder='e.g. batter(y|ies) or 42[\s"-]*in'
-                      spellcheck={false}
-                      autocomplete="off"
-                      value={draft.title}
-                      onInput={e => updateField('title', e.currentTarget.value)}
-                      onBlur={flushAutoSave}
-                    />
-                  </label>
-
-                  <label class="field fm-span-2">
-                    <span class="fm-field-top">
-                      <span>Description regex</span>
-                      <span class={`fm-field-tag ${draft.description.trim() ? 'on' : ''}`}>
-                        {draft.description.trim() ? 'Active' : 'whole-word, case-insensitive'}
-                      </span>
-                    </span>
-                    <input
-                      type="text"
-                      class={`fm-mono-input ${descInvalid ? 'has-error' : ''}`}
-                      placeholder="e.g. missing\s+parts|for\s+parts"
-                      spellcheck={false}
-                      autocomplete="off"
-                      value={draft.description}
-                      onInput={e => updateField('description', e.currentTarget.value)}
-                      onBlur={flushAutoSave}
-                    />
-                  </label>
-
-                  <label class="field">
-                    <span class="fm-field-top">
-                      <span>Brand</span>
-                      <span class={`fm-field-tag ${draft.brand.trim() ? 'on' : ''}`}>
-                        {draft.brand.trim() ? 'Active' : 'Exact, case-insensitive'}
-                      </span>
-                    </span>
-                    <input
-                      type="text"
-                      list="fm-brand-options"
-                      placeholder="e.g. Samsung"
-                      autocomplete="off"
-                      value={draft.brand}
-                      onInput={e => updateField('brand', e.currentTarget.value)}
-                      onBlur={flushAutoSave}
-                    />
-                  </label>
-
-                  <label class="field">
-                    <span class="fm-field-top">
-                      <span>Model</span>
-                      <span class={`fm-field-tag ${draft.model.trim() ? 'on' : ''}`}>
-                        {modelBadge}
-                      </span>
-                    </span>
-                    <input
-                      type="text"
-                      class="fm-mono-input"
-                      list="fm-model-options"
-                      placeholder="e.g. DCD771C2"
-                      autocomplete="off"
-                      value={draft.model}
-                      onInput={e => updateField('model', e.currentTarget.value)}
-                      onBlur={flushAutoSave}
-                    />
-                  </label>
-
-                  <label class="field">
-                    <span class="fm-field-top">
-                      <span>Item type</span>
-                      <span class={`fm-field-tag ${draft.itemType.trim() ? 'on' : ''}`}>
-                        {draft.itemType.trim() ? 'Active' : 'Exact, case-insensitive'}
-                      </span>
-                    </span>
-                    <input
-                      type="text"
-                      list="fm-type-options"
-                      placeholder="e.g. phone case"
-                      autocomplete="off"
-                      value={draft.itemType}
-                      onInput={e => updateField('itemType', e.currentTarget.value)}
-                      onBlur={flushAutoSave}
-                    />
-                  </label>
-
-                  <label class="field">
-                    <span class="fm-field-top">
-                      <span>Category</span>
-                      <span class={`fm-field-tag ${draft.category.trim() ? 'on' : ''}`}>
-                        {draft.category.trim() ? 'Active' : 'Site or custom'}
-                      </span>
-                    </span>
-                    <input
-                      type="text"
-                      list="fm-category-options"
-                      placeholder="e.g. Tools & Hardware"
-                      autocomplete="off"
-                      value={draft.category}
-                      onInput={e => updateField('category', e.currentTarget.value)}
-                      onBlur={flushAutoSave}
-                    />
-                  </label>
-
-                  <label class="field">
-                    <span class="fm-field-top">
-                      <span>Condition</span>
-                      <span class={`fm-field-tag ${draft.condition.trim() ? 'on' : ''}`}>
-                        {draft.condition.trim() ? 'Active' : 'Any'}
-                      </span>
-                    </span>
-                    <select
-                      value={draft.condition}
-                      onChange={e => updateField('condition', e.currentTarget.value, true)}
-                    >
-                      <option value="">Any condition</option>
-                      {conditionOptions.map(c => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label class="field">
-                    <span class="fm-field-top">
-                      <span>Location</span>
-                      <span class={`fm-field-tag ${draft.location.trim() ? 'on' : ''}`}>
-                        {draft.location.trim() ? 'Active' : 'Any'}
-                      </span>
-                    </span>
-                    <select
-                      value={draft.location}
-                      onChange={e => updateField('location', e.currentTarget.value, true)}
-                    >
-                      <option value="">Any location</option>
-                      {locationOptions.map(l => (
-                        <option key={l} value={l}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label class="field fm-span-2">
-                    <span class="fm-field-top">
-                      <span>Lot ID</span>
-                      <span class={`fm-field-tag ${draft.lotId.trim() ? 'on' : ''}`}>
-                        {draft.lotId.trim() ? 'Active' : 'Used by Hide button'}
-                      </span>
-                    </span>
-                    <input
-                      type="text"
-                      class={`fm-mono-input ${lotIdInvalid ? 'has-error' : ''}`}
-                      inputMode="numeric"
-                      placeholder="e.g. 482910"
-                      autocomplete="off"
-                      value={draft.lotId}
-                      onInput={e => updateField('lotId', e.currentTarget.value)}
-                      onBlur={flushAutoSave}
-                    />
-                  </label>
-                </div>
-
-                <div class="fm-editor-footer">
-                  {statusLine}
-                  <div class="fm-inspector-actions">{footerActions}</div>
-                </div>
-              </form>
-
-              <PreviewLotsSection
-                previewLots={previewLots}
-                titlePattern={previewDraft.title}
-                hasAnyProp={activeDraftProps.length > 0}
-                customCategories={customCategories}
-                siteLabels={siteLabels}
-                details={details}
-                now={now}
-                onOpenLot={handleOpenPreviewLot}
-              />
-            </div>
-          </section>
-        </div>
-
-        <StaticDatalists
-          brands={suggestionIndex.brands}
-          itemTypes={suggestionIndex.itemTypes}
-          categories={suggestionIndex.categories}
-        />
-        <ModelDatalist models={modelSuggestions} />
+        <div class="fm-split">{splitContent}</div>
+        {datalists}
       </div>
     </Dialog>
   );
+}
+
+/** Unified multi-property exclusion filter manager modal. */
+export function FiltersModal(props: Props) {
+  return <FiltersWorkspace {...props} mode="modal" />;
 }

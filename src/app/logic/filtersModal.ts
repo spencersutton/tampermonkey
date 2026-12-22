@@ -24,6 +24,74 @@ import { categoryOf, categoryPath, siteCategoryLabels } from './categoryTree';
 import { itemIdentity } from './lotDetails';
 import { buildLotFilterIndex } from './rows';
 
+export const FILTERS_PAGE_PATH = '/filters';
+
+export const isFiltersPagePath = (pathname: string): boolean => /^\/filters\/?$/.test(pathname);
+
+/** Build a `/filters` URL targeting a specific rule, new-rule mode, or seed lot. */
+export function filtersPageHref(opts?: {
+  ruleId?: string | null | undefined;
+  createNew?: boolean | undefined;
+  lotId?: number | null | undefined;
+}): string {
+  const q = new URLSearchParams();
+  if (opts?.lotId != null && Number.isSafeInteger(opts.lotId) && opts.lotId > 0) {
+    q.set('lot', String(opts.lotId));
+  } else if (opts?.createNew) {
+    q.set('new', '1');
+  } else if (opts?.ruleId) {
+    q.set('rule', opts.ruleId);
+  }
+  const qs = q.toString();
+  return qs ? `${FILTERS_PAGE_PATH}?${qs}` : FILTERS_PAGE_PATH;
+}
+
+/** Parse query parameters from a `/filters` URL. */
+export function parseFiltersPageUrl(search: string): {
+  initialRuleId?: string;
+  createNew?: boolean;
+  initialLotId?: number;
+} {
+  const q = new URLSearchParams(search);
+  const rawLot = q.get('lot')?.trim() ?? '';
+  if (/^\d+$/.test(rawLot)) {
+    const lotId = Number(rawLot);
+    if (Number.isSafeInteger(lotId) && lotId > 0) {
+      return { initialLotId: lotId };
+    }
+  }
+  const rawNew = q.get('new');
+  if (rawNew !== null && rawNew !== '0' && rawNew !== 'false') {
+    return { createNew: true };
+  }
+  const ruleId = q.get('rule')?.trim();
+  if (ruleId) {
+    return { initialRuleId: ruleId };
+  }
+  return {};
+}
+
+/** Per-rule open-lot match counts and unique matched open-lot total using a precomputed index. */
+export function countFilterMatches(
+  index: FilterTargetIndex,
+  rules: readonly FilterRule[],
+): { matchCounts: Map<string, number>; matchedTotal: number } {
+  const matchCounts = new Map<string, number>();
+  const matched = new Uint8Array(index.targets.length);
+  let matchedTotal = 0;
+  for (const rule of rules) {
+    const hits = index.targets.length > 0 ? matchingTargetIndices(index, rule) : [];
+    matchCounts.set(rule.id, hits.length);
+    for (const idx of hits) {
+      if (matched[idx] === 0) {
+        matched[idx] = 1;
+        matchedTotal++;
+      }
+    }
+  }
+  return { matchCounts, matchedTotal };
+}
+
 export type RuleCategoryFilter =
   | 'all'
   | 'multi'

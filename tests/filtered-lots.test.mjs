@@ -1600,3 +1600,186 @@ test('FiltersModal auto-saves edits to existing filters without a Save changes b
     undefined,
   );
 });
+
+test('filtersPage helpers parse/build /filters URLs and count rule matches', async () => {
+  const { countFilterMatches, filtersPageHref, isFiltersPagePath, parseFiltersPageUrl } =
+    await vite.ssrLoadModule('/src/app/logic/filtersModal.ts');
+  const { buildLotFilterIndex } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
+
+  assert.equal(isFiltersPagePath('/filters'), true);
+  assert.equal(isFiltersPagePath('/filters/'), true);
+  assert.equal(isFiltersPagePath('/filters/other'), false);
+
+  assert.equal(filtersPageHref(), '/filters');
+  assert.equal(filtersPageHref({ ruleId: 'r-saw' }), '/filters?rule=r-saw');
+  assert.equal(filtersPageHref({ createNew: true }), '/filters?new=1');
+  assert.equal(filtersPageHref({ lotId: 42 }), '/filters?lot=42');
+
+  assert.deepEqual(parseFiltersPageUrl(''), {});
+  assert.deepEqual(parseFiltersPageUrl('?rule=r-saw'), { initialRuleId: 'r-saw' });
+  assert.deepEqual(parseFiltersPageUrl('?new=1'), { createNew: true });
+  assert.deepEqual(parseFiltersPageUrl('?lot=42'), { initialLotId: 42 });
+  assert.deepEqual(parseFiltersPageUrl('?lot=abc&rule=r-drill'), { initialRuleId: 'r-drill' });
+
+  const openList = [...lots.peek().values()].filter(l => l.id !== 4);
+  const index = buildLotFilterIndex(openList, []);
+  const rules = [
+    { id: 'r-drill', title: 'drill' },
+    { id: 'r-cordless', title: 'cordless' },
+    { id: 'r-saw', title: 'saw' },
+  ];
+  const { matchCounts, matchedTotal } = countFilterMatches(index, rules);
+  assert.equal(matchCounts.get('r-drill'), 1);
+  assert.equal(matchCounts.get('r-cordless'), 1);
+  assert.equal(matchCounts.get('r-saw'), 1);
+  assert.equal(matchedTotal, 2); // lot 1 matched by both r-drill and r-cordless is counted once
+});
+
+test('FiltersPage renders full-page workspace, syncs URL selection, and links to catalog views', async t => {
+  const { FiltersPage } = await vite.ssrLoadModule('/src/app/ui/FiltersPage.tsx');
+
+  class FakeNode {
+    childNodes = [];
+    parentNode = null;
+    attrs = new Map();
+    listeners = new Map();
+    className = '';
+    value = '';
+    checked = false;
+    onclick = null;
+    oninput = null;
+    onchange = null;
+    onblur = null;
+    onsubmit = null;
+    isConnected = true;
+    constructor(tag = '') {
+      this.tagName = tag.toUpperCase();
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null;
+    }
+    get firstElementChild() {
+      return this.childNodes.find(c => c.nodeType !== 3) ?? null;
+    }
+    get textContent() {
+      return this.childNodes.map(c => (c.nodeType === 3 ? c.data : c.textContent)).join('');
+    }
+    insertBefore(child, before) {
+      child.parentNode?.removeChild(child);
+      const i = before ? this.childNodes.indexOf(before) : -1;
+      this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, child);
+      child.parentNode = this;
+    }
+    removeChild(child) {
+      const i = this.childNodes.indexOf(child);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      child.parentNode = null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+      if (k === 'class') this.className = '';
+    }
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+    focus() {}
+    scrollIntoView() {}
+    matches() {
+      return false;
+    }
+    showPopover() {}
+    hidePopover() {}
+    querySelector() {
+      return null;
+    }
+  }
+
+  const findAll = (node, pred) => {
+    if (!node || node.nodeType === 3) return [];
+    return [...(pred(node) ? [node] : []), ...node.childNodes.flatMap(c => findAll(c, pred))];
+  };
+
+  const prevDoc = globalThis.document;
+  const prevHTMLElement = globalThis.HTMLElement;
+  const prevLocation = globalThis.location;
+  const prevHistory = globalThis.history;
+  const prevAdd = globalThis.window.addEventListener;
+  const prevRemove = globalThis.window.removeEventListener;
+  const prevDebounce = options.debounceRendering;
+  const replaced = [];
+  const makeEl = tag => new FakeNode(tag);
+  globalThis.HTMLElement = FakeNode;
+  globalThis.window.addEventListener = () => {};
+  globalThis.window.removeEventListener = () => {};
+  globalThis.document = {
+    activeElement: null,
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode(data) {
+      return { nodeType: 3, data: String(data), parentNode: null };
+    },
+  };
+  globalThis.location = { pathname: '/filters', search: '?rule=r-saw' };
+  globalThis.history = {
+    state: null,
+    replaceState(_state, _title, url) {
+      replaced.push(url);
+      const parsed = new URL(url, 'http://localhost');
+      globalThis.location = { pathname: parsed.pathname, search: parsed.search };
+    },
+  };
+  options.debounceRendering = fn => fn();
+
+  const root = new FakeNode('div');
+  t.after(() => {
+    mount(null, root);
+    globalThis.document = prevDoc;
+    globalThis.HTMLElement = prevHTMLElement;
+    globalThis.location = prevLocation;
+    globalThis.history = prevHistory;
+    globalThis.window.addEventListener = prevAdd;
+    globalThis.window.removeEventListener = prevRemove;
+    options.debounceRendering = prevDebounce;
+  });
+
+  mount(h(FiltersPage, {}), root);
+
+  // Renders full-page shell (no <dialog>) with active Filters nav link.
+  assert.equal(findAll(root, n => n.tagName === 'DIALOG').length, 0);
+  const navLinks = findAll(root, n => n.tagName === 'A' && n.className.includes('topbar-link'));
+  assert.deepEqual(
+    navLinks.map(a => [a.textContent.trim(), a.attrs.get('href'), a.attrs.get('aria-current')]),
+    [
+      ['Open', '/', undefined],
+      ['Closed', '/closed', undefined],
+      ['Brands', '/brands', undefined],
+      ['Filters', '/filters', 'page'],
+    ],
+  );
+
+  // Respects ?rule=r-saw and renders catalog links for "View in catalog" and matching preview lots.
+  const viewLink = findAll(
+    root,
+    n => n.tagName === 'A' && n.textContent.trim() === 'View in catalog',
+  )[0];
+  assert.equal(viewLink?.attrs.get('href'), '/?filtered=1&filteredRule=r-saw');
+  const lotLink = findAll(root, n => n.tagName === 'A' && n.className === 'fm-lot-title')[0];
+  assert.equal(lotLink?.attrs.get('href'), '/?lot=3');
+  assert.equal(lotLink?.attrs.get('target'), '_blank');
+
+  // Selecting another rule updates the URL query string via replaceState.
+  const drillBtn = findAll(
+    root,
+    n =>
+      n.tagName === 'BUTTON' && n.className === 'fm-item-select' && n.textContent.includes('drill'),
+  )[0];
+  drillBtn.listeners.get('click').call(drillBtn, { type: 'click' });
+  assert.equal(replaced.at(-1), '/filters?rule=r-drill');
+});

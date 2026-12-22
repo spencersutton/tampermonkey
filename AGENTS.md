@@ -148,7 +148,8 @@ committing.
   item-type hide button (`x`) toggle pure `lotId` (`lot:<id>`) and pure
   `itemType` (`type:<type>`) rules in `KEYS.filters`; all rules follow the same
   `filterOn` / `removeFiltered` logic. Management lives in `FiltersModal.tsx`
-  (logic in `src/app/logic/filtersModal.ts`).
+  (`FiltersWorkspace`, shared with the full-page `/filters` route in
+  `FiltersPage.tsx`; logic in `src/app/logic/filtersModal.ts`).
 - `bun scripts/query.ts` compares nonempty filter match sets across all rows
   in `all_lots_view` using the `filters` table.
 

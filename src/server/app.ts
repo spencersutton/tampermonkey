@@ -125,6 +125,8 @@ const PAGES: Record<string, string> = {
   '/closed/': 'index.html',
   '/brands': 'index.html',
   '/brands/': 'index.html',
+  '/filters': 'index.html',
+  '/filters/': 'index.html',
 };
 
 const CLOSED_SORT_LIST: readonly ClosedSort[] = [

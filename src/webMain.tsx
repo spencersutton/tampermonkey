@@ -5,6 +5,7 @@ import { render, type ComponentType } from 'preact';
 
 import './app/ui/app.css';
 import { isClosedBrowsePath } from './app/logic/closedBrowse';
+import { isFiltersPagePath } from './app/logic/filtersModal';
 import { fetchBrandRatings } from './app/server/api';
 import { appUnlocked, me, startAuth } from './app/server/auth';
 import { error, lots, setBrandRatings } from './app/server/catalog';
@@ -28,6 +29,7 @@ import { KEYS } from './shared/keys';
 
 const isClosedPage = isClosedBrowsePath(location.pathname);
 const isBrandsPage = /^\/brands\/?$/.test(location.pathname);
+const isFiltersPage = isFiltersPagePath(location.pathname);
 const routePage = signal<ComponentType | null>(null);
 
 void appUnlocked
@@ -46,6 +48,14 @@ if (isBrandsPage) {
   document.title = 'Closed Lots – TL Catalog';
   void import('./app/ui/ClosedBrowsePage').then(m => {
     routePage.value = m.ClosedBrowsePage;
+  });
+} else if (isFiltersPage) {
+  document.title = 'Filters – TL Catalog';
+  void import('./app/ui/FiltersPage').then(m => {
+    routePage.value = m.FiltersPage;
+  });
+  void appUnlocked.then(() => {
+    startCatalog();
   });
 } else {
   // A URL with parameters (/tlx?search=foo&sort=...) overrides the saved view, pages shown and open lot.
@@ -107,6 +117,12 @@ function Root() {
         <LoginDialog />
       </>
     );
+  }
+  if (isFiltersPage) {
+    if (!settingsLoaded.value) {
+      return <p class="muted lock-page">{error.value || 'Loading settings…'}</p>;
+    }
+    return Page ? <Page /> : <p class="muted lock-page">Loading…</p>;
   }
   if (!settingsLoaded.value) {
     return <p class="muted lock-page">{error.value || 'Loading settings…'}</p>;
