@@ -1,6 +1,6 @@
 ---
 name: item-type
-description: Suggest a better item type for a lot than the one the LLM labeller (Ministral) gave it. Use when the user gives a lot number, a lot title, or pasted lot text and asks for its item type, a better item type, or says the type is wrong.
+description: Suggest a better item type for a lot than the one the LLM labeller gave it. Use when the user gives a lot number, a lot title, or pasted lot text and asks for its item type, a better item type, or says the type is wrong.
 ---
 
 # Better item type for a lot
@@ -14,7 +14,7 @@ dialog. Answer with the type, not a process.
 Read the `PROMPT` constant in `src/server/itemtypes.ts`. It is the source of
 truth for what an item type looks like (lowercase, singular, generic, no
 brand/size/power source, part names for accessories, and so on). Follow it
-exactly; the goal is the name Ministral _should_ have given.
+exactly; the goal is the name the LLM labeller _should_ have given.
 
 ## 2. Gather the lot
 

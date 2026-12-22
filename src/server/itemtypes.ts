@@ -6,7 +6,7 @@ import { byCode } from '../shared/sortKey';
 // in a click.
 //
 // An LLM behind any OpenAI-compatible chat completions API names them (by
-// default Ministral 3 14B on nano-gpt.com). Types are stored by brand/model,
+// default DeepSeek V4.1 Flash on nano-gpt.com). Types are stored by brand/model,
 // with exact-title fallback when either identity is missing, so a relisted lot
 // costs nothing, and labelling runs in its own loop after each pull. Titles go
 // in batches from one site category at a time, alphabetically, with the types
@@ -20,7 +20,7 @@ import { USER_AGENT } from './site';
 import type { Store } from './store';
 
 export const DEFAULT_URL = 'https://nano-gpt.com/api/v1';
-export const DEFAULT_MODEL = 'mistralai/ministral-14b-instruct-2512';
+export const DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash';
 export const BATCH = 40; // titles per request
 export const VOCAB = 600; // types already in use sent with each request
 export const BATCH_WINDOW = Duration.from({ minutes: 15 }); // max wait before flushing a partial batch
