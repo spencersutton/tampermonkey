@@ -30,6 +30,7 @@ import {
   draftProps,
   draftToRule,
   EMPTY_DRAFT,
+  exactTitlePattern,
   filterAndSortRules,
   FILTERS_PAGE_PATH,
   filtersPageHref,
@@ -821,7 +822,10 @@ export function FiltersWorkspace({
     }
     const { brand, model } = itemIdentity(sourceLot, details);
     const cat = categoryOf(sourceLot, customCategories, siteLabels);
+    const titleText = sourceLot.title.trim();
     return {
+      title: exactTitlePattern(titleText),
+      titleText,
       brand: brand?.trim() ?? '',
       model: model?.trim() ?? '',
       itemType: sourceLot.itemType?.trim() ?? '',
@@ -832,7 +836,22 @@ export function FiltersWorkspace({
     };
   }, [sourceLot, details, customCategories, siteLabels]);
 
-  const toggleSeed = (key: keyof NonNullable<typeof sourceSeed>) => {
+  type SeedField =
+    | 'title'
+    | 'brand'
+    | 'model'
+    | 'itemType'
+    | 'condition'
+    | 'category'
+    | 'location'
+    | 'lotId';
+
+  const isSeedActive = (key: SeedField, val: string) =>
+    key === 'lotId' || key === 'title'
+      ? draft[key].trim() === val
+      : normFilterValue(draft[key]) === normFilterValue(val);
+
+  const toggleSeed = (key: SeedField) => {
     if (!sourceSeed) {
       return;
     }
@@ -840,10 +859,7 @@ export function FiltersWorkspace({
     if (!val) {
       return;
     }
-    const cur = draft[key];
-    const active =
-      key === 'lotId' ? cur.trim() === val : normFilterValue(cur) === normFilterValue(val);
-    updateField(key, active ? '' : val, true);
+    updateField(key, isSeedActive(key, val) ? '' : val, true);
   };
 
   const titleInvalid = Boolean(draft.title.trim() && !compileFilter(draft.title.trim()));
@@ -1044,33 +1060,28 @@ export function FiltersWorkspace({
               <div class="fm-pills">
                 {(
                   [
-                    ['brand', 'brand', sourceSeed.brand],
-                    ['model', 'model', sourceSeed.model],
-                    ['itemType', 'type', sourceSeed.itemType],
-                    ['condition', 'cond', sourceSeed.condition],
-                    ['category', 'cat', sourceSeed.category],
-                    ['location', 'loc', sourceSeed.location],
-                    ['lotId', 'id', sourceSeed.lotId],
+                    ['title', 'title', sourceSeed.title, sourceSeed.titleText],
+                    ['brand', 'brand', sourceSeed.brand, sourceSeed.brand],
+                    ['model', 'model', sourceSeed.model, sourceSeed.model],
+                    ['itemType', 'type', sourceSeed.itemType, sourceSeed.itemType],
+                    ['condition', 'cond', sourceSeed.condition, sourceSeed.condition],
+                    ['category', 'cat', sourceSeed.category, sourceSeed.category],
+                    ['location', 'loc', sourceSeed.location, sourceSeed.location],
+                    ['lotId', 'id', sourceSeed.lotId, sourceSeed.lotId],
                   ] as const
                 )
                   .filter(([, , val]) => Boolean(val))
-                  .map(([key, label, val]) => {
-                    const pressed =
-                      key === 'lotId'
-                        ? draft.lotId.trim() === val
-                        : normFilterValue(draft[key]) === normFilterValue(val);
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        class="fm-pill"
-                        aria-pressed={pressed}
-                        onClick={() => toggleSeed(key)}
-                      >
-                        {label}: {val}
-                      </button>
-                    );
-                  })}
+                  .map(([key, label, val, display]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      class="fm-pill"
+                      aria-pressed={isSeedActive(key, val)}
+                      onClick={() => toggleSeed(key)}
+                    >
+                      {label}: {display}
+                    </button>
+                  ))}
               </div>
             </div>
           )}

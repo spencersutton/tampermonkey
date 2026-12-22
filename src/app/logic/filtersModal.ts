@@ -173,6 +173,12 @@ export function resolveInitialRule(
   return rules[0] ?? null;
 }
 
+/** Escape regex metacharacters and anchor `title` for an exact title regex filter. */
+export function exactTitlePattern(title: string): string {
+  const clean = title.trim();
+  return clean ? `^${clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$` : '';
+}
+
 /** Seed a new draft from a lot (pre-selecting brand + model when known, else itemType, else lotId). */
 export function draftFromLot(
   lot: Lot,

@@ -417,6 +417,12 @@
   margin: 0;
 }
 
+.fm-seed-box .fm-pill {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 .fm-editor-box {
   display: flex;
   flex-direction: column;

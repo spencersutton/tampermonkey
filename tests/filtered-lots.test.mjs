@@ -1920,3 +1920,157 @@ test('FiltersPage renders full-page workspace, syncs URL selection, and links to
   drillBtn.listeners.get('click').call(drillBtn, { type: 'click' });
   assert.equal(replaced.at(-1), '/filters?rule=r-drill');
 });
+
+test('FiltersWorkspace lot seed box includes exact title pill and toggles escaped title regex', async t => {
+  const { FiltersWorkspace } = await vite.ssrLoadModule('/src/app/ui/FiltersModal.tsx');
+  const { exactTitlePattern } = await vite.ssrLoadModule('/src/app/logic/filtersModal.ts');
+  const { compileFilter } = await vite.ssrLoadModule('/src/shared/filters.ts');
+
+  const rawTitle = 'DeWalt 20V Drill (2-Pack) [New] $99.99 + Case';
+  const pattern = exactTitlePattern(rawTitle);
+  assert.equal(pattern, '^DeWalt 20V Drill \\(2-Pack\\) \\[New\\] \\$99\\.99 \\+ Case$');
+  const re = compileFilter(pattern);
+  assert.ok(re);
+  assert.equal(re.test(rawTitle), true);
+  assert.equal(re.test(rawTitle.toUpperCase()), true);
+  assert.equal(re.test(`${rawTitle} Extra`), false);
+  assert.equal(re.test(`Prefix ${rawTitle}`), false);
+  assert.equal(exactTitlePattern('   '), '');
+
+  const seedLot = lot(282287, rawTitle, {
+    brand: 'DeWalt',
+    model: 'DCD771',
+    itemType: 'drill',
+  });
+  const openList = [seedLot, lot(282288, `${rawTitle} Extra`, { brand: 'DeWalt' })];
+  lots.value = new Map(openList.map(l => [l.id, l]));
+
+  class FakeNode {
+    constructor(tag) {
+      this.nodeType = 1;
+      this.tagName = tag.toUpperCase();
+      this.childNodes = [];
+      this.parentNode = null;
+      this.attrs = new Map();
+      this.listeners = new Map();
+      this.style = {};
+      this.className = '';
+      this.value = '';
+      this.onclick = null;
+    }
+    get textContent() {
+      return this.childNodes.map(c => (c.nodeType === 3 ? c.data : c.textContent)).join('');
+    }
+    appendChild(c) {
+      c.parentNode = this;
+      this.childNodes.push(c);
+      return c;
+    }
+    insertBefore(c, ref) {
+      c.parentNode = this;
+      const idx = ref ? this.childNodes.indexOf(ref) : -1;
+      if (idx >= 0) this.childNodes.splice(idx, 0, c);
+      else this.childNodes.push(c);
+      return c;
+    }
+    removeChild(c) {
+      const idx = this.childNodes.indexOf(c);
+      if (idx >= 0) this.childNodes.splice(idx, 1);
+      c.parentNode = null;
+      return c;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+      if (k === 'value') this.value = String(v);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+      if (k === 'class') this.className = '';
+    }
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+    focus() {}
+    scrollIntoView() {}
+    showModal() {}
+    close() {}
+    matches() {
+      return false;
+    }
+    querySelector() {
+      return null;
+    }
+  }
+
+  const findAll = (node, pred) => {
+    if (!node || node.nodeType === 3) return [];
+    return [...(pred(node) ? [node] : []), ...node.childNodes.flatMap(c => findAll(c, pred))];
+  };
+
+  const prevDoc = globalThis.document;
+  const prevHTMLElement = globalThis.HTMLElement;
+  const prevAdd = globalThis.window.addEventListener;
+  const prevRemove = globalThis.window.removeEventListener;
+  const prevDebounce = options.debounceRendering;
+  const makeEl = tag => new FakeNode(tag);
+  globalThis.HTMLElement = FakeNode;
+  globalThis.window.addEventListener = () => {};
+  globalThis.window.removeEventListener = () => {};
+  globalThis.document = {
+    activeElement: null,
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode(data) {
+      return { nodeType: 3, data: String(data), parentNode: null };
+    },
+  };
+  options.debounceRendering = fn => fn();
+
+  const root = new FakeNode('div');
+  t.after(() => {
+    mount(null, root);
+    globalThis.document = prevDoc;
+    globalThis.HTMLElement = prevHTMLElement;
+    globalThis.window.addEventListener = prevAdd;
+    globalThis.window.removeEventListener = prevRemove;
+    options.debounceRendering = prevDebounce;
+  });
+
+  mount(
+    h(FiltersWorkspace, {
+      mode: 'modal',
+      openLots: openList,
+      initialLot: seedLot,
+    }),
+    root,
+  );
+
+  const seedBox = findAll(root, n => n.className === 'fm-seed-box')[0];
+  assert.ok(seedBox);
+  const titlePill = findAll(
+    seedBox,
+    n => n.tagName === 'BUTTON' && n.textContent === `title: ${rawTitle}`,
+  )[0];
+  assert.ok(titlePill);
+  assert.equal(titlePill.attrs.get('aria-pressed'), 'false');
+
+  const titleInput = findAll(
+    root,
+    n => n.tagName === 'INPUT' && n.className.includes('fm-mono-input'),
+  )[0];
+  assert.equal(titleInput.value, '');
+
+  // Click toggles the exact-title regex on.
+  titlePill.listeners.get('click').call(titlePill, { type: 'click' });
+  assert.equal(titlePill.attrs.get('aria-pressed'), 'true');
+  assert.equal(titleInput.value, pattern);
+
+  // Second click clears it.
+  titlePill.listeners.get('click').call(titlePill, { type: 'click' });
+  assert.equal(titlePill.attrs.get('aria-pressed'), 'false');
+  assert.equal(titleInput.value, '');
+});
