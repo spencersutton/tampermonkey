@@ -57,7 +57,7 @@ const PREVIEW_PAGE_SIZE = 50;
 const PREVIEW_DEBOUNCE = Duration.from({ milliseconds: 120 });
 const SAVE_DEBOUNCE = Duration.from({ milliseconds: 400 });
 
-const parseRuleSort = (value: string): RuleSort => {
+const parseRuleSort = (value: unknown): RuleSort => {
   if (value === 'fewest' || value === 'alpha' || value === 'newest') {
     return value;
   }
@@ -121,7 +121,8 @@ const RuleListPane = memo(function RuleListPane({
   onDelete: (rule: FilterRule) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<RuleSort>('matches');
+  const [savedSort, setSavedSort] = useSetting(KEYS.filterSort);
+  const sort = parseRuleSort(savedSort);
   const [category, setCategory] = useState<RuleCategoryFilter>('all');
 
   const categoryCounts = useMemo(() => countRuleCategories(entries), [entries]);
@@ -202,7 +203,7 @@ const RuleListPane = memo(function RuleListPane({
             aria-label="Sort filter rules"
             value={sort}
             onChange={e => {
-              setSort(parseRuleSort(e.currentTarget.value));
+              setSavedSort(parseRuleSort(e.currentTarget.value));
               setLimit(RULE_PAGE_SIZE);
             }}
           >

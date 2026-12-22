@@ -65,6 +65,7 @@ beforeEach(() => {
   applySetting(KEYS.removeFiltered, true);
   applySetting(KEYS.customCategories, []);
   applySetting(KEYS.lastFilter, null);
+  applySetting(KEYS.filterSort, 'matches');
   lots.value = new Map([
     [1, lot(1, 'Cordless drill', { itemType: 'drill' })],
     [2, lot(2, 'Garden rake', { itemType: 'rake' })],
@@ -1380,6 +1381,142 @@ test('FiltersModal remembers the last open filter across close/reopen, create, d
   mount(h(FiltersModal, baseProps()), root);
   assert.match(selectedRowText(), /word115/);
   assert.ok(scrolled.some(s => s.text.includes('word115') && s.opts?.block === 'nearest'));
+});
+
+test('FiltersModal and FiltersWorkspace (page mode) remember the last selected sort option', async t => {
+  const { FiltersModal, FiltersWorkspace } = await vite.ssrLoadModule(
+    '/src/app/ui/FiltersModal.tsx',
+  );
+  const { getSetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
+
+  class FakeNode {
+    childNodes = [];
+    parentNode = null;
+    attrs = new Map();
+    listeners = new Map();
+    className = '';
+    value = '';
+    checked = false;
+    onclick = null;
+    oninput = null;
+    onchange = null;
+    isConnected = true;
+    constructor(tag = '') {
+      this.tagName = tag.toUpperCase();
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null;
+    }
+    get firstElementChild() {
+      return this.childNodes.find(c => c.nodeType !== 3) ?? null;
+    }
+    get textContent() {
+      return this.childNodes.map(c => (c.nodeType === 3 ? c.data : c.textContent)).join('');
+    }
+    insertBefore(child, before) {
+      child.parentNode?.removeChild(child);
+      const i = before ? this.childNodes.indexOf(before) : -1;
+      this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, child);
+      child.parentNode = this;
+    }
+    removeChild(child) {
+      const i = this.childNodes.indexOf(child);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      child.parentNode = null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+      if (k === 'class') this.className = '';
+    }
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    }
+    removeEventListener(type) {
+      this.listeners.delete(type);
+    }
+    showModal() {}
+    close() {}
+    focus() {}
+    scrollIntoView() {}
+    querySelector() {
+      return null;
+    }
+  }
+
+  const findAll = (node, pred) => {
+    if (!node || node.nodeType === 3) return [];
+    return [...(pred(node) ? [node] : []), ...node.childNodes.flatMap(c => findAll(c, pred))];
+  };
+
+  const prevDoc = globalThis.document;
+  const prevHTMLElement = globalThis.HTMLElement;
+  const prevDebounce = options.debounceRendering;
+  const makeEl = tag => new FakeNode(tag);
+  globalThis.HTMLElement = FakeNode;
+  globalThis.document = {
+    activeElement: null,
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode(data) {
+      return { nodeType: 3, data: String(data), parentNode: null };
+    },
+  };
+  options.debounceRendering = fn => fn();
+  t.mock.method(globalThis, 'setTimeout', () => 0);
+
+  const root = new FakeNode('div');
+  t.after(() => {
+    mount(null, root);
+    globalThis.document = prevDoc;
+    globalThis.HTMLElement = prevHTMLElement;
+    options.debounceRendering = prevDebounce;
+  });
+
+  const openLotsList = [...lots.peek().values()];
+  const baseProps = () => ({
+    openLots: openLotsList,
+    matchCounts: gridView.value.matchCounts,
+    matchedTotal: gridView.value.matchedTotal,
+    onClose() {},
+  });
+  const sortSelect = () =>
+    findAll(root, n => n.tagName === 'SELECT' && n.className === 'fm-sort')[0];
+
+  // Defaults to 'matches', changing to 'alpha' persists it.
+  mount(h(FiltersModal, baseProps()), root);
+  assert.equal(sortSelect().value, 'matches');
+  sortSelect().value = 'alpha';
+  sortSelect().listeners.get('change').call(sortSelect(), {
+    type: 'change',
+    currentTarget: sortSelect(),
+  });
+  assert.equal(getSetting(KEYS.filterSort), 'alpha');
+
+  // Reopening the modal restores 'alpha'.
+  mount(null, root);
+  mount(h(FiltersModal, baseProps()), root);
+  assert.equal(sortSelect().value, 'alpha');
+
+  // Page mode shares the remembered sort and persists changes back.
+  mount(null, root);
+  mount(h(FiltersWorkspace, { ...baseProps(), mode: 'page' }), root);
+  assert.equal(sortSelect().value, 'alpha');
+  sortSelect().value = 'newest';
+  sortSelect().listeners.get('change').call(sortSelect(), {
+    type: 'change',
+    currentTarget: sortSelect(),
+  });
+  assert.equal(getSetting(KEYS.filterSort), 'newest');
+
+  // Invalid stored values fall back to 'matches'.
+  mount(null, root);
+  applySetting(KEYS.filterSort, 'bogus');
+  mount(h(FiltersModal, baseProps()), root);
+  assert.equal(sortSelect().value, 'matches');
 });
 
 test('FiltersModal auto-saves edits to existing filters without a Save changes button', async t => {

@@ -13,6 +13,7 @@ export const KEYS = {
   customCategories: 'tlxCustomCategories', // CustomCategory[] – item types that move lots into a category of their own
   lastCategory: 'tlxLastCategory', // last category used or created in this browser
   lastFilter: 'tlxLastFilter', // last filter rule opened in the filters modal in this browser
+  filterSort: 'tlxFilterSort', // last sort option selected in the filters modal / page in this browser
   titleLines: 'tlxTitleLines', // number – lines of a lot title shown in the grid before it's cut off; 0 = no limit
   recentSearches: 'tlxRecentSearches', // string[] – searches typed in this browser, most recent first
   alertsEnabled: 'tlxAlertsEnabled', // boolean – browser notifications for outbid / ending-soon lots (per browser)

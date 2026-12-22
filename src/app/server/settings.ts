@@ -5,6 +5,7 @@ import { batch, signal, type Signal } from '@preact/signals';
 import { DEFAULT_SYNC_MINUTES, DEFAULT_TITLE_LINES } from '../../shared/constants';
 import type { FilterRule } from '../../shared/filters';
 import { KEYS, SERVER_KEYS, type CustomCategory } from '../../shared/keys';
+import type { RuleSort } from '../logic/filtersModal';
 import type { SavedSearch } from '../logic/savedSearches';
 
 /** Value returned for each setting when nothing has been saved yet. */
@@ -20,6 +21,7 @@ export const DEFAULTS = {
   [KEYS.customCategories]: [] as CustomCategory[],
   [KEYS.lastCategory]: null as string | null,
   [KEYS.lastFilter]: null as string | null,
+  [KEYS.filterSort]: 'matches' as RuleSort,
   [KEYS.titleLines]: DEFAULT_TITLE_LINES,
   [KEYS.recentSearches]: [] as string[],
   [KEYS.alertsEnabled]: false,
