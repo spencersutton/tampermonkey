@@ -2,7 +2,7 @@
 // types, brands, attributes, price ranges) with lot counts, overall and for the
 // current results.
 
-import { AttrKey, compareAttrValues } from '../../shared/attrs';
+import { AttrKey, attrValueComparator } from '../../shared/attrs';
 import { brandLabels } from '../../shared/brandRatings';
 import type { CustomCategory } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
@@ -311,14 +311,19 @@ function buildAttrGroup(groupKey: string, counts: FacetCounts, selected: string[
   const noneSelected = selected.includes(noneKey);
   const regularSelected = selected.filter(k => k !== noneKey);
   const keys = [...(valueMap?.keys() ?? []), ...regularSelected].toSet();
-  const facets = Array.from(keys, key => {
+  const rawFacets = Array.from(keys, key => {
     const entry = valueMap?.get(key);
     return {
       value: key,
       label: entry?.label ?? AttrKey.parse(key)?.value ?? key,
       count: entry?.count ?? 0,
     };
-  }).toSorted((a, b) => compareAttrValues(a.label, b.label));
+  });
+  const compare = attrValueComparator(
+    rawFacets.map(f => f.label),
+    label,
+  );
+  const facets = rawFacets.toSorted((a, b) => compare(a.label, b.label));
   const groupTotal = counts.total + (counts.attrExtra.get(groupKey) ?? 0);
   const noneCount = Math.max(0, groupTotal - lotCount);
   if (noneCount > 0 || noneSelected) {

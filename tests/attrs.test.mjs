@@ -7,7 +7,7 @@ import { createTestServer } from './vite.mjs';
 const server = await createTestServer();
 after(() => server.close());
 
-const { AttrKey, compareAttrValues, extractAttrs, extractDescriptionAttrs } =
+const { AttrKey, attrValueComparator, compareAttrValues, extractAttrs, extractDescriptionAttrs } =
   await server.ssrLoadModule('/src/shared/attrs.ts');
 
 const APOLLO_PEX_DESC =
@@ -183,6 +183,67 @@ describe('extractAttrs', () => {
       '.625',
       '1.2',
     ]);
+  });
+
+  it('sorts values with units, mixed fractions, thousands commas, and negatives numerically', () => {
+    assert.deepEqual(['1 lb', '10 lb', '2 lb'].toSorted(compareAttrValues), [
+      '1 lb',
+      '2 lb',
+      '10 lb',
+    ]);
+    assert.deepEqual(
+      ['1/2 in', '1 1/2 in', '1 1/4 in', '1 in', '2 1/2 in', '2 in'].toSorted(compareAttrValues),
+      ['1/2 in', '1 in', '1 1/4 in', '1 1/2 in', '2 in', '2 1/2 in'],
+    );
+    assert.deepEqual(['4-1/4"', '4-1/8"', '4"'].toSorted(compareAttrValues), [
+      '4"',
+      '4-1/8"',
+      '4-1/4"',
+    ]);
+    assert.deepEqual(['200 lb', '1,000 lb', '10 lb', '2,500 lb'].toSorted(compareAttrValues), [
+      '10 lb',
+      '200 lb',
+      '1,000 lb',
+      '2,500 lb',
+    ]);
+    assert.deepEqual(['-7.6 F to 6.8 F', '0 F', '-11~10', '32 F'].toSorted(compareAttrValues), [
+      '-11~10',
+      '-7.6 F to 6.8 F',
+      '0 F',
+      '32 F',
+    ]);
+  });
+
+  it('converts compatible units within an attribute facet group and respects group-label units', () => {
+    const weights = ['10 lb', '20 Ounces', '1 lb', '2 lb'];
+    assert.deepEqual(weights.toSorted(attrValueComparator(weights, 'Weight')), [
+      '1 lb',
+      '20 Ounces',
+      '2 lb',
+      '10 lb',
+    ]);
+
+    const widths = ['2.5 in', '3 ft', '4 in', '23.03 in'];
+    assert.deepEqual(widths.toSorted(attrValueComparator(widths, 'Product Width')), [
+      '2.5 in',
+      '4 in',
+      '23.03 in',
+      '3 ft',
+    ]);
+
+    const lengths = ['24.55 in', '40 ft', '300 ft', '480 in'];
+    assert.deepEqual(lengths.toSorted(attrValueComparator(lengths, 'Product Length')), [
+      '24.55 in',
+      '40 ft',
+      '480 in',
+      '300 ft',
+    ]);
+
+    const nominalFeet = ['3', '1 ft', '3/5', '7-1/4'];
+    assert.deepEqual(
+      nominalFeet.toSorted(attrValueComparator(nominalFeet, 'Nominal Product Length (ft.)')),
+      ['3/5', '1 ft', '3', '7-1/4'],
+    );
   });
 
   it('replaces description attributes with manualAttrs of the same name case-insensitively', () => {

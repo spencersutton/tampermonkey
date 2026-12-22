@@ -1,7 +1,7 @@
 // Lot fields as the view sees them: brand, model, description and attributes,
 // preferring the newest client detail cache, plus each lot's prepared search text.
 
-import { compareAttrValues, extractAttrs, type Attrs } from '../../shared/attrs';
+import { attrValueComparator, extractAttrs, type Attrs } from '../../shared/attrs';
 import { identityKey } from '../../shared/identity';
 import type { ItemDetails, ItemIdentity } from '../../shared/names';
 import { prepareDoc, type PreparedDoc } from '../../shared/search';
@@ -99,7 +99,7 @@ export function attrValueSuggestions(
       result.push(best);
     }
   }
-  return result.toSorted(compareAttrValues);
+  return result.toSorted(attrValueComparator(result, attrName));
 }
 
 /** Prepared search text per lot, reused until the lot or its cached details change. */

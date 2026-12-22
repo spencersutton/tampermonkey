@@ -1,4 +1,5 @@
 import { KNOWN_ATTR_KEYS, matchKnownAttrSuffix } from './knownAttrs';
+import { collator } from './sortKey';
 
 /**
  * Deterministic, code-only item attribute extractors.
@@ -60,36 +61,245 @@ export const AttrKey = {
   },
 };
 
+interface UnitSpec {
+  dim: 'mass' | 'length' | 'volume' | 'power' | 'current' | 'time';
+  factor: number;
+}
+
+const UNIT_SPECS: Record<string, UnitSpec> = {
+  // mass (base: lb)
+  mg: { dim: 'mass', factor: 1 / 453592.37 },
+  milligram: { dim: 'mass', factor: 1 / 453592.37 },
+  milligrams: { dim: 'mass', factor: 1 / 453592.37 },
+  g: { dim: 'mass', factor: 1 / 453.59237 },
+  gram: { dim: 'mass', factor: 1 / 453.59237 },
+  grams: { dim: 'mass', factor: 1 / 453.59237 },
+  kg: { dim: 'mass', factor: 1000 / 453.59237 },
+  kilogram: { dim: 'mass', factor: 1000 / 453.59237 },
+  kilograms: { dim: 'mass', factor: 1000 / 453.59237 },
+  oz: { dim: 'mass', factor: 1 / 16 },
+  ounce: { dim: 'mass', factor: 1 / 16 },
+  ounces: { dim: 'mass', factor: 1 / 16 },
+  lb: { dim: 'mass', factor: 1 },
+  lbs: { dim: 'mass', factor: 1 },
+  pound: { dim: 'mass', factor: 1 },
+  pounds: { dim: 'mass', factor: 1 },
+  ton: { dim: 'mass', factor: 2000 },
+  tons: { dim: 'mass', factor: 2000 },
+  // length (base: in)
+  mm: { dim: 'length', factor: 1 / 25.4 },
+  millimeter: { dim: 'length', factor: 1 / 25.4 },
+  millimeters: { dim: 'length', factor: 1 / 25.4 },
+  cm: { dim: 'length', factor: 1 / 2.54 },
+  centimeter: { dim: 'length', factor: 1 / 2.54 },
+  centimeters: { dim: 'length', factor: 1 / 2.54 },
+  m: { dim: 'length', factor: 100 / 2.54 },
+  meter: { dim: 'length', factor: 100 / 2.54 },
+  meters: { dim: 'length', factor: 100 / 2.54 },
+  in: { dim: 'length', factor: 1 },
+  inch: { dim: 'length', factor: 1 },
+  inches: { dim: 'length', factor: 1 },
+  '"': { dim: 'length', factor: 1 },
+  ft: { dim: 'length', factor: 12 },
+  foot: { dim: 'length', factor: 12 },
+  feet: { dim: 'length', factor: 12 },
+  "'": { dim: 'length', factor: 12 },
+  yd: { dim: 'length', factor: 36 },
+  yds: { dim: 'length', factor: 36 },
+  yard: { dim: 'length', factor: 36 },
+  yards: { dim: 'length', factor: 36 },
+  // volume (base: gal)
+  ml: { dim: 'volume', factor: 1 / 3785.411784 },
+  milliliter: { dim: 'volume', factor: 1 / 3785.411784 },
+  milliliters: { dim: 'volume', factor: 1 / 3785.411784 },
+  l: { dim: 'volume', factor: 1 / 3.785411784 },
+  liter: { dim: 'volume', factor: 1 / 3.785411784 },
+  liters: { dim: 'volume', factor: 1 / 3.785411784 },
+  litre: { dim: 'volume', factor: 1 / 3.785411784 },
+  litres: { dim: 'volume', factor: 1 / 3.785411784 },
+  'fl oz': { dim: 'volume', factor: 1 / 128 },
+  'fluid ounce': { dim: 'volume', factor: 1 / 128 },
+  'fluid ounces': { dim: 'volume', factor: 1 / 128 },
+  cup: { dim: 'volume', factor: 1 / 16 },
+  cups: { dim: 'volume', factor: 1 / 16 },
+  pt: { dim: 'volume', factor: 1 / 8 },
+  pint: { dim: 'volume', factor: 1 / 8 },
+  pints: { dim: 'volume', factor: 1 / 8 },
+  qt: { dim: 'volume', factor: 1 / 4 },
+  quart: { dim: 'volume', factor: 1 / 4 },
+  quarts: { dim: 'volume', factor: 1 / 4 },
+  gal: { dim: 'volume', factor: 1 },
+  gallon: { dim: 'volume', factor: 1 },
+  gallons: { dim: 'volume', factor: 1 },
+  // power (base: w)
+  w: { dim: 'power', factor: 1 },
+  watt: { dim: 'power', factor: 1 },
+  watts: { dim: 'power', factor: 1 },
+  kw: { dim: 'power', factor: 1000 },
+  kilowatt: { dim: 'power', factor: 1000 },
+  kilowatts: { dim: 'power', factor: 1000 },
+  // current (base: a)
+  ma: { dim: 'current', factor: 0.001 },
+  milliamp: { dim: 'current', factor: 0.001 },
+  milliamps: { dim: 'current', factor: 0.001 },
+  a: { dim: 'current', factor: 1 },
+  amp: { dim: 'current', factor: 1 },
+  amps: { dim: 'current', factor: 1 },
+  // time (base: min)
+  s: { dim: 'time', factor: 1 / 60 },
+  sec: { dim: 'time', factor: 1 / 60 },
+  secs: { dim: 'time', factor: 1 / 60 },
+  second: { dim: 'time', factor: 1 / 60 },
+  seconds: { dim: 'time', factor: 1 / 60 },
+  min: { dim: 'time', factor: 1 },
+  mins: { dim: 'time', factor: 1 },
+  minute: { dim: 'time', factor: 1 },
+  minutes: { dim: 'time', factor: 1 },
+  hr: { dim: 'time', factor: 60 },
+  hrs: { dim: 'time', factor: 60 },
+  hour: { dim: 'time', factor: 60 },
+  hours: { dim: 'time', factor: 60 },
+};
+
+function parseLeadingUnit(rest: string): UnitSpec | null {
+  const quote = /^[\s-]*("|')/.exec(rest);
+  if (quote) {
+    return UNIT_SPECS[quote[1]!] ?? null;
+  }
+  const m = /^[\s-]*(fl\.?\s+oz\.?|fluid\s+ounces?|[a-z]+\.?)(?![a-z/])/i.exec(rest);
+  if (!m) {
+    return null;
+  }
+  const token = m[1]!.toLowerCase().replaceAll('.', '').replace(/\s+/g, ' ').trim();
+  return UNIT_SPECS[token] ?? null;
+}
+
+function parseGroupUnit(groupLabel?: string): UnitSpec | null {
+  if (!groupLabel) {
+    return null;
+  }
+  const m = /\(\s*([^)]+?)\s*\)\s*$/.exec(groupLabel);
+  if (!m) {
+    return null;
+  }
+  const token = m[1]!.toLowerCase().replaceAll('.', '').replace(/\s+/g, ' ').trim();
+  return UNIT_SPECS[token] ?? null;
+}
+
+interface AttrQuantity {
+  value: number;
+  unit: UnitSpec | null;
+}
+
+function parseAttrQuantity(s: string, defaultUnit: UnitSpec | null = null): AttrQuantity | null {
+  const trimmed = s.trimStart();
+  const mixed = /^([+-]?\d+)\s*[-\s]\s*(\d+)\s*\/\s*(\d+)(?=$|[^\d/])/.exec(trimmed);
+  if (mixed) {
+    const den = Number(mixed[3]);
+    if (!den) {
+      return null;
+    }
+    const whole = Number(mixed[1]);
+    const frac = Number(mixed[2]) / den;
+    const value = mixed[1]!.startsWith('-') ? whole - frac : whole + frac;
+    const rest = trimmed.slice(mixed[0].length);
+    return { value, unit: parseLeadingUnit(rest) ?? defaultUnit };
+  }
+  const frac = /^([+-]?\d+)\s*\/\s*(\d+)(?=$|[^\d/])/.exec(trimmed);
+  if (frac) {
+    const den = Number(frac[2]);
+    if (!den) {
+      return null;
+    }
+    const rest = trimmed.slice(frac[0].length);
+    return { value: Number(frac[1]) / den, unit: parseLeadingUnit(rest) ?? defaultUnit };
+  }
+  const commaNum = /^([+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?=$|[^\d,])/.exec(trimmed);
+  if (commaNum) {
+    const rest = trimmed.slice(commaNum[0].length);
+    return {
+      value: Number(commaNum[1]!.replaceAll(',', '')),
+      unit: parseLeadingUnit(rest) ?? defaultUnit,
+    };
+  }
+  const num = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))/.exec(trimmed);
+  if (num) {
+    const rest = trimmed.slice(num[0].length);
+    return { value: Number(num[1]), unit: parseLeadingUnit(rest) ?? defaultUnit };
+  }
+  return null;
+}
+
+/**
+ * Build a transitive comparator for a group of attribute facet labels.
+ *
+ * Parses leading numbers (integers, decimals, leading-dot decimals, thousands-grouped numbers,
+ * negative numbers, simple and mixed fractions) and converts compatible units to a common base when
+ * every numeric value in the group shares one physical dimension (falling back to the unit in
+ * `groupLabel`, e.g. `(ft.)`, for bare numbers).
+ */
+export function attrValueComparator(
+  labels: readonly string[],
+  groupLabel?: string,
+): (a: string, b: string) => number {
+  const defaultUnit = parseGroupUnit(groupLabel);
+  const parsed = new Map<string, AttrQuantity | null>();
+  let sharedDim: UnitSpec['dim'] | null = null;
+  let allSameDim = true;
+  for (const label of labels) {
+    if (parsed.has(label)) {
+      continue;
+    }
+    const q = parseAttrQuantity(label, defaultUnit);
+    parsed.set(label, q);
+    if (q) {
+      if (!q.unit) {
+        allSameDim = false;
+      } else if (sharedDim == null) {
+        sharedDim = q.unit.dim;
+      } else if (q.unit.dim !== sharedDim) {
+        allSameDim = false;
+      }
+    }
+  }
+  const useUnits = allSameDim && sharedDim != null;
+  const keyOf = (s: string): number | null => {
+    const q = parsed.has(s) ? (parsed.get(s) ?? null) : parseAttrQuantity(s, defaultUnit);
+    if (!q) {
+      return null;
+    }
+    return useUnits && q.unit ? q.value * q.unit.factor : q.value;
+  };
+  return (a: string, b: string) => {
+    const na = keyOf(a);
+    const nb = keyOf(b);
+    if (na != null && nb != null && na !== nb) {
+      return na - nb;
+    }
+    return collator.compare(a, b);
+  };
+}
+
 /**
  * Comparator for sorting attribute facet values in natural order.
  *
- * Values with leading numbers or fractions are compared numerically first (e.g. `"1/4 in"` < `"1/2
- * in"`, `"25 ft"` < `"50 ft"` < `"100 ft"`). Ties and non-numeric values fall back to
- * case-insensitive, numeric-aware locale comparison.
+ * Values with leading numbers, fractions, or compatible units are compared numerically first (e.g.
+ * `"1/4 in"` < `"1/2 in"`, `"1 lb"` < `"2 lb"` < `"10 lb"`, `"20 oz"` < `"2 lb"`). Ties and
+ * non-numeric values fall back to case-insensitive, numeric-aware locale comparison.
  */
 export function compareAttrValues(a: string, b: string): number {
-  /**
-   * Parse a leading fraction (e.g. `"1/4 in"` -> `0.25`) or integer/decimal (e.g. `"50 ft"` ->
-   * `50`) for natural numeric ordering.
-   *
-   * Returns `null` when the string does not start with a number or has a zero denominator.
-   */
-  function numericPrefix(s: string): number | null {
-    const frac = /^(\d+)\s*\/\s*(\d+)/.exec(s);
-    if (frac) {
-      const den = Number(frac[2]);
-      return den ? Number(frac[1]) / den : null;
+  const pa = parseAttrQuantity(a);
+  const pb = parseAttrQuantity(b);
+  if (pa && pb) {
+    const va =
+      pa.unit && pb.unit && pa.unit.dim === pb.unit.dim ? pa.value * pa.unit.factor : pa.value;
+    const vb =
+      pa.unit && pb.unit && pa.unit.dim === pb.unit.dim ? pb.value * pb.unit.factor : pb.value;
+    if (va !== vb) {
+      return va - vb;
     }
-    const num = /^(\d+(?:\.\d+)?|\.\d+)/.exec(s);
-    return num ? Number(num[1]) : null;
   }
-
-  const na = numericPrefix(a);
-  const nb = numericPrefix(b);
-  if (na != null && nb != null && na !== nb) {
-    return na - nb;
-  }
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  return collator.compare(a, b);
 }
 
 // ---------------------------------------------------------------------------
