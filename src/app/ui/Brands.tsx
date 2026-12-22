@@ -32,7 +32,15 @@ export function CardBrandModel({ id }: { id: number }) {
 }
 
 /** Search the catalog by brand/model, with a separate link to Google. */
-export function BrandModel({ brand, model }: { brand: string | null; model: string | null }) {
+export function BrandModel({
+  brand,
+  model,
+  brandAction,
+}: {
+  brand: string | null;
+  model: string | null;
+  brandAction?: ((brand: string) => ComponentChildren) | undefined;
+}) {
   if (!brand && !model) {
     return null;
   }
@@ -62,6 +70,7 @@ export function BrandModel({ brand, model }: { brand: string | null; model: stri
       model={model}
       brandLink={b => catalogLink(b, brandSearchQuery(b))}
       modelLink={m => catalogLink(m, modelSearchQuery(brand, m))}
+      brandAction={brandAction}
     />
   );
 }
@@ -75,11 +84,13 @@ export function BrandModelList({
   model,
   brandLink,
   modelLink,
+  brandAction,
 }: {
   brand: string | null;
   model: string | null;
   brandLink: (brand: string) => ComponentChildren;
   modelLink: (model: string) => ComponentChildren;
+  brandAction?: ((brand: string) => ComponentChildren) | undefined;
 }) {
   if (!brand && !model) {
     return null;
@@ -124,6 +135,8 @@ export function BrandModelList({
                 <span> · {label}</span>
               </a>
             )}{' '}
+            {brandAction?.(brand)}
+            {brandAction && !model && ' '}
             {!model && googleLink}
           </dd>
         </div>

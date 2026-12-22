@@ -350,6 +350,15 @@
   background: var(--hover);
 }
 
+.brand-model .brand-filter-btn {
+  padding: 2px;
+  vertical-align: middle;
+}
+
+.brand-model .brand-filter-btn[aria-pressed='true'] {
+  color: var(--primary);
+}
+
 .brand-rating:is([data-score='4'], [data-score='5']) {
   color: var(--good);
   background: var(--good-soft);

@@ -2074,3 +2074,90 @@ test('FiltersWorkspace lot seed box includes exact title pill and toggles escape
   assert.equal(titlePill.attrs.get('aria-pressed'), 'false');
   assert.equal(titleInput.value, '');
 });
+
+test('LotModal renders a quick brand filter button next to brand that toggles a pure brand filter', async () => {
+  const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
+  const { CardBrandModel, BrandModel, BrandModelList } =
+    await vite.ssrLoadModule('/src/app/ui/Brands.tsx');
+  const { rowOf } = await vite.ssrLoadModule('/src/app/ui/state.ts');
+  const { getSetting } = await vite.ssrLoadModule('/src/app/server/settings.ts');
+  const { lotBrands, lotModels } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+  const { isPureBrandRule } = await vite.ssrLoadModule('/src/shared/filters.ts');
+
+  const expand = node => {
+    if (node == null || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(expand);
+    if (node.type === BrandModel || node.type === BrandModelList) {
+      return expand(node.type(node.props));
+    }
+    return [node, ...expand(node.props?.children)];
+  };
+  const renderModal = props => {
+    const dialogTree = LotModal(props);
+    const content = dialogTree.props.children;
+    content.__c = new Component(content.props);
+    content.__c.__h = [];
+    options.__r(content);
+    const tree = content.type(content.props);
+    options.diffed(content);
+    options.unmount?.(content);
+    return tree.type(tree.props);
+  };
+
+  const item = lot(20, 'Acme Widget', { brand: 'Acme', model: 'W-1' });
+  lots.value = new Map([[20, item]]);
+  lotBrands.value = new Map([[20, 'Acme']]);
+  lotModels.value = new Map([[20, 'W-1']]);
+
+  // Cards do not show the quick brand filter button.
+  const cardNodes = expand(CardBrandModel({ id: 20 }));
+  assert.equal(
+    cardNodes.some(n => n.type === 'button' && n.props?.class?.includes('brand-filter-btn')),
+    false,
+  );
+
+  // LotModal renders the quick brand filter button next to the brand.
+  let nextCalls = 0;
+  let closedCalls = 0;
+  const tree1 = renderModal({
+    row: rowOf(item),
+    onClose: () => closedCalls++,
+    onNext: () => nextCalls++,
+  });
+  const btn1 = expand(tree1).find(
+    n => n.type === 'button' && n.props?.class?.includes('brand-filter-btn'),
+  );
+  assert.ok(btn1);
+  assert.equal(btn1.props['aria-label'], 'Filter brand: Acme');
+  assert.equal(btn1.props['aria-pressed'], false);
+
+  // Clicking adds a pure brand filter and advances to the next lot.
+  btn1.props.onClick();
+  const afterAdd = getSetting(KEYS.filters);
+  const brandRule = afterAdd.find(r => isPureBrandRule(r) && r.brand === 'Acme');
+  assert.ok(brandRule);
+  assert.equal(brandRule.id, 'brand:acme');
+  assert.equal(nextCalls, 1);
+  assert.equal(closedCalls, 0);
+
+  // Re-rendering shows active state; clicking again removes the filter without advancing.
+  const tree2 = renderModal({
+    row: rowOf(item),
+    onClose: () => closedCalls++,
+    onNext: () => nextCalls++,
+  });
+  const btn2 = expand(tree2).find(
+    n => n.type === 'button' && n.props?.class?.includes('brand-filter-btn'),
+  );
+  assert.ok(btn2);
+  assert.equal(btn2.props['aria-label'], 'Remove brand filter: Acme');
+  assert.equal(btn2.props['aria-pressed'], true);
+
+  btn2.props.onClick();
+  assert.equal(
+    getSetting(KEYS.filters).some(r => isPureBrandRule(r) && r.brand === 'Acme'),
+    false,
+  );
+  assert.equal(nextCalls, 1);
+  assert.equal(closedCalls, 0);
+});

@@ -90,6 +90,9 @@ export const lotIdRuleId = (lotId: number): string => `lot:${lotId}`;
 /** Deterministic ID for a single-item-type rule created by the item-type hide button. */
 export const itemTypeRuleId = (type: string): string => `type:${normFilterValue(type)}`;
 
+/** Deterministic ID for a single-brand rule created by the quick brand filter button. */
+export const brandRuleId = (brand: string): string => `brand:${normFilterValue(brand)}`;
+
 /** Generate a unique ID for a new multi-property or custom filter rule. */
 export function newFilterRuleId(): string {
   return `f_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -219,6 +222,12 @@ export function isPureLotIdRule(rule: Partial<FilterRule>): boolean {
 export function isPureItemTypeRule(rule: Partial<FilterRule>): boolean {
   const props = ruleProps(rule);
   return props.length === 1 && props[0]?.kind === 'itemType';
+}
+
+/** Whether a rule is a pure brand rule (`brand=[brand]` and no other properties). */
+export function isPureBrandRule(rule: Partial<FilterRule>): boolean {
+  const props = ruleProps(rule);
+  return props.length === 1 && props[0]?.kind === 'brand';
 }
 
 /** Validate a rule's fields and regex patterns; returns an error message or null when valid. */
@@ -761,6 +770,38 @@ export function removeItemTypeFilter(rules: readonly FilterRule[], type: string)
     return [...rules];
   }
   const next = rules.filter(r => !(isPureItemTypeRule(r) && normFilterValue(r.itemType) === key));
+  return next.length === rules.length ? [...rules] : next;
+}
+
+/** Whether `rules` has a pure `brand` rule matching `brand` (case-insensitive). */
+export function hasBrandFilter(rules: readonly FilterRule[], brand: string): boolean {
+  const key = normFilterValue(brand);
+  if (!key) {
+    return false;
+  }
+  return rules.some(r => isPureBrandRule(r) && normFilterValue(r.brand) === key);
+}
+
+/** Add a pure `brand` rule if one is not already present. */
+export function addBrandFilter(
+  rules: readonly FilterRule[],
+  brand: string,
+  now = Date.now(),
+): FilterRule[] {
+  const clean = brand.trim();
+  if (!clean || hasBrandFilter(rules, clean)) {
+    return [...rules];
+  }
+  return [...rules, { id: brandRuleId(clean), brand: clean, createdAt: Math.trunc(now) }];
+}
+
+/** Remove any pure `brand` rule matching `brand` (case-insensitive). */
+export function removeBrandFilter(rules: readonly FilterRule[], brand: string): FilterRule[] {
+  const key = normFilterValue(brand);
+  if (!key) {
+    return [...rules];
+  }
+  const next = rules.filter(r => !(isPureBrandRule(r) && normFilterValue(r.brand) === key));
   return next.length === rules.length ? [...rules] : next;
 }
 
