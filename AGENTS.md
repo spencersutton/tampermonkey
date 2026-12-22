@@ -310,7 +310,8 @@ committing.
   falsely closed lots in place so corrected fields and details survive.
   `untypedItems()` only returns open lots with `lot_details` saved, and
   `Labeller.labelAll()` holds partial batches (`< BATCH`) for `BATCH_WINDOW`
-  (15m) unless `{ flush: true }` is passed.
+  (15m) unless `{ flush: true }` is passed; `BrandRater` (`src/server/brandrater.ts`)
+  uses the same 15m batching for `unratedBrands()` on open lots.
 - `filters.lot_id` references `lots(id)` with `ON DELETE CASCADE` and only
   applies to open lots (`replaceAll` deletes closing lots from `filters` and
   bumps `filtersRev`). Clients sync their whole `filters` list, which may still

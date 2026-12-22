@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { BRAND_BATCH, BrandRater, parseBrandRatings } from '../../src/server/brandrater';
 import { Catalog, type CatalogStore } from '../../src/server/catalog';
 import { History } from '../../src/server/history';
 import { BATCH, Labeller, parseReply } from '../../src/server/itemtypes';
@@ -407,5 +408,128 @@ describe('item type labeller', () => {
     const llm = fakeFetch(() => Promise.resolve(new Response('busy', { status: 429 })));
     await new Labeller(store, 'key', undefined, undefined, llm).labelAll({ flush: true });
     expect((await store.untypedItems()).length).toBe(1);
+  });
+});
+
+describe('brand rater', () => {
+  test('parses valid JSON ratings, markdown fences, null skips, and ignores invalid entries', () => {
+    const valid = new Set([10, 20, 30]);
+    const parsed = parseBrandRatings(
+      '```json\n{"ratings":[{"id":10,"rating":4,"notes":"US manufacturer · Retail · Solid"},{"id":20,"rating":null,"notes":"Ambiguous"},{"id":30,"rating":6,"notes":"Out of range"},{"id":99,"rating":3,"notes":"Unknown id"}]}\n```',
+      valid,
+    );
+    expect(parsed).toEqual(
+      new Map([
+        [10, { id: 10, rating: 4, notes: 'US manufacturer · Retail · Solid' }],
+        [20, { id: 20, rating: null, notes: 'Ambiguous' }],
+      ]),
+    );
+  });
+
+  test('rates unrated brands on open lots, skips null results without re-asking, and never overwrites existing ratings', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([
+      rawLot({ id: 1, title: 'Milwaukee Impact Driver' }),
+      rawLot({ id: 2, title: 'Ambiguous Widget' }),
+    ]);
+    await store.saveLotDetail({ id: 1, brand: 'Milwaukee' });
+    await store.saveLotDetail({ id: 2, brand: 'AmbiguousCo' });
+
+    const unrated = await store.unratedBrands();
+    expect(unrated.map(b => b.name)).toEqual(['AmbiguousCo', 'Milwaukee']);
+    const milwaukee = unrated.find(b => b.name === 'Milwaukee')!;
+    const ambiguous = unrated.find(b => b.name === 'AmbiguousCo')!;
+
+    let calls = 0;
+    const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
+      calls += 1;
+      const body = JSON.parse(String(init?.body));
+      expect(body.messages[1].content).toContain('Milwaukee Impact Driver');
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                ratings: [
+                  { id: milwaukee.id, rating: 5, notes: 'Pro trade leader · TTI · Top tier' },
+                  { id: ambiguous.id, rating: null, notes: 'Unclear' },
+                ],
+              }),
+            },
+          },
+        ],
+      });
+    });
+
+    const rater = new BrandRater(store, 'key', undefined, undefined, llm);
+    await rater.rateAll({ flush: true });
+    expect(calls).toBe(1);
+    expect(await store.brandRatings()).toEqual([
+      { name: 'Milwaukee', rating: 5, notes: 'Pro trade leader · TTI · Top tier' },
+    ]);
+
+    // Second pass does not re-ask about the skipped brand.
+    await rater.rateAll({ flush: true });
+    expect(calls).toBe(1);
+
+    // saveBrandRatings never overwrites an existing rating.
+    expect(await store.saveBrandRatings([{ id: milwaukee.id, rating: 1, notes: 'Wrong' }])).toBe(0);
+    expect((await store.brandRatings())[0]?.rating).toBe(5);
+  });
+
+  test('sends full brand batches immediately and flushes partial leftovers after the batch window', async () => {
+    const store = await db.openStore();
+    const total = BRAND_BATCH + 2;
+    const lots = Array.from({ length: total }, (_, i) =>
+      rawLot({ id: i + 1, title: `Item ${i + 1}` }),
+    );
+    await store.replaceAll(lots);
+    for (const lot of lots) {
+      await store.saveLotDetail({
+        id: lot.id,
+        brand: `Brand${String(lot.id).padStart(2, '0')}`,
+      });
+    }
+
+    const batchSizes: number[] = [];
+    const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      const ids = [...(body.messages[1].content as string).matchAll(/id=(\d+)/g)].map(m =>
+        Number(m[1]),
+      );
+      batchSizes.push(ids.length);
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                ratings: ids.map(id => ({ id, rating: 3, notes: 'Value brand' })),
+              }),
+            },
+          },
+        ],
+      });
+    });
+
+    const rater = new BrandRater(
+      store,
+      'key',
+      undefined,
+      undefined,
+      llm,
+      Duration.from({ milliseconds: 50 }),
+    );
+    const wait = await rater.rateAll();
+    expect(batchSizes).toEqual([BRAND_BATCH]);
+    expect(wait).not.toBeNull();
+    expect((await store.unratedBrands()).length).toBe(2);
+
+    const stop = new AbortController();
+    const loop = rater.runForever(stop.signal);
+    await until(() => batchSizes.length === 2);
+    stop.abort();
+    await loop;
+    expect(batchSizes).toEqual([BRAND_BATCH, 2]);
+    expect(await store.unratedBrands()).toEqual([]);
   });
 });

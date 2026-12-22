@@ -5,8 +5,14 @@ import {
   type BrandLot,
   patternFields,
 } from '../../shared/brands';
-import type { Queryable } from './db';
+import { type Queryable, toInt } from './db';
 import { DetailStore } from './details';
+
+export interface UnratedBrand {
+  id: number;
+  name: string;
+  samples: string[];
+}
 
 export class BrandInputError extends Error {}
 
@@ -425,6 +431,58 @@ export class BrandManager extends DetailStore {
         };
       }),
     );
+  }
+
+  /** Unrated canonical brands attached to open lots, with up to 3 sample lot titles each. */
+  async unratedBrands(): Promise<UnratedBrand[]> {
+    const rows = await this.all<{
+      id: string | number;
+      name: string;
+      samples: string[] | null;
+    }>(
+      `SELECT
+         b.id,
+         b.display_name AS name,
+         (array_agg(DISTINCT left(l.title, 70) ORDER BY left(l.title, 70)))[1:3] AS samples
+       FROM brands b
+       JOIN lot_details d ON d.brand_id = b.id
+       JOIN lots l ON l.id = d.lot_id
+       WHERE l.is_open
+         AND b.rating IS NULL
+         AND NOT EXISTS (SELECT FROM brand_rules WHERE brand_key(alias) = brand_key(b.display_name))
+         AND NOT EXISTS (SELECT FROM brands q WHERE q.qualifier IS NOT NULL AND brand_key(q.name) = brand_key(b.display_name))
+       GROUP BY b.id, b.display_name
+       ORDER BY lower(b.display_name), b.id`,
+    );
+    return rows.map(r => ({
+      id: toInt(r.id),
+      name: r.name,
+      samples: r.samples ?? [],
+    }));
+  }
+
+  /** Save automatic brand ratings without overwriting any brand that is already rated. */
+  async saveBrandRatings(
+    ratings: Iterable<{ id: number; rating: number; notes: string | null }>,
+  ): Promise<number> {
+    const items = [...ratings];
+    if (!items.length) {
+      return 0;
+    }
+    return this.tx(async tx => {
+      let updated = 0;
+      for (const { id, rating, notes } of items) {
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+          continue;
+        }
+        updated += await this.run(
+          'UPDATE brands SET rating = $2, notes = COALESCE(notes, $3) WHERE id = $1 AND rating IS NULL',
+          [id, rating, notes],
+          tx,
+        );
+      }
+      return updated;
+    });
   }
 
   private async resolveOrCreateBrand(name: string, tx: Queryable): Promise<number> {

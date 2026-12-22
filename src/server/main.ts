@@ -12,6 +12,7 @@ import '../shared/monkeypatch';
 import '../shared/globals';
 import { ms } from '../shared/time';
 import { createApp, LOCAL_HOSTS } from './app';
+import { BrandRater } from './brandrater';
 import { Catalog } from './catalog';
 import { Details } from './details';
 import { History } from './history';
@@ -107,23 +108,24 @@ async function main() {
   details.wake(); // finish what the last run left
   const llmKey = args['llm-key'] ?? env('TLX_LLM_KEY');
   let labeller: Labeller | null = null;
+  let brandRater: BrandRater | null = null;
   if (llmKey) {
-    labeller = new Labeller(
-      store,
-      llmKey,
-      args['llm-url'] ?? env('TLX_LLM_URL') ?? DEFAULT_URL,
-      args['llm-model'] ?? env('TLX_LLM_MODEL') ?? DEFAULT_MODEL,
-    );
+    const llmUrl = args['llm-url'] ?? env('TLX_LLM_URL') ?? DEFAULT_URL;
+    const llmModel = args['llm-model'] ?? env('TLX_LLM_MODEL') ?? DEFAULT_MODEL;
+    labeller = new Labeller(store, llmKey, llmUrl, llmModel);
     labeller.afterLabel = () => history.wake();
-    loops.push(labeller.runForever(shutdown.signal));
+    brandRater = new BrandRater(store, llmKey, llmUrl, llmModel);
+    loops.push(labeller.runForever(shutdown.signal), brandRater.runForever(shutdown.signal));
   }
   catalog.afterPull = () => {
     details.wake();
     labeller?.wake();
+    brandRater?.wake();
   };
   details.afterFetch = () => {
     history.wake();
     labeller?.wake();
+    brandRater?.wake();
   };
   const tokenTimer = setInterval(
     () => void session.token().catch((e: unknown) => log.error('site token refresh failed', e)),
