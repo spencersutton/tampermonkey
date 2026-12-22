@@ -42,9 +42,9 @@ export class ItemTypeStore extends BrandManager {
     return this.lastStamp;
   }
 
-  /** Stored lots without an item type. */
+  /** Stored open lots with fetched lot_details that still lack an item type. */
   async untypedItems(): Promise<Lot[]> {
-    return (await this.load())
+    return (await this.load('EXISTS (SELECT 1 FROM lot_details d WHERE d.lot_id = l.id)'))
       .values()
       .filter(lot => !lot.itemType)
       .toArray();

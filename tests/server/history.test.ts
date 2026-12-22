@@ -282,7 +282,7 @@ describe('identity', () => {
         [2, 'saw'],
       ]);
     };
-    await labeller.labelAll();
+    await labeller.labelAll({ flush: true });
     expect((await store.lot(1))?.itemType).toBe('driver');
     expect((await store.lot(2))?.itemType).toBe('driver');
     expect((await store.lot(3))?.itemType).toBe('saw');

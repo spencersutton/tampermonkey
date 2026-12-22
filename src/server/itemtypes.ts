@@ -21,8 +21,9 @@ import type { Store } from './store';
 
 export const DEFAULT_URL = 'https://nano-gpt.com/api/v1';
 export const DEFAULT_MODEL = 'mistralai/ministral-14b-instruct-2512';
-const BATCH = 40; // titles per request
-const VOCAB = 100; // types already in use sent with each request
+export const BATCH = 40; // titles per request
+export const VOCAB = 600; // types already in use sent with each request
+export const BATCH_WINDOW = Duration.from({ minutes: 15 }); // max wait before flushing a partial batch
 const MAX_BATCH_DESCRIPTION = 140; // max description snippet chars sent per item in a batch
 const RETRY = Duration.from({ minutes: 15 }); // how often to try again after a failure, with no pull to wake it
 const TIMEOUT = Duration.from({ minutes: 1 });
@@ -64,6 +65,7 @@ export class Labeller {
   afterLabel: () => void = () => {};
   private readonly url: string;
   private readonly waker = new Waker();
+  private readonly pendingSince = new Map<string | null, Instant>();
 
   constructor(
     private readonly store: Pick<Store, 'untypedItems' | 'commonTypes' | 'saveLotTypes'>,
@@ -71,6 +73,7 @@ export class Labeller {
     url = DEFAULT_URL,
     private readonly model = DEFAULT_MODEL,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly batchWindow = BATCH_WINDOW,
   ) {
     this.url = `${url.replace(/\/+$/, '')}/chat/completions`;
   }
@@ -84,17 +87,23 @@ export class Labeller {
       if (signal?.aborted) {
         return;
       }
+      let nextWait: Duration | null = null;
       try {
-        await this.labelAll();
+        nextWait = await this.labelAll();
       } catch (e) {
         log.error('item type labelling crashed', e); // keep the loop alive no matter what
       }
-      await this.waker.wait(RETRY, signal);
+      const wait = nextWait && ms(nextWait) < ms(RETRY) ? nextWait : RETRY;
+      await this.waker.wait(wait, signal);
     }
   }
 
-  /** Label items not covered by a saved identity or title fallback. */
-  async labelAll(): Promise<void> {
+  /**
+   * Label items not covered by a saved identity or title fallback. Full batches (`BATCH` items)
+   * send immediately; smaller per-category remainders wait up to `batchWindow` to accumulate more
+   * items unless `flush` is true. Returns the shortest remaining wait for deferred items, or null.
+   */
+  async labelAll({ flush = false } = {}): Promise<Duration | null> {
     const byCategory = new Map<string | null, Lot[]>();
     const labels = new Map<string | null, string>();
     const seen = new Set<string>();
@@ -109,41 +118,76 @@ export class Labeller {
       byCategory.getOrInsertComputed(value, () => []).push(lot);
       labels.set(value, lot.category.label || 'Other');
     }
-    const total = byCategory.values().sumBy(items => items.length);
+    for (const value of this.pendingSince.keys()) {
+      if (!byCategory.has(value)) {
+        this.pendingSince.delete(value);
+      }
+    }
+    if (!byCategory.size) {
+      return null;
+    }
+
+    const now = Temporal.Now.instant();
+    const windowMs = ms(this.batchWindow);
+    const toSend: { value: string | null; batch: Lot[]; clearsPending: boolean }[] = [];
+    let minWaitMs: number | null = null;
+
+    for (const [value, items] of byCategory) {
+      items.sort((a, b) => byCode(a.title.toLowerCase(), b.title.toLowerCase()));
+      let start = 0;
+      for (; start + BATCH <= items.length; start += BATCH) {
+        toSend.push({ value, batch: items.slice(start, start + BATCH), clearsPending: false });
+      }
+      const remainder = items.slice(start);
+      if (!remainder.length) {
+        this.pendingSince.delete(value);
+        continue;
+      }
+      const firstSeen = this.pendingSince.getOrInsertComputed(value, () => now);
+      const elapsedMs = now.epochMilliseconds - firstSeen.epochMilliseconds;
+      if (flush || elapsedMs >= windowMs) {
+        toSend.push({ value, batch: remainder, clearsPending: true });
+      } else {
+        const remainingMs = Math.max(1, windowMs - elapsedMs);
+        minWaitMs = minWaitMs === null ? remainingMs : Math.min(minWaitMs, remainingMs);
+      }
+    }
+
+    const total = toSend.sumBy(entry => entry.batch.length);
     if (!total) {
-      return;
+      return minWaitMs === null ? null : Duration.from({ milliseconds: minWaitMs });
     }
     log.info(`labelling item types for ${total} titles`);
     let done = 0;
     try {
-      for (const [value, items] of byCategory) {
-        items.sort((a, b) => byCode(a.title.toLowerCase(), b.title.toLowerCase()));
-        for (let start = 0; start < items.length; start += BATCH) {
-          const batch = items.slice(start, start + BATCH);
-          const types = await this.ask(
-            labels.get(value) ?? 'Other',
-            batch.map(lot => lot.title),
-            await this.store.commonTypes(value, VOCAB),
-            batch,
-          );
-          await this.store.saveLotTypes(
-            types.entries().map(([i, t]): [Lot, string] => [batch[i - 1]!, t]),
-          );
-          done += types.size;
+      for (const { value, batch, clearsPending } of toSend) {
+        const types = await this.ask(
+          labels.get(value) ?? 'Other',
+          batch.map(lot => lot.title),
+          await this.store.commonTypes(value, VOCAB),
+          batch,
+        );
+        await this.store.saveLotTypes(
+          types.entries().map(([i, t]): [Lot, string] => [batch[i - 1]!, t]),
+        );
+        if (clearsPending) {
+          this.pendingSince.delete(value);
         }
+        done += types.size;
       }
     } catch (e) {
       if (!(e instanceof LabelError)) {
         throw e;
       }
       log.warn(`item type labelling stopped after ${done} of ${total} titles: ${e.message}`);
-      return;
+      return RETRY;
     } finally {
       if (done) {
         this.afterLabel();
       }
     }
     log.info(`labelled ${done} of ${total} titles`);
+    return minWaitMs === null ? null : Duration.from({ milliseconds: minWaitMs });
   }
 
   /** {1-based index into titles: type} from the model. */

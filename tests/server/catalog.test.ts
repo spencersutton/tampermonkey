@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { Catalog, type CatalogStore } from '../../src/server/catalog';
 import { History } from '../../src/server/history';
-import { Labeller, parseReply } from '../../src/server/itemtypes';
+import { BATCH, Labeller, parseReply } from '../../src/server/itemtypes';
 import { ApiError, type LotPage, SiteApi } from '../../src/server/site';
 import { cleanType } from '../../src/shared/itemtype';
 // Catalog pulls and their load rules (src/server/catalog.ts), and the item type
@@ -277,6 +277,9 @@ describe('item type labeller', () => {
       rawLot({ id: 2, title: 'alpha drill' }),
       rawLot({ id: 3, title: 'Rug', category: { value: 'misc', label: '' } }),
     ]);
+    for (const id of [1, 2, 3]) {
+      await store.saveLotDetail({ id });
+    }
     await store.saveLotTypes([[{ title: 'Old', category: { value: 'tools' } }, 'saw']]);
     const bodies: { messages: { content: string }[]; model: string }[] = [];
     const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
@@ -287,7 +290,7 @@ describe('item type labeller', () => {
         : '1: drill driver\n2: saw';
       return Response.json({ choices: [{ message: { content: reply } }] });
     });
-    await new Labeller(store, 'key', 'https://llm.example/v1/', 'm', llm).labelAll();
+    await new Labeller(store, 'key', 'https://llm.example/v1/', 'm', llm).labelAll({ flush: true });
     expect(bodies.map(b => b.messages[1]!.content)).toEqual([
       'Site category: Tools\nTypes already in use: saw\n\nTitles:\n1: alpha drill\n2: Zeta Saw',
       'Site category: Other\nTypes already in use: (none yet)\n\nTitles:\n1: Rug',
@@ -298,6 +301,80 @@ describe('item type labeller', () => {
       'drill driver',
       'area rug',
     ]);
+  });
+
+  test('skips lots whose lot_details have not been fetched yet', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([
+      rawLot({ id: 1, title: 'Fetched Drill' }),
+      rawLot({ id: 2, title: 'Unfetched Saw' }),
+    ]);
+    await store.saveLotDetail({ id: 1, brand: 'DeWalt', model: 'DCD771' });
+    expect((await store.untypedItems()).map(l => l.id)).toEqual([1]);
+
+    const prompts: string[] = [];
+    const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      prompts.push(body.messages[1].content);
+      const reply = body.messages[1].content.includes('Unfetched Saw')
+        ? '1: saw'
+        : '1: drill driver';
+      return Response.json({ choices: [{ message: { content: reply } }] });
+    });
+    const labeller = new Labeller(store, 'key', undefined, undefined, llm);
+    await labeller.labelAll({ flush: true });
+    expect((await store.lot(1))?.itemType).toBe('drill driver');
+    expect((await store.lot(2))?.itemType).toBeUndefined();
+
+    await store.saveLotDetail({ id: 2, brand: 'Makita', model: 'XSH06' });
+    await labeller.labelAll({ flush: true });
+    expect((await store.lot(2))?.itemType).toBe('saw');
+    expect(prompts.length).toBe(2);
+  });
+
+  test('sends full batches immediately and holds partial leftovers until the batch window expires', async () => {
+    const store = await db.openStore();
+    const total = BATCH + 2;
+    const lots = Array.from({ length: total }, (_, i) =>
+      rawLot({ id: i + 1, title: `Tool ${String(i + 1).padStart(2, '0')}` }),
+    );
+    await store.replaceAll(lots);
+    for (const lot of lots) {
+      await store.saveLotDetail({ id: lot.id });
+    }
+
+    const batchSizes: number[] = [];
+    const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      const lines = (body.messages[1].content as string)
+        .split('\n')
+        .filter((l: string) => /^\d+: /.test(l));
+      batchSizes.push(lines.length);
+      const reply = lines.map((_: string, i: number) => `${i + 1}: hand tool`).join('\n');
+      return Response.json({ choices: [{ message: { content: reply } }] });
+    });
+
+    const labeller = new Labeller(
+      store,
+      'key',
+      undefined,
+      undefined,
+      llm,
+      Duration.from({ milliseconds: 50 }),
+    );
+    const wait = await labeller.labelAll();
+    expect(batchSizes).toEqual([BATCH]);
+    expect(wait).not.toBeNull();
+    expect((await store.untypedItems()).length).toBe(2);
+
+    // Leftover items flush automatically once the window expires in runForever().
+    const stop = new AbortController();
+    const loop = labeller.runForever(stop.signal);
+    await until(() => batchSizes.length === 2);
+    stop.abort();
+    await loop;
+    expect(batchSizes).toEqual([BATCH, 2]);
+    expect(await store.untypedItems()).toEqual([]);
   });
 
   test('batch labelling includes brand, model, and truncated description snippet when available', async () => {
@@ -314,7 +391,7 @@ describe('item type labeller', () => {
       bodies.push(JSON.parse(String(init?.body)));
       return Response.json({ choices: [{ message: { content: '1: drill driver' } }] });
     });
-    await new Labeller(store, 'key', undefined, undefined, llm).labelAll();
+    await new Labeller(store, 'key', undefined, undefined, llm).labelAll({ flush: true });
     const userPrompt = bodies[0]?.messages[1]?.content ?? '';
     expect(userPrompt).toContain(
       '1: Compact Kit [Brand: DeWalt | Model: DCD771] — Line one. Line two.',
@@ -326,8 +403,9 @@ describe('item type labeller', () => {
   test('a failed request stops the run and leaves the rest untyped', async () => {
     const store = await db.openStore();
     await store.replaceAll([rawLot({ id: 1, title: 'Saw' })]);
+    await store.saveLotDetail({ id: 1 });
     const llm = fakeFetch(() => Promise.resolve(new Response('busy', { status: 429 })));
-    await new Labeller(store, 'key', undefined, undefined, llm).labelAll();
+    await new Labeller(store, 'key', undefined, undefined, llm).labelAll({ flush: true });
     expect((await store.untypedItems()).length).toBe(1);
   });
 });

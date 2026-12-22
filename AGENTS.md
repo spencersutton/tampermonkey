@@ -308,6 +308,9 @@ committing.
 - `lot_details.lot_id` references `lots.id` with `ON DELETE CASCADE`. Fetch
   details after catalog commit, seed parent lots first in tests, and reopen
   falsely closed lots in place so corrected fields and details survive.
+  `untypedItems()` only returns open lots with `lot_details` saved, and
+  `Labeller.labelAll()` holds partial batches (`< BATCH`) for `BATCH_WINDOW`
+  (15m) unless `{ flush: true }` is passed.
 - `filters.lot_id` references `lots(id)` with `ON DELETE CASCADE` and only
   applies to open lots (`replaceAll` deletes closing lots from `filters` and
   bumps `filtersRev`). Clients sync their whole `filters` list, which may still
