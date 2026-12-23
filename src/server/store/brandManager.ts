@@ -582,6 +582,35 @@ export class BrandManager extends DetailStore {
     }));
   }
 
+  /** One unrated canonical brand by id, with up to 3 sample lot titles. */
+  async unratedBrand(id: number): Promise<UnratedBrand | null> {
+    const row = await this.get<{
+      id: string | number;
+      name: string;
+      samples: string[] | null;
+    }>(
+      `SELECT
+         b.id,
+         b.display_name AS name,
+         (array_remove(array_agg(DISTINCT left(l.title, 70) ORDER BY left(l.title, 70)), NULL))[1:3] AS samples
+       FROM brands b
+       LEFT JOIN lot_details d ON d.brand_id = b.id
+       LEFT JOIN lots l ON l.id = d.lot_id
+       WHERE b.id = $1
+         AND b.rating IS NULL
+       GROUP BY b.id, b.display_name`,
+      [id],
+    );
+    if (!row) {
+      return null;
+    }
+    return {
+      id: toInt(row.id),
+      name: row.name,
+      samples: row.samples ?? [],
+    };
+  }
+
   /** Save automatic brand ratings without overwriting any brand that is already rated. */
   async saveBrandRatings(
     ratings: Iterable<{ id: number; rating: number; notes: string | null }>,

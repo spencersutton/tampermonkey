@@ -50,6 +50,7 @@ import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 // server's own Origin. Without a password, the Host header must be a local name
 // (stops DNS rebinding).
 import { ms, sleep } from '../shared/time';
+import type { BrandRater } from './brandrater';
 import type { Catalog } from './catalog';
 import { HISTORY_LIMIT, type History } from './history';
 import { field, isRecord, prop } from './json';
@@ -159,6 +160,7 @@ export interface Deps {
   session: SiteSession;
   catalog: Catalog;
   history: History;
+  brandRater?: BrandRater | null;
   password: string | null;
   allowHosts?: string[];
   tls?: boolean;
@@ -415,7 +417,28 @@ export function createApp(deps: Deps) {
     });
   });
   app.get('/api/brand-ratings', async () => json(await store.brandRatings()));
-  app.get('/api/brands', async () => json(await store.brandDirectory()));
+  app.get('/api/brands', async () =>
+    json({ ...(await store.brandDirectory()), canAutoRate: Boolean(deps.brandRater) }),
+  );
+  app.post('/api/brands/rate', async c => {
+    if (!deps.brandRater) {
+      return error(503, 'Brand rating is not configured (set TLX_LLM_KEY).');
+    }
+    const body = await readJson(c.req.raw);
+    const rawBrandId = body['brandId'];
+    if (rawBrandId !== undefined) {
+      if (
+        typeof rawBrandId !== 'number' ||
+        !Number.isSafeInteger(rawBrandId) ||
+        rawBrandId < 1 ||
+        rawBrandId > MAX_ID
+      ) {
+        throw new BadRequest('Expected a valid brandId');
+      }
+      return json(await deps.brandRater.rateBrand(rawBrandId));
+    }
+    return json(await deps.brandRater.rateNow());
+  });
   app.get('/api/brands/lots', async c => {
     const brandIdParam = c.req.query('brandId');
     const source = c.req.query('source');

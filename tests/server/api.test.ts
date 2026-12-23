@@ -53,6 +53,54 @@ test('brand management protects edits, preserves original spellings and respects
   expect((await store.lotMetadata(2))?.brand).toBe(source);
 });
 
+test('POST /api/brands/rate triggers manual brand rating and reports configuration state', async () => {
+  const locked = await setup({ password: 'private' });
+  expect((await locked.post('/api/brands/rate', {})).status).toBe(401);
+
+  const unconfigured = await setup();
+  expect((await (await unconfigured.request('/api/brands')).json()).canAutoRate).toBe(false);
+  expect((await unconfigured.request('/api/brands/rate', { method: 'POST' })).status).toBe(403);
+  expect((await unconfigured.post('/api/brands/rate', {})).status).toBe(503);
+
+  const llm = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    const ids = [...String(body.messages[1].content).matchAll(/id=(\d+)/g)].map(m => Number(m[1]));
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              ratings: ids.map(id => ({ id, rating: 4, notes: 'Solid maker' })),
+            }),
+          },
+        },
+      ],
+    });
+  }) as typeof fetch;
+
+  const { request, post, store } = await setup({ brandRaterFetch: llm });
+  expect((await (await request('/api/brands')).json()).canAutoRate).toBe(true);
+  expect((await post('/api/brands/rate', { brandId: 0 })).status).toBe(400);
+  expect((await post('/api/brands/rate', { brandId: 'bad' })).status).toBe(400);
+
+  await store.replaceAll([lot(1, 'Acme Drill'), lot(2, 'Bravo Saw')]);
+  await store.saveLotDetail({ id: 1, brand: 'Acme' });
+  await store.saveLotDetail({ id: 2, brand: 'Bravo' });
+  const dir = await store.brandDirectory();
+  const acme = dir.brands.find(b => b.display === 'Acme')!;
+
+  // Rate one specific brand first.
+  const single = await post('/api/brands/rate', { brandId: acme.id });
+  expect(single.status).toBe(200);
+  expect(await single.json()).toEqual({ total: 1, rated: 1, skipped: 0, error: null });
+
+  // Then rate all remaining unrated brands on open lots.
+  const batch = await post('/api/brands/rate', {});
+  expect(batch.status).toBe(200);
+  expect(await batch.json()).toEqual({ total: 1, rated: 1, skipped: 0, error: null });
+  expect((await store.brandRatings()).map(r => r.name)).toEqual(['Acme', 'Bravo']);
+});
+
 test('aliasing a brand merges pinned lots, aliases and metadata and deletes the obsolete brand row', async () => {
   const { request, send, store } = await setup();
   const edit = (body: unknown) => send('PUT', '/api/brands', body);

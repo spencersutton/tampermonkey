@@ -1,4 +1,10 @@
-import type { Brand, BrandDirectory, BrandRule, BrandSource } from '../../shared/brands';
+import type {
+  Brand,
+  BrandDirectory,
+  BrandRateResult,
+  BrandRule,
+  BrandSource,
+} from '../../shared/brands';
 
 export const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 const spelling = (name: string) => nameKey(name).replace(/[^\p{L}\p{N}]/gu, '');
@@ -315,6 +321,42 @@ export function brandMatches(brands: Brand[], query: string) {
     )
     .toSorted((left, right) => left.display.length - right.display.length)
     .slice(0, 8);
+}
+
+export function formatBrandRateOutcome(
+  result: BrandRateResult,
+  brandName?: string,
+): { error?: string; notice?: string } {
+  if (brandName) {
+    if (result.error) {
+      return { error: `Couldn’t rate ${brandName}: ${result.error}` };
+    }
+    if (result.total === 0) {
+      return { notice: `${brandName} is already rated.` };
+    }
+    if (result.rated > 0) {
+      return { notice: `Rated ${brandName}.` };
+    }
+    if (result.skipped > 0) {
+      return { notice: `Skipped ${brandName} (ambiguous).` };
+    }
+    return { notice: `No rating returned for ${brandName}.` };
+  }
+  if (result.error) {
+    if (result.rated > 0) {
+      const noun = result.total === 1 ? 'brand' : 'brands';
+      return {
+        error: `Rated ${result.rated} of ${result.total} ${noun} before stopping: ${result.error}`,
+      };
+    }
+    return { error: `Brand rating failed: ${result.error}` };
+  }
+  if (result.total === 0) {
+    return { notice: 'No unrated brands on open lots.' };
+  }
+  const noun = result.total === 1 ? 'brand' : 'brands';
+  const skipped = result.skipped ? ` (${result.skipped} skipped as ambiguous)` : '';
+  return { notice: `Rated ${result.rated} of ${result.total} ${noun}${skipped}.` };
 }
 
 export function toggleLotSelection(

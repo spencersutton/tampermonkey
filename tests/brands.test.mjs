@@ -11,6 +11,7 @@ after(() => vite.close());
 const {
   indexBrands,
   brandMatches,
+  formatBrandRateOutcome,
   mappingChoices,
   matchedAlias,
   parseBrandsUrl,
@@ -439,6 +440,40 @@ test('brand reputation uses exact normalized names and distinguishes unknown fro
   for (const brand of [null, 'NA', 'N/A', 'Unknown', 'Mixed']) {
     assert.equal(badge(brand), undefined);
   }
+});
+
+test('formatBrandRateOutcome summarizes batch and single-brand rating results', () => {
+  assert.deepEqual(formatBrandRateOutcome({ total: 0, rated: 0, skipped: 0, error: null }), {
+    notice: 'No unrated brands on open lots.',
+  });
+  assert.deepEqual(formatBrandRateOutcome({ total: 3, rated: 2, skipped: 1, error: null }), {
+    notice: 'Rated 2 of 3 brands (1 skipped as ambiguous).',
+  });
+  assert.deepEqual(formatBrandRateOutcome({ total: 5, rated: 2, skipped: 0, error: 'HTTP 429' }), {
+    error: 'Rated 2 of 5 brands before stopping: HTTP 429',
+  });
+  assert.deepEqual(
+    formatBrandRateOutcome({ total: 1, rated: 1, skipped: 0, error: null }, 'Acme'),
+    {
+      notice: 'Rated Acme.',
+    },
+  );
+  assert.deepEqual(
+    formatBrandRateOutcome({ total: 1, rated: 0, skipped: 1, error: null }, 'Acme'),
+    {
+      notice: 'Skipped Acme (ambiguous).',
+    },
+  );
+  assert.deepEqual(
+    formatBrandRateOutcome({ total: 0, rated: 0, skipped: 0, error: null }, 'Acme'),
+    {
+      notice: 'Acme is already rated.',
+    },
+  );
+  assert.deepEqual(
+    formatBrandRateOutcome({ total: 1, rated: 0, skipped: 0, error: 'timeout' }, 'Acme'),
+    { error: 'Couldn’t rate Acme: timeout' },
+  );
 });
 
 test('brand and model names link to the catalog and a separate Google icon retains web search', () => {

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createApp } from '../../src/server/app';
+import { BrandRater } from '../../src/server/brandrater';
 import { Catalog } from '../../src/server/catalog';
 import { History } from '../../src/server/history';
 import { SiteSession } from '../../src/server/session';
@@ -57,6 +58,8 @@ export interface Options {
   loggedIn?: boolean;
   /** Answer the site's API; by default, captured replies for their paths and a 404 otherwise. */
   site?: (call: SiteCall) => Response;
+  /** Custom fetch for BrandRater; when provided, wires a BrandRater into the app. */
+  brandRaterFetch?: typeof fetch;
 }
 
 export async function setup(options: Options = {}) {
@@ -99,11 +102,15 @@ export async function setup(options: Options = {}) {
     pulls.push(result);
     return result;
   };
+  const brandRater = options.brandRaterFetch
+    ? new BrandRater(store, 'test-key', undefined, undefined, options.brandRaterFetch)
+    : null;
   const app = createApp({
     store,
     session,
     catalog,
     history,
+    brandRater,
     password: options.password ?? null,
     staticDir,
     siteFetch,

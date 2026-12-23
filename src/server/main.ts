@@ -137,6 +137,7 @@ async function main() {
     session,
     catalog,
     history,
+    brandRater,
     password,
     allowHosts: args['allow-host'],
     tls: Boolean(args['tls-cert']),

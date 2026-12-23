@@ -3,10 +3,20 @@
   display: flex;
   flex-direction: column;
 }
-.bm-total {
+.bm-topbar-meta {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.bm-total {
   color: var(--muted);
   font-size: 13px;
+}
+.bm-line-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
 }
 .bm-layout {
   flex: 1;

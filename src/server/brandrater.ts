@@ -1,3 +1,4 @@
+import type { BrandRateResult } from '../shared/brands';
 import { ms } from '../shared/time';
 import { DEFAULT_MODEL, DEFAULT_URL } from './itemtypes';
 import { isRecord, prop } from './json';
@@ -97,9 +98,11 @@ export class BrandRater {
   private readonly waker = new Waker();
   private readonly skipped = new Set<number>(); // brands the model declined to rate in this process
   private pendingSince: Instant | null = null;
+  private inFlight: Promise<unknown> = Promise.resolve();
+  private manualRun: Promise<BrandRateResult> | null = null;
 
   constructor(
-    private readonly store: Pick<Store, 'unratedBrands' | 'saveBrandRatings'>,
+    private readonly store: Pick<Store, 'unratedBrands' | 'unratedBrand' | 'saveBrandRatings'>,
     private readonly key: string,
     url = DEFAULT_URL,
     private readonly model = DEFAULT_MODEL,
@@ -111,6 +114,15 @@ export class BrandRater {
 
   wake(): void {
     this.waker.wake();
+  }
+
+  private serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.inFlight.then(fn, fn);
+    this.inFlight = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   async runForever(signal?: AbortSignal): Promise<void> {
@@ -134,7 +146,75 @@ export class BrandRater {
    * remainders wait up to `batchWindow` to accumulate more brands unless `flush` is true. Returns
    * the remaining wait for deferred brands, or null.
    */
-  async rateAll({ flush = false } = {}): Promise<Duration | null> {
+  rateAll({ flush = false } = {}): Promise<Duration | null> {
+    return this.serialize(async () => {
+      const { nextWait } = await this.runBatch({ flush, retrySkipped: false });
+      return nextWait;
+    });
+  }
+
+  /**
+   * Immediately rate all unrated brands on open lots (flushing any partial batch and retrying
+   * skipped ones).
+   */
+  rateNow(): Promise<BrandRateResult> {
+    if (this.manualRun) {
+      return this.manualRun;
+    }
+    const run = this.serialize(async () => {
+      const { result } = await this.runBatch({ flush: true, retrySkipped: true });
+      return result;
+    }).finally(() => {
+      if (this.manualRun === run) {
+        this.manualRun = null;
+      }
+    });
+    this.manualRun = run;
+    return run;
+  }
+
+  /** Immediately rate one unrated brand by id. */
+  rateBrand(id: number): Promise<BrandRateResult> {
+    return this.serialize(async () => {
+      const brand = await this.store.unratedBrand(id);
+      if (!brand) {
+        return { total: 0, rated: 0, skipped: 0, error: null };
+      }
+      this.skipped.delete(id);
+      log.info(`rating brand ${brand.name} (#${id})`);
+      try {
+        const parsed = await this.ask([brand]);
+        const item = parsed.get(id);
+        if (!item || item.rating === null) {
+          this.skipped.add(id);
+          log.info(`skipped brand ${brand.name} (#${id}) as ambiguous`);
+          return { total: 1, rated: 0, skipped: 1, error: null };
+        }
+        const rated = await this.store.saveBrandRatings([
+          { id: item.id, rating: item.rating, notes: item.notes },
+        ]);
+        log.info(`rated brand ${brand.name} (#${id}): ${item.rating}/5`);
+        return { total: 1, rated, skipped: 0, error: null };
+      } catch (e) {
+        if (!(e instanceof BrandRateError)) {
+          throw e;
+        }
+        log.warn(`brand rating for ${brand.name} (#${id}) failed: ${e.message}`);
+        return { total: 1, rated: 0, skipped: 0, error: e.message };
+      }
+    });
+  }
+
+  private async runBatch({
+    flush,
+    retrySkipped,
+  }: {
+    flush: boolean;
+    retrySkipped: boolean;
+  }): Promise<{ nextWait: Duration | null; result: BrandRateResult }> {
+    if (retrySkipped) {
+      this.skipped.clear();
+    }
     const allUnrated = await this.store.unratedBrands();
     const unratedIds = new Set(allUnrated.map(b => b.id));
     for (const id of this.skipped) {
@@ -145,7 +225,7 @@ export class BrandRater {
     const pending = allUnrated.filter(b => !this.skipped.has(b.id));
     if (!pending.length) {
       this.pendingSince = null;
-      return null;
+      return { nextWait: null, result: { total: 0, rated: 0, skipped: 0, error: null } };
     }
 
     const now = Temporal.Now.instant();
@@ -171,7 +251,7 @@ export class BrandRater {
 
     const total = toSend.sumBy(entry => entry.batch.length);
     if (!total) {
-      return nextWait;
+      return { nextWait, result: { total: 0, rated: 0, skipped: 0, error: null } };
     }
     log.info(`rating ${total} unrated brands`);
     let rated = 0;
@@ -200,12 +280,12 @@ export class BrandRater {
         throw e;
       }
       log.warn(`brand rating stopped after ${rated} of ${total} brands: ${e.message}`);
-      return RETRY;
+      return { nextWait: RETRY, result: { total, rated, skipped, error: e.message } };
     }
     log.info(
       `rated ${rated} of ${total} brands${skipped ? ` (${skipped} skipped as ambiguous)` : ''}`,
     );
-    return nextWait;
+    return { nextWait, result: { total, rated, skipped, error: null } };
   }
 
   /** Ask the model to rate one batch of brands. */

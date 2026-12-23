@@ -18,6 +18,7 @@ import {
   type BrandGroup,
   type BrandRow,
   brandsPageHref,
+  formatBrandRateOutcome,
   indexBrands,
   mappingChoices,
   matchedAlias,
@@ -25,7 +26,7 @@ import {
   parseBrandsUrl,
   toggleLotSelection,
 } from '../logic/brandManager';
-import { editBrand, fetchBrandLots, fetchBrands } from '../server/api';
+import { editBrand, fetchBrandLots, fetchBrands, rateBrands } from '../server/api';
 import { useSetting } from '../server/settings';
 
 function inputValue(form: FormData, key: string) {
@@ -47,6 +48,7 @@ export function BrandsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ratingLabel, setRatingLabel] = useState('');
   const initialSynced = useRef(false);
 
   const directory = useMemo(() => data && indexBrands(data), [data]);
@@ -158,6 +160,28 @@ export function BrandsPage() {
     }
   };
 
+  const autoRate = async (brand?: Brand) => {
+    setRatingLabel(brand ? `Rating ${brand.display}…` : 'Rating unrated brands…');
+    setError('');
+    setNotice('');
+    try {
+      const result = await rateBrands(brand?.id);
+      if (result.rated > 0) {
+        setData(await fetchBrands());
+      }
+      const outcome = formatBrandRateOutcome(result, brand?.display);
+      if (outcome.error) {
+        setError(outcome.error);
+      } else if (outcome.notice) {
+        setNotice(outcome.notice);
+      }
+    } catch (reason) {
+      setError(message(reason));
+    } finally {
+      setRatingLabel('');
+    }
+  };
+
   function search(value: string) {
     setSelected('');
     setQuery(value);
@@ -195,11 +219,25 @@ export function BrandsPage() {
             Filters
           </a>
         </nav>
-        {data && <span class="bm-total">{count(data.brands.length)} brands</span>}
+        {data && (
+          <div class="bm-topbar-meta">
+            <span class="bm-total">{count(data.brands.length)} brands</span>
+            {data.canAutoRate && (
+              <button
+                class="btn btn-small"
+                disabled={busy || Boolean(ratingLabel)}
+                onClick={() => void autoRate()}
+                title="Rate unrated brands on open lots now"
+              >
+                {ratingLabel ? 'Rating…' : 'Rate unrated'}
+              </button>
+            )}
+          </div>
+        )}
       </header>
-      {(error || notice || busy) && (
+      {(error || notice || busy || ratingLabel) && (
         <div class={`bm-notice ${error ? 'bad' : ''}`} role="status">
-          {error || notice || 'Saving…'}
+          {error || notice || ratingLabel || 'Saving…'}
           {error && (
             <button class="btn-text" onClick={() => setError('')}>
               Dismiss
@@ -302,6 +340,8 @@ export function BrandsPage() {
               byId={directory.byId}
               byKey={directory.byKey}
               save={save}
+              ratingBusy={Boolean(ratingLabel)}
+              onAutoRate={brand => void autoRate(brand)}
               openRow={openRow}
               back={() => setSelected('')}
             />
@@ -339,6 +379,8 @@ interface EditorProps {
   data: BrandDirectory;
   byId: Map<number, Brand>;
   save: Save;
+  ratingBusy: boolean;
+  onAutoRate: (brand: Brand) => void;
   openRow: (name: string) => void;
   back: () => void;
 }
@@ -394,7 +436,17 @@ function CreateBrandForm({
   );
 }
 
-function BrandEditor({ row, data, byId, byKey, save, openRow, back }: EditorProps) {
+function BrandEditor({
+  row,
+  data,
+  byId,
+  byKey,
+  save,
+  ratingBusy,
+  onAutoRate,
+  openRow,
+  back,
+}: EditorProps) {
   const { profile } = row;
   const [renaming, setRenaming] = useState(false);
   const canRename = Boolean(profile && profile.display === profile.name && !row.rules.length);
@@ -430,13 +482,29 @@ function BrandEditor({ row, data, byId, byKey, save, openRow, back }: EditorProp
           <section class="bm-panel">
             <div class="bm-line">
               <h2>Rating &amp; notes</h2>
-              {canRename && (
-                <button class="btn-text" onClick={() => setRenaming(!renaming)}>
-                  {renaming ? 'Cancel rename' : 'Rename'}
-                </button>
-              )}
+              <div class="bm-line-actions">
+                {data.canAutoRate && profile.rating === null && (
+                  <button
+                    class="btn-text"
+                    disabled={ratingBusy}
+                    onClick={() => onAutoRate(profile)}
+                    title="Ask the LLM to rate this brand now"
+                  >
+                    {ratingBusy ? 'Rating…' : 'Auto-rate'}
+                  </button>
+                )}
+                {canRename && (
+                  <button class="btn-text" onClick={() => setRenaming(!renaming)}>
+                    {renaming ? 'Cancel rename' : 'Rename'}
+                  </button>
+                )}
+              </div>
             </div>
-            <Profile key={profile.id} brand={profile} save={save} />
+            <Profile
+              key={`${profile.id}:${profile.rating ?? ''}:${profile.notes ?? ''}`}
+              brand={profile}
+              save={save}
+            />
             {canRename && renaming && (
               <div class="bm-rename">
                 <p>

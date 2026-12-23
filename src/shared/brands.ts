@@ -32,6 +32,14 @@ export interface BrandDirectory {
   sources: BrandSource[];
   aliases: BrandAlias[];
   rules: BrandRule[];
+  canAutoRate?: boolean;
+}
+
+export interface BrandRateResult {
+  total: number;
+  rated: number;
+  skipped: number;
+  error: string | null;
 }
 
 export interface BrandLot {

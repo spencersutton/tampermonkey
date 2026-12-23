@@ -532,4 +532,79 @@ describe('brand rater', () => {
     expect(batchSizes).toEqual([BRAND_BATCH, 2]);
     expect(await store.unratedBrands()).toEqual([]);
   });
+
+  test('rateNow flushes immediately and retries skipped brands, and rateBrand rates one brand by id', async () => {
+    const store = await db.openStore();
+    await store.replaceAll([
+      rawLot({ id: 1, title: 'Open Widget' }),
+      rawLot({ id: 2, title: 'Closed Gadget' }),
+    ]);
+    await store.saveLotDetail({ id: 1, brand: 'OpenCo' });
+    await store.saveLotDetail({ id: 2, brand: 'ClosedCo' });
+    // Close lot 2 so ClosedCo only has closed lots.
+    await store.replaceAll([rawLot({ id: 1, title: 'Open Widget' })]);
+
+    const dir = await store.brandDirectory();
+    const openCo = dir.brands.find(b => b.display === 'OpenCo')!;
+    const closedCo = dir.brands.find(b => b.display === 'ClosedCo')!;
+
+    let attempt = 0;
+    const llm = fakeFetch(async (_url: string | URL | Request, init?: RequestInit) => {
+      attempt += 1;
+      const body = JSON.parse(String(init?.body));
+      const prompt = String(body.messages[1].content);
+      if (prompt.includes(`id=${closedCo.id}`)) {
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  ratings: [{ id: closedCo.id, rating: 4, notes: 'Established maker' }],
+                }),
+              },
+            },
+          ],
+        });
+      }
+      // First automatic pass skips OpenCo as ambiguous; manual rateNow retries and rates it.
+      const rating = attempt === 1 ? null : 3;
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                ratings: [{ id: openCo.id, rating, notes: rating ? 'Value brand' : 'Ambiguous' }],
+              }),
+            },
+          },
+        ],
+      });
+    });
+
+    const rater = new BrandRater(store, 'key', undefined, undefined, llm);
+    await rater.rateAll({ flush: true });
+    expect(await store.brandRatings()).toEqual([]);
+
+    // rateNow retries the skipped open-lot brand and saves it.
+    expect(await rater.rateNow()).toEqual({ total: 1, rated: 1, skipped: 0, error: null });
+    // Calling rateNow again with nothing left returns zeros without calling LLM.
+    expect(await rater.rateNow()).toEqual({ total: 0, rated: 0, skipped: 0, error: null });
+    expect(attempt).toBe(2);
+
+    // rateBrand rates a specific brand even when it only has closed lots.
+    expect(await rater.rateBrand(closedCo.id)).toEqual({
+      total: 1,
+      rated: 1,
+      skipped: 0,
+      error: null,
+    });
+    // Already-rated brand returns total: 0 without another LLM call.
+    expect(await rater.rateBrand(closedCo.id)).toEqual({
+      total: 0,
+      rated: 0,
+      skipped: 0,
+      error: null,
+    });
+    expect(attempt).toBe(3);
+  });
 });
