@@ -210,8 +210,13 @@ BEGIN
     IF NEW.brand_id IS DISTINCT FROM OLD.brand_id THEN
       RAISE EXCEPTION 'Edit either brand or brand_id, not both';
     END IF;
-    IF EXISTS (SELECT FROM brand_rules WHERE brand_key(alias) = brand_key(v_brand))
-       OR EXISTS (SELECT FROM brands WHERE brand_key(name) = brand_key(v_brand) AND qualifier IS NOT NULL) THEN
+    IF EXISTS (SELECT FROM brands WHERE brand_key(name) = brand_key(v_brand) AND qualifier IS NOT NULL)
+       OR (EXISTS (SELECT FROM brand_rules WHERE brand_key(alias) = brand_key(v_brand))
+           AND NOT EXISTS (
+             SELECT FROM brand_rules r JOIN brands b ON b.id = r.brand_id
+             WHERE brand_key(r.alias) = brand_key(v_brand)
+               AND brand_key(b.display_name) = brand_key(v_brand)
+           )) THEN
       RAISE EXCEPTION 'Ambiguous brand: choose a qualified name or brand_id';
     END IF;
     SELECT brand_id INTO NEW.brand_id FROM brand_aliases WHERE brand_key(alias) = brand_key(v_brand);

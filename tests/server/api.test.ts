@@ -722,6 +722,44 @@ describe('/api/lot-info', () => {
     );
     expect(row).toEqual({ brand_id: null, brand_manual: false });
   });
+
+  test('allows editing to a canonical target brand that also has brand_rules, while still rejecting ambiguous rule aliases', async () => {
+    const s = await setup();
+    await s.store.replaceAll([lot(1, 'BMX Bike'), lot(2, 'Oil Heater')]);
+    await s.store.saveLotDetail({ id: 1, brand: 'Unbranded' });
+    await s.store.saveLotDetail({ id: 2, brand: 'Unbranded' });
+
+    await s.store
+      .sql`INSERT INTO brands (name) VALUES ('DK Bicycles'), ('Foo Lighting'), ('Foo Tools')`;
+    await s.store.sql`INSERT INTO brands (name, qualifier) VALUES ('DK', 'Publishing')`;
+    await s.store.sql`INSERT INTO brand_rules (alias, brand_id, title_pattern)
+      SELECT 'DK Bicycles', id, 'bike' FROM brands WHERE display_name = 'DK Bicycles'`;
+    await s.store.sql`INSERT INTO brand_rules (alias, brand_id, title_pattern)
+      SELECT 'DK Bicycles', id, 'book' FROM brands WHERE display_name = 'DK (Publishing)'`;
+    await s.store.sql`INSERT INTO brand_rules (alias, brand_id, title_pattern)
+      SELECT 'Foo', id, 'lamp' FROM brands WHERE display_name = 'Foo Lighting'`;
+    await s.store.sql`INSERT INTO brand_rules (alias, brand_id, title_pattern)
+      SELECT 'Foo', id, 'drill' FROM brands WHERE display_name = 'Foo Tools'`;
+
+    const edit = (body: unknown) => s.send('PUT', '/api/lot-info', body);
+
+    const ok = await edit({ lotId: 1, title: 'BMX Bike', brand: 'DK Bicycles' });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).brand).toBe('DK Bicycles');
+
+    await s.store.sql`UPDATE all_lots_view SET brand = 'DK Bicycles' WHERE id = 2`;
+    expect((await s.store.lot(2))?.brand).toBe('DK Bicycles');
+
+    const ambig = await edit({ lotId: 1, title: 'BMX Bike', brand: 'Foo' });
+    expect(ambig.status).toBe(400);
+    expect((await ambig.json()).error).toBe(
+      'Ambiguous brand. Choose a specific target brand name.',
+    );
+
+    await expect(s.store.sql`UPDATE all_lots_view SET brand = 'Foo' WHERE id = 2`).rejects.toThrow(
+      /Ambiguous brand/,
+    );
+  });
 });
 
 describe('/api/history', () => {

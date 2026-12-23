@@ -619,9 +619,19 @@ export class BrandManager extends DetailStore {
         `Ambiguous brand. Choose a qualified name: ${qualified.map(r => r.display).join(', ')}.`,
       );
     }
-    if (
-      await this.get('SELECT 1 FROM brand_rules WHERE brand_key(alias) = brand_key($1)', [name], tx)
-    ) {
+    const rule = await this.get<{ target: number | null }>(
+      `SELECT MAX(b.id::int) FILTER (WHERE brand_key(b.display_name) = brand_key($1)) AS target
+       FROM brand_rules r
+       JOIN brands b ON b.id = r.brand_id
+       WHERE brand_key(r.alias) = brand_key($1)
+       HAVING COUNT(*) > 0`,
+      [name],
+      tx,
+    );
+    if (rule) {
+      if (rule.target !== null) {
+        return rule.target;
+      }
       throw new BrandInputError('Ambiguous brand. Choose a specific target brand name.');
     }
     const aliased = await this.get<{ id: number }>(
