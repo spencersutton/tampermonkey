@@ -248,11 +248,22 @@
 .bm-map .btn span:last-child {
   white-space: nowrap;
 }
-.bm-pending {
+.bm-pending,
+.bm-merge-box {
   padding: 8px 10px;
   border: 1px solid var(--primary);
   border-radius: 8px;
   background: var(--primary-soft);
+  margin: 8px 0;
+}
+.bm-add-alias {
+  margin-top: 8px;
+}
+.bm-no-results {
+  display: block;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 .bm-status {
   display: flex;

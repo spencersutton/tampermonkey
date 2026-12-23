@@ -417,10 +417,21 @@ export function createApp(deps: Deps) {
   app.get('/api/brand-ratings', async () => json(await store.brandRatings()));
   app.get('/api/brands', async () => json(await store.brandDirectory()));
   app.get('/api/brands/lots', async c => {
+    const brandIdParam = c.req.query('brandId');
     const source = c.req.query('source');
     const page = integer(c.req.query('page') ?? '1');
-    if (!source?.trim() || !page || page < 1 || page > MAX_ID) {
-      throw new BadRequest('Expected a source name and positive page number');
+    if (!page || page < 1 || page > MAX_ID) {
+      throw new BadRequest('Expected a positive page number');
+    }
+    if (brandIdParam !== undefined) {
+      const brandId = integer(brandIdParam);
+      if (!brandId || brandId < 1 || brandId > MAX_ID) {
+        throw new BadRequest('Expected a valid brandId');
+      }
+      return json(await store.brandLotsByBrand(brandId, page));
+    }
+    if (!source?.trim()) {
+      throw new BadRequest('Expected a brandId or source name');
     }
     return json(await store.brandLots(source, page));
   });

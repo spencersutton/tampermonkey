@@ -82,24 +82,29 @@ committing.
   `row.retailPct` includes pre-tax fees.
 - `BrandModelList` is shared: scope single-line ellipsis to `.card-identity`
   and keep the Google link outside the clipped text so it stays visible.
-  Card and dialog rating pills open `/brands?brand=…` in a new tab. Initialize
-  both search and selection so the editor opens directly on mobile too.
-- At `/brands`, keep Rating & notes, Alias, Matching rules, and Lots as
-  separate panels that stay scoped to the selected row. Bidirectional alias
-  choices use each source row's raw spelling and unpinned count and allow
-  0-lot spellings (for future imports), while blocking aliases from qualified
-  display names or spellings with rules. Pinning an automatic match changes
-  only `brand_manual`; reselecting the current dropdown option won't fire
-  `change`, so keep an explicit pin action.
+  Card and dialog rating pills open `/brands?brand=…` in a new tab. Keep URL
+  state synced (`?tab=`, `?q=`, `?brand=`) via `parseBrandsUrl`/`brandsPageHref`
+  so refreshes preserve state and `?brand=…` opens the editor directly on mobile.
+- At `/brands`, list canonical brands (displaying `brands.display_name`, never
+  raw `lot_details.brand` casing) plus ambiguous/rule-based spellings — not
+  aliased spellings. Aliasing an unqualified brand merges its pinned lots,
+  aliases, rules, `item_types`, and `manual_attrs` into the target and deletes
+  the obsolete `brands` row; search and `?brand=` still resolve aliases to
+  their target brand. Canonical brand lots load via `/api/brands/lots?brandId=…`
+  (and `pin` by `brandId`); ambiguous spellings load by `source`. Pinning an
+  automatic match changes only `brand_manual`; reselecting the current dropdown
+  option won't fire `change`, so keep an explicit pin action.
 - Manage ratings, notes, aliases, rules and pins at `/brands`. Canonical renames
-  also move brand/model item types and attributes; call `changedTypes()` after
-  commit because brand IDs alone don't invalidate the item-type cache. Triggers register
-  `lot_details.brand` and stamp `rated_at`. Both pages fetch `/api/brand-ratings`
-  after unlock; reload after edits. `resolved_lot_details` projects the qualified
-  brand name while `lot_details.brand` retains the source. Edit `brand_id` in
-  `all_lots_view` to pin a choice; NULL resumes automatic resolution. Rules
-  take precedence over aliases and require one distinct target. Review unresolved
-  names via `brand_review_view WHERE brand_id IS NULL` (other rows are unrated).
+  and brand merges also move brand/model item types and attributes; call
+  `changedTypes()` after commit because brand IDs alone don't invalidate the
+  item-type cache. Triggers register `lot_details.brand`, stamp `rated_at`, and
+  bump `lots.seq`/`closedRev` on `brands` name/qualifier edits. Both pages fetch
+  `/api/brand-ratings` after unlock; reload after edits. `resolved_lot_details`
+  projects the qualified brand name while `lot_details.brand` retains the source.
+  Edit `brand_id` in `all_lots_view` to pin a choice; NULL resumes automatic
+  resolution. Rules take precedence over aliases and require one distinct target.
+  Review unresolved names via `brand_review_view WHERE brand_id IS NULL` (other
+  rows are unrated).
 - Use `format.lotTitle()` to strip complete or truncated trailing quantity labels
   (`(Qty 2)`, `(Qty 2`, `(Qty`) for display only. Search and match on the original title.
 - CSS lives in per-feature files under `src/app/ui/styles/`, concatenated in

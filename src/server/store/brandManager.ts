@@ -60,6 +60,26 @@ export function parseBrandEdit(body: Record<string, unknown>): BrandEdit {
     }
     return { action, target: id('target'), rating, notes: text('notes') || null };
   }
+  if (action === 'pin') {
+    const raw = body['lotIds'];
+    if (!Array.isArray(raw) || !raw.length) {
+      throw new BrandInputError('Invalid lotIds');
+    }
+    const lotIds = Array.from(new Set(raw.map(item => validId(item, 'lotIds'))));
+    const target = body['target'] === null ? null : id('target');
+    const brandId = body['brandId'] == null ? undefined : id('brandId');
+    const source = body['source'] == null ? undefined : text('source', true);
+    if (brandId === undefined && source === undefined) {
+      throw new BrandInputError('Invalid source');
+    }
+    return {
+      action,
+      target,
+      lotIds,
+      ...(source !== undefined ? { source } : {}),
+      ...(brandId !== undefined ? { brandId } : {}),
+    };
+  }
   const source = text('source', true);
   if (action === 'removeRule') {
     return { action, source, id: id('id') };
@@ -79,14 +99,6 @@ export function parseBrandEdit(body: Record<string, unknown>): BrandEdit {
   const target = body['target'] === null ? null : id('target');
   if (action === 'alias') {
     return { action, source, target };
-  }
-  if (action === 'pin') {
-    const raw = body['lotIds'];
-    if (!Array.isArray(raw) || !raw.length) {
-      throw new BrandInputError('Invalid lotIds');
-    }
-    const lotIds = Array.from(new Set(raw.map(item => validId(item, 'lotIds'))));
-    return { action, source, target, lotIds };
   }
   if (action === 'pinUnresolved') {
     return { action, source, target: id('target') };
@@ -148,7 +160,15 @@ export class BrandManager extends DetailStore {
 
   async brandDirectory(): Promise<BrandDirectory> {
     const brands = await this.all<BrandDirectory['brands'][number]>(
-      `SELECT id::int, name, display_name AS display, rating, notes FROM brands ORDER BY display_name`,
+      `SELECT b.id::int, b.name, b.display_name AS display, b.rating, b.notes,
+        count(d.lot_id)::int AS total,
+        count(d.lot_id) FILTER (WHERE l.is_open)::int AS open,
+        count(d.lot_id) FILTER (WHERE d.brand_manual)::int AS pinned
+       FROM brands b
+       LEFT JOIN lot_details d ON d.brand_id = b.id
+       LEFT JOIN lots l ON l.id = d.lot_id
+       GROUP BY b.id
+       ORDER BY open DESC, total DESC, b.display_name`,
     );
     const sources = await this.all<
       BrandDirectory['sources'][number]
@@ -172,12 +192,24 @@ export class BrandManager extends DetailStore {
   async brandLots(source: string, page: number): Promise<BrandLot[]> {
     return this.all<BrandLot>(
       `SELECT l.id::int, l.lot_number AS number, l.title, l.is_open AS open, d.model, l.category,
-      d.brand_id::int AS target, d.brand_manual AS manual,
+      d.brand AS "rawBrand", d.brand_id::int AS target, d.brand_manual AS manual,
       COALESCE(l.thumb, (SELECT thumb FROM lot_images WHERE lot_id = l.id ORDER BY position LIMIT 1)) AS thumb
       FROM lot_details d JOIN lots l ON l.id = d.lot_id LEFT JOIN brands b ON b.id = d.brand_id
       WHERE brand_key(d.brand) = brand_key($1)
       ORDER BY d.brand_id IS NULL DESC, l.is_open DESC, lower(b.display_name), l.title, l.id DESC LIMIT $2 OFFSET $3`,
       [source, brandPageSize, (page - 1) * brandPageSize],
+    );
+  }
+
+  async brandLotsByBrand(brandId: number, page: number): Promise<BrandLot[]> {
+    return this.all<BrandLot>(
+      `SELECT l.id::int, l.lot_number AS number, l.title, l.is_open AS open, d.model, l.category,
+      d.brand AS "rawBrand", d.brand_id::int AS target, d.brand_manual AS manual,
+      COALESCE(l.thumb, (SELECT thumb FROM lot_images WHERE lot_id = l.id ORDER BY position LIMIT 1)) AS thumb
+      FROM lot_details d JOIN lots l ON l.id = d.lot_id
+      WHERE d.brand_id = $1
+      ORDER BY l.is_open DESC, d.brand_manual DESC, l.title, l.id DESC LIMIT $2 OFFSET $3`,
+      [brandId, brandPageSize, (page - 1) * brandPageSize],
     );
   }
 
@@ -189,8 +221,8 @@ export class BrandManager extends DetailStore {
         return null;
       });
     }
-    return this.serializeCatalog(() =>
-      this.tx(async tx => {
+    return this.serializeCatalog(async () => {
+      const outcome = await this.tx(async tx => {
         if (edit.action === 'create') {
           const created = await this.get<{ id: number }>(
             `INSERT INTO brands (name, qualifier) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING id::int`,
@@ -209,13 +241,17 @@ export class BrandManager extends DetailStore {
               tx,
             );
           }
-          return created.id;
+          return { id: created.id, typesChanged: false };
         }
-        if (
-          'target' in edit &&
-          edit.target !== null &&
-          !(await this.get('SELECT 1 FROM brands WHERE id = $1', [edit.target], tx))
-        ) {
+        const dest =
+          'target' in edit && edit.target !== null
+            ? await this.get<{ id: number; display: string }>(
+                'SELECT id::int, display_name AS display FROM brands WHERE id = $1',
+                [edit.target],
+                tx,
+              )
+            : null;
+        if ('target' in edit && edit.target !== null && !dest) {
           throw new BrandInputError('Choose an existing brand.');
         }
         if (edit.action === 'rate') {
@@ -225,14 +261,21 @@ export class BrandManager extends DetailStore {
             tx,
           );
         } else if (edit.action === 'pin') {
-          if (
-            (await this.run(
-              `UPDATE lot_details SET brand_id = $1, brand_manual = $1::bigint IS NOT NULL
-          WHERE lot_id = ANY($2::bigint[]) AND brand_key(brand) = brand_key($3)`,
-              [edit.target, edit.lotIds, edit.source],
-              tx,
-            )) !== edit.lotIds.length
-          ) {
+          const updated =
+            edit.brandId !== undefined
+              ? await this.run(
+                  `UPDATE lot_details SET brand_id = $1, brand_manual = $1::bigint IS NOT NULL
+                   WHERE lot_id = ANY($2::bigint[]) AND brand_id = $3`,
+                  [edit.target, edit.lotIds, edit.brandId],
+                  tx,
+                )
+              : await this.run(
+                  `UPDATE lot_details SET brand_id = $1, brand_manual = $1::bigint IS NOT NULL
+                   WHERE lot_id = ANY($2::bigint[]) AND brand_key(brand) = brand_key($3)`,
+                  [edit.target, edit.lotIds, edit.source ?? ''],
+                  tx,
+                );
+          if (updated !== edit.lotIds.length) {
             throw new BrandInputError('Lot changed. Refresh the page.');
           }
         } else if (edit.action === 'pinUnresolved') {
@@ -271,7 +314,16 @@ export class BrandManager extends DetailStore {
             [edit.source],
             tx,
           );
-        } else {
+        } else if (dest) {
+          if (
+            await this.get(
+              'SELECT 1 WHERE brand_key($1) = brand_key($2)',
+              [edit.source, dest.display],
+              tx,
+            )
+          ) {
+            throw new BrandInputError('Cannot alias a brand to itself.');
+          }
           if (
             await this.get(
               'SELECT 1 FROM brand_rules WHERE brand_key(alias) = brand_key($1)',
@@ -287,10 +339,79 @@ export class BrandManager extends DetailStore {
             [edit.source, edit.target],
             tx,
           );
+          const old = await this.get<{ id: number; display: string }>(
+            `SELECT id::int, display_name AS display FROM brands
+             WHERE brand_key(display_name) = brand_key($1) AND qualifier IS NULL AND id <> $2 FOR UPDATE`,
+            [edit.source, edit.target],
+            tx,
+          );
+          if (old) {
+            await this.run(
+              'UPDATE lot_details SET brand_id = $2 WHERE brand_id = $1',
+              [old.id, edit.target],
+              tx,
+            );
+            await this.run(
+              'DELETE FROM brand_aliases WHERE brand_id = $1 AND brand_key(alias) = brand_key($2)',
+              [old.id, dest.display],
+              tx,
+            );
+            await this.run(
+              'UPDATE brand_aliases SET brand_id = $2 WHERE brand_id = $1',
+              [old.id, edit.target],
+              tx,
+            );
+            await this.run(
+              'UPDATE brand_rules SET brand_id = $2 WHERE brand_id = $1',
+              [old.id, edit.target],
+              tx,
+            );
+            const removedTypes = await this.run(
+              `DELETE FROM item_types a
+               WHERE a.brand = brand_key($1)
+                 AND EXISTS (
+                   SELECT 1 FROM item_types b
+                   WHERE b.brand = brand_key($2) AND b.model = a.model
+                 )`,
+              [old.display, dest.display],
+              tx,
+            );
+            const movedTypes = await this.run(
+              'UPDATE item_types SET brand = brand_key($2) WHERE brand = brand_key($1)',
+              [old.display, dest.display],
+              tx,
+            );
+            await this.run(
+              `DELETE FROM manual_attrs a
+               WHERE a.brand IS NOT NULL AND a.model IS NOT NULL
+                 AND brand_key(a.brand) = brand_key($1)
+                 AND EXISTS (
+                   SELECT 1 FROM manual_attrs b
+                   WHERE b.brand IS NOT NULL AND b.model IS NOT NULL
+                     AND brand_key(b.brand) = brand_key($2)
+                     AND brand_key(b.model) = brand_key(a.model)
+                     AND lower(btrim(b.name)) = lower(btrim(a.name))
+                     AND lower(btrim(b.value)) = lower(btrim(a.value))
+                 )`,
+              [old.display, dest.display],
+              tx,
+            );
+            await this.run(
+              'UPDATE manual_attrs SET brand = $2 WHERE brand IS NOT NULL AND brand_key(brand) = brand_key($1)',
+              [old.display, dest.display],
+              tx,
+            );
+            await this.run('DELETE FROM brands WHERE id = $1', [old.id], tx);
+            return { id: null, typesChanged: removedTypes + movedTypes > 0 };
+          }
         }
-        return null;
-      }),
-    );
+        return { id: null, typesChanged: false };
+      });
+      if (outcome.typesChanged) {
+        this.changedTypes();
+      }
+      return outcome.id;
+    });
   }
 
   /**

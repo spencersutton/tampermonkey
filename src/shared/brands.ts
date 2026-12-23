@@ -4,6 +4,9 @@ export interface Brand {
   display: string;
   rating: number | null;
   notes: string | null;
+  open?: number;
+  total?: number;
+  pinned?: number;
 }
 
 export interface BrandSource {
@@ -39,6 +42,7 @@ export interface BrandLot {
   thumb: string | null;
   model: string | null;
   category: string | null;
+  rawBrand?: string | null;
   target: number | null;
   manual: boolean;
 }
@@ -48,7 +52,13 @@ export type BrandEdit =
   | { action: 'rename'; target: number; name: string }
   | { action: 'create'; name: string; qualifier: string | null }
   | { action: 'rate'; target: number; rating: number | null; notes: string | null }
-  | { action: 'pin'; source: string; lotIds: number[]; target: number | null }
+  | {
+      action: 'pin';
+      source?: string;
+      brandId?: number;
+      lotIds: number[];
+      target: number | null;
+    }
   | { action: 'pinUnresolved'; source: string; target: number }
   | { action: 'alias'; source: string; target: number | null }
   | ({ action: 'rule' } & BrandAlias & Patterns)

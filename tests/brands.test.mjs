@@ -8,9 +8,15 @@ import { createTestServer } from './vite.mjs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const vite = await createTestServer();
 after(() => vite.close());
-const { indexBrands, brandMatches, mappingChoices, toggleLotSelection } = await vite.ssrLoadModule(
-  '/src/app/logic/brandManager.ts',
-);
+const {
+  indexBrands,
+  brandMatches,
+  mappingChoices,
+  matchedAlias,
+  parseBrandsUrl,
+  brandsPageHref,
+  toggleLotSelection,
+} = await vite.ssrLoadModule('/src/app/logic/brandManager.ts');
 
 const { lotBrands, lotModels, lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { onScreen, rowOf } = await vite.ssrLoadModule('/src/app/ui/state.ts');
@@ -18,79 +24,99 @@ const { BrandModel, CardBrandModel } = await vite.ssrLoadModule('/src/app/ui/Bra
 const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
 const { WatchButton } = await vite.ssrLoadModule('/src/app/ui/WatchButton.tsx');
 
-test('brand review puts unresolved names first, suggests variants and drops resolved aliases', () => {
-  const brands = ['Acme', 'Ac-me', 'Halo (Lighting)', 'Halo (Baby)'].map((display, index) => ({
-    display,
-    id: index + 1,
-    name: display.split(' (')[0],
-    rating: null,
-    notes: null,
-  }));
-  const sources = ['Acme', 'Ac-me', 'Halo', 'A&amp;B'].map((source, index) => ({
+test('brand review puts unresolved names first, uses canonical display names, and omits aliased brands from the list', () => {
+  const brands = ['Acme', 'Ac-me', 'Halo (Lighting)', 'Halo (Baby)', 'A&amp;B', 'Deflect-O'].map(
+    (display, index) => ({
+      display,
+      id: index + 1,
+      name: display.split(' (')[0],
+      rating: display === 'Deflect-O' ? 4 : null,
+      notes: null,
+      open: 1,
+      total: 1,
+      pinned: 0,
+    }),
+  );
+  const sources = ['Acme', 'Ac-me', 'Halo', 'A&amp;B', 'Deflect-o'].map((source, index) => ({
     source,
     open: 1,
     total: 1,
     pinned: 0,
     unresolved: index === 2 ? 1 : 0,
-    targets: index < 2 ? [index + 1] : [],
+    targets: index < 2 ? [index + 1] : index === 3 ? [5] : index === 4 ? [6] : [],
   }));
   const data = { brands, sources, aliases: [], rules: [] };
-  const { Review } = indexBrands(data).groups;
+  const indexed = indexBrands(data);
+  // Canonical display_name ("Deflect-O") wins over raw lot_details spelling ("Deflect-o").
+  assert.equal(indexed.byKey.get('deflect-o')?.label, 'Deflect-O');
+  const { Review } = indexed.groups;
   assert.deepEqual(
-    Review.map(row => row.source),
-    ['Halo', 'Acme', 'Ac-me', 'A&amp;B'],
+    Review.map(row => row.label),
+    ['Halo', 'A&amp;B', 'Ac-me', 'Acme'],
   );
   assert.deepEqual(
     Review[0].options.map(brand => brand.id),
     [3, 4],
   );
-  assert.equal(Review[3].issue, 'Check spelling');
+  assert.equal(Review[1].issue, 'Check spelling');
   assert.equal(brandMatches(brands, 'ac me').length, 2);
+
+  // Aliasing Ac-me -> Acme removes Ac-me as a standalone row and attaches it as an alias of Acme.
+  data.brands = data.brands.filter(b => b.id !== 2);
   data.aliases.push({ source: 'Ac-me', target: 1 });
+  const afterAlias = indexBrands(data);
+  assert.equal(afterAlias.byKey.get('ac-me'), undefined);
+  assert.equal(afterAlias.resolveRow('Ac-me')?.label, 'Acme');
   assert.deepEqual(
-    indexBrands(data).groups.Review.map(row => row.source),
+    afterAlias.byKey.get('acme')?.aliases.map(a => a.source),
+    ['Ac-me'],
+  );
+  assert.equal(matchedAlias(afterAlias.byKey.get('acme'), 'ac-me'), 'Ac-me');
+  assert.deepEqual(
+    afterAlias.groups.Review.map(row => row.label),
     ['Halo', 'A&amp;B'],
   );
 });
 
-test('either direction can be aliased, including 0-lot spellings and incoming aliases', () => {
+test('either direction can be merged, and URL query params round-trip cleanly', () => {
   const brands = ['Noah & Paw', 'Noah Paw', 'Halo (Baby)'].map((display, index) => ({
     id: index + 1,
     name: display.split(' (')[0],
     display,
+    rating: null,
+    notes: null,
+    open: 1,
+    total: index === 0 ? 14 : index === 1 ? 5 : 2,
+    pinned: index === 1 ? 1 : 0,
   }));
-  const sources = ['Noah & Paw', 'NOAH PAW'].map((source, index) => ({
-    source,
-    total: index ? 5 : 14,
-    pinned: index,
-    unresolved: 0,
-    targets: [index + 1],
-  }));
-  const data = { brands, sources, aliases: [], rules: [] };
-  const choices = (index, selected = brands[index]) => {
-    const { rows, byKey } = indexBrands(data);
-    return mappingChoices(rows[index], selected, byKey);
+  const data = { brands, sources: [], aliases: [], rules: [] };
+  const choices = (key, other) => {
+    const { byKey } = indexBrands(data);
+    return mappingChoices(byKey.get(key), other, byKey);
   };
   const forward = { source: 'Noah & Paw', target: brands[1], count: 14 };
-  const reverse = { source: 'NOAH PAW', target: brands[0], count: 4 };
-  assert.deepEqual(choices(0), [forward, reverse]);
-  assert.deepEqual(choices(1), [reverse, forward]);
-  assert.deepEqual(choices(0, brands[1]), [forward, reverse]);
-  // Qualified brand can be targeted, but not aliased away from its qualified display name.
-  assert.deepEqual(choices(0, brands[2]), [{ source: 'Noah & Paw', target: brands[2], count: 14 }]);
-  data.rules.push({ source: 'NOAH PAW', target: 2 });
-  assert.deepEqual(choices(0), [forward]);
-  data.rules.pop();
-  data.aliases.push({ source: 'NOAH PAW', target: 1 });
-  assert.deepEqual(choices(0, brands[1]), []);
-  assert.deepEqual(indexBrands(data).byKey.get('noah & paw').incomingAliases, ['NOAH PAW']);
-  data.aliases.pop();
-  // Even when a spelling has 0 lots, both alias directions remain available.
-  sources.pop();
-  const zeroReverse = { source: 'Noah Paw', target: brands[0], count: 0 };
-  assert.deepEqual(choices(0), [forward, zeroReverse]);
-  const { byKey } = indexBrands(data);
-  assert.deepEqual(mappingChoices(byKey.get('noah paw'), brands[0], byKey), [zeroReverse, forward]);
+  const reverse = { source: 'Noah Paw', target: brands[0], count: 5 };
+  assert.deepEqual(choices('noah & paw', brands[1]), [forward, reverse]);
+  assert.deepEqual(choices('noah paw', brands[0]), [reverse, forward]);
+  // Qualified brand can be targeted, but not merged away from its qualified display name.
+  assert.deepEqual(choices('noah & paw', brands[2]), [
+    { source: 'Noah & Paw', target: brands[2], count: 14 },
+  ]);
+  data.rules.push({ source: 'Noah Paw', target: 2 });
+  assert.deepEqual(choices('noah & paw', brands[1]), [forward]);
+
+  assert.deepEqual(parseBrandsUrl(''), { tab: 'Review', hasTab: false, q: '', brand: '' });
+  assert.deepEqual(parseBrandsUrl('?tab=All&q=deflect&brand=Deflect-O'), {
+    tab: 'All',
+    hasTab: true,
+    q: 'deflect',
+    brand: 'Deflect-O',
+  });
+  assert.equal(brandsPageHref({ tab: 'Review', q: '', brand: '' }), '/brands');
+  assert.equal(
+    brandsPageHref({ tab: 'All', q: 'deflect', brand: 'Deflect-O' }),
+    '/brands?tab=All&q=deflect&brand=Deflect-O',
+  );
 });
 
 test('toggleLotSelection handles single clicks and shift-click ranges', () => {

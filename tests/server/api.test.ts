@@ -53,6 +53,54 @@ test('brand management protects edits, preserves original spellings and respects
   expect((await store.lotMetadata(2))?.brand).toBe(source);
 });
 
+test('aliasing a brand merges pinned lots, aliases and metadata and deletes the obsolete brand row', async () => {
+  const { request, send, store } = await setup();
+  const edit = (body: unknown) => send('PUT', '/api/brands', body);
+  await store.replaceAll([lot(1), lot(2), lot(3)]);
+  await store.saveLotDetail({ id: 1, brand: 'Ac-me', model: 'M1' });
+  await store.saveLotDetail({ id: 2, brand: 'Unbranded', model: 'M2' });
+  await store.saveLotDetail({ id: 3, brand: 'Acme', model: 'M3' });
+  const before = await store.brandDirectory();
+  const acme = before.brands.find(b => b.display === 'Acme')!;
+  const acMe = before.brands.find(b => b.display === 'Ac-me')!;
+  expect(acme).toBeDefined();
+  expect(acMe).toBeDefined();
+
+  // Pin an unrelated lot to Ac-me, and add item_types + manual_attrs on Ac-me.
+  expect(
+    (await edit({ action: 'pin', source: 'Unbranded', lotIds: [2], target: acMe.id })).status,
+  ).toBe(200);
+  await store.sql`INSERT INTO item_types (brand,model,type,at,manual) VALUES ('ac-me','m1','drill',1,true)`;
+  await store.sql`INSERT INTO manual_attrs (brand,model,name,value) VALUES ('Ac-me','M1','Color','Blue')`;
+
+  // Alias Ac-me -> Acme: Ac-me should disappear from brands, and all 3 lots should resolve to Acme.
+  expect((await edit({ action: 'alias', source: 'Ac-me', target: acme.id })).status).toBe(200);
+  const after = await store.brandDirectory();
+  expect(after.brands.find(b => b.id === acMe.id)).toBeUndefined();
+  expect(after.brands.find(b => b.id === acme.id)).toMatchObject({ total: 3, open: 3, pinned: 1 });
+  expect(after.aliases).toEqual([{ source: 'Ac-me', target: acme.id }]);
+
+  const brandLots = await (await request(`/api/brands/lots?brandId=${acme.id}`)).json();
+  expect(brandLots).toHaveLength(3);
+  expect(brandLots.map((l: { rawBrand: string }) => l.rawBrand).sort()).toEqual([
+    'Ac-me',
+    'Acme',
+    'Unbranded',
+  ]);
+  expect(await store.sql`SELECT brand FROM item_types WHERE model = 'm1'`).toEqual([
+    { brand: 'acme' },
+  ]);
+  expect(await store.sql`SELECT brand FROM manual_attrs WHERE model = 'M1'`).toEqual([
+    { brand: 'Acme' },
+  ]);
+
+  // Direct SQL casing update on brands.name bumps seq and reflects in brandDirectory immediately.
+  const seqBefore = await store.seq();
+  await store.sql`UPDATE brands SET name = 'ACME' WHERE id = ${acme.id}`;
+  expect(await store.seq()).toBeGreaterThan(seqBefore);
+  expect((await store.brandDirectory()).brands.find(b => b.id === acme.id)?.display).toBe('ACME');
+});
+
 test('canonical name corrections retain identity, item metadata and future spellings', async () => {
   const { store, send } = await setup();
   await store.replaceAll([lot(1), lot(2), lot(3)]);

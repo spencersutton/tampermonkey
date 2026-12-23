@@ -142,6 +142,21 @@ export const BRAND_SCHEMA = [
    END $$`,
   `CREATE OR REPLACE TRIGGER brand_identity_changed AFTER UPDATE ON lot_details
    FOR EACH ROW WHEN (NEW.brand_id IS DISTINCT FROM OLD.brand_id OR NEW.brand IS DISTINCT FROM OLD.brand) EXECUTE FUNCTION brand_identity_changed()`,
+  `CREATE OR REPLACE FUNCTION brand_name_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     WITH counter AS (
+       INSERT INTO meta (key, value) VALUES ('seq','1') ON CONFLICT (key) DO UPDATE
+       SET value = (meta.value::bigint + 1)::text RETURNING value
+     )
+     UPDATE lots l SET seq = counter.value::bigint
+     FROM lot_details d, counter
+     WHERE l.id = d.lot_id AND l.is_open AND d.brand_id = NEW.id;
+     INSERT INTO meta (key, value) VALUES ('closedRev','1') ON CONFLICT (key) DO UPDATE
+     SET value = (meta.value::bigint + 1)::text;
+     RETURN NULL;
+   END $$`,
+  `CREATE OR REPLACE TRIGGER brand_name_changed AFTER UPDATE OF name, qualifier ON brands
+   FOR EACH ROW WHEN (NEW.display_name IS DISTINCT FROM OLD.display_name) EXECUTE FUNCTION brand_name_changed()`,
   `CREATE OR REPLACE VIEW brand_review_view AS
    WITH grouped AS (
      SELECT min(d.brand) AS raw_brand, d.brand_id, count(*) FILTER (WHERE l.is_open) AS open_lots,

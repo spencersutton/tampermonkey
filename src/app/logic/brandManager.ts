@@ -1,121 +1,292 @@
-import type { Brand, BrandDirectory } from '../../shared/brands';
+import type { Brand, BrandDirectory, BrandRule, BrandSource } from '../../shared/brands';
 
 export const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 const spelling = (name: string) => nameKey(name).replace(/[^\p{L}\p{N}]/gu, '');
 
+export const BRAND_GROUPS = ['Review', 'All', 'Unrated', 'Mapped'] as const;
+export type BrandGroup = (typeof BRAND_GROUPS)[number];
+
+const SUSPICIOUS_RE =
+  /\uFFFD|Ã.|â€|&(?:amp|quot|#\d+);|\b(?:model|quantity|brand)\s*:|https?:\/\/|^n\/a\.|[,;].*[,;]|\ba brand of\b/i;
+
+export interface BrandAliasInfo {
+  source: string;
+  open: number;
+  total: number;
+  pinned: number;
+}
+
+export interface BrandRow {
+  kind: 'brand' | 'spelling';
+  key: string;
+  label: string;
+  source: string;
+  open: number;
+  total: number;
+  pinned: number;
+  unresolved: number;
+  profile: Brand | undefined;
+  aliases: BrandAliasInfo[];
+  rules: BrandRule[];
+  duplicate: Brand | undefined;
+  options: Brand[];
+  mapped: boolean;
+  issue: string;
+  search: string;
+}
+
+export function parseBrandsUrl(search: string): {
+  tab: BrandGroup;
+  hasTab: boolean;
+  q: string;
+  brand: string;
+} {
+  const params = new URLSearchParams(search);
+  const rawTab = params.get('tab')?.trim().toLowerCase() ?? '';
+  const matchedTab = BRAND_GROUPS.find(g => g.toLowerCase() === rawTab);
+  return {
+    tab: matchedTab ?? 'Review',
+    hasTab: Boolean(matchedTab),
+    q: params.get('q') ?? '',
+    brand: params.get('brand') ?? '',
+  };
+}
+
+export function brandsPageHref(state: { tab: BrandGroup; q: string; brand: string }): string {
+  const params = new URLSearchParams();
+  if (state.tab !== 'Review') {
+    params.set('tab', state.tab);
+  }
+  const q = state.q.trim();
+  if (q) {
+    params.set('q', q);
+  }
+  const brand = state.brand.trim();
+  if (brand) {
+    params.set('brand', brand);
+  }
+  const qs = params.toString();
+  return qs ? `/brands?${qs}` : '/brands';
+}
+
 export function indexBrands(data: BrandDirectory) {
   const byId = new Map(data.brands.map(brand => [brand.id, brand]));
-  const names = new Map(data.brands.map(brand => [nameKey(brand.display), brand]));
-  const similar = Map.groupBy(data.brands, brand => spelling(brand.name));
-  const aliases = new Map(data.aliases.map(alias => [nameKey(alias.source), alias.target]));
+  const aliasesBySource = new Map(data.aliases.map(alias => [nameKey(alias.source), alias]));
   const incoming = Map.groupBy(data.aliases, alias => alias.target);
-  const rules = Map.groupBy(data.rules, rule => nameKey(rule.source));
-  const sources = new Map(data.sources.map(row => [nameKey(row.source), row]));
-  function include(source: string) {
-    const key = nameKey(source);
-    if (!sources.has(key)) {
-      sources.set(key, { source, open: 0, total: 0, pinned: 0, unresolved: 0, targets: [] });
+  const rulesBySource = Map.groupBy(data.rules, rule => nameKey(rule.source));
+  const sourcesByKey = new Map(data.sources.map(row => [nameKey(row.source), row]));
+
+  const aliasToBrand = new Map<string, string>();
+  for (const alias of data.aliases) {
+    const target = byId.get(alias.target);
+    if (target) {
+      aliasToBrand.set(nameKey(alias.source), nameKey(target.display));
     }
   }
-  for (const mapping of data.aliases) {
-    include(mapping.source);
-  }
-  for (const mapping of data.rules) {
-    include(mapping.source);
-  }
-  for (const brand of data.brands) {
-    include(brand.display);
-  }
-  const rows = Array.from(sources, ([key, row]) => {
-    const alias = aliases.get(key);
-    const matches = rules.get(key) ?? [];
-    const exact = names.get(key);
-    const current = alias ?? exact?.id;
-    const suggestions = (similar.get(spelling(key)) ?? []).filter(
-      brand => brand.id !== current && !aliases.has(nameKey(brand.display)),
+
+  // Exclude legacy zombie rows in `brands` that have already been aliased away with 0 remaining lots.
+  const activeBrands = data.brands.filter(brand => {
+    const key = nameKey(brand.display);
+    const aliased = aliasesBySource.get(key);
+    return !aliased || aliased.target === brand.id || (brand.total ?? 0) > 0;
+  });
+
+  const similar = Map.groupBy(activeBrands, brand => spelling(brand.name));
+  const brandKeys = new Set<string>();
+  const rows: BrandRow[] = [];
+
+  for (const brand of activeBrands) {
+    const key = nameKey(brand.display);
+    brandKeys.add(key);
+    const raw = sourcesByKey.get(key);
+    const matches = rulesBySource.get(key) ?? [];
+    const open = brand.open ?? raw?.open ?? 0;
+    const total = brand.total ?? raw?.total ?? 0;
+    const pinned = brand.pinned ?? raw?.pinned ?? 0;
+    const unresolved = raw?.unresolved ?? 0;
+    const aliases: BrandAliasInfo[] = (incoming.get(brand.id) ?? [])
+      .map(item => {
+        const s = sourcesByKey.get(nameKey(item.source));
+        return {
+          source: item.source,
+          open: s?.open ?? 0,
+          total: s?.total ?? 0,
+          pinned: s?.pinned ?? 0,
+        };
+      })
+      .toSorted((a, b) => b.total - a.total || a.source.localeCompare(b.source));
+
+    const suggestions = (similar.get(spelling(brand.name)) ?? []).filter(
+      other =>
+        other.id !== brand.id &&
+        !aliasesBySource.has(nameKey(other.display)) &&
+        !(brand.display !== brand.name && nameKey(other.name) === nameKey(brand.name)),
     );
-    const choices = new Set([
-      ...row.targets,
+    const choices = new Set<number>([
+      brand.id,
+      ...(raw?.targets ?? []),
       ...matches.map(rule => rule.target),
-      ...suggestions.map(brand => brand.id),
+      ...suggestions.map(other => other.id),
     ]);
-    if (current) {
-      choices.add(current);
-    }
-    const options = Array.from(choices, id => byId.get(id)).filter((brand): brand is Brand =>
-      Boolean(brand),
+    const options = Array.from(choices, id => byId.get(id)).filter((item): item is Brand =>
+      Boolean(item),
     );
-    const mapped = Boolean(alias) || Boolean(matches.length) || Boolean(row.pinned);
-    const suspicious =
-      /\uFFFD|Ã.|â€|&(?:amp|quot|#\d+);|\b(?:model|quantity|brand)\s*:|https?:\/\/|^n\/a\.|[,;].*[,;]|\ba brand of\b/i.test(
-        key,
-      ) || key.length > 40;
+    const suspicious = SUSPICIOUS_RE.test(key) || key.length > 40;
     let issue = '';
-    if (row.unresolved) {
-      issue = `${row.unresolved} unresolved`;
-    } else if (row.total > row.pinned && !alias && !matches.length) {
+    if (unresolved) {
+      issue = `${unresolved} unresolved`;
+    } else if (total > pinned && !matches.length) {
       if (suspicious) {
         issue = 'Check spelling';
       } else if (suggestions.length) {
         issue = 'Possible duplicate';
       }
     }
-    const profile = current ? byId.get(current) : undefined;
-    return {
-      ...row,
+    const mapped = aliases.length > 0 || matches.length > 0 || pinned > 0;
+    rows.push({
+      kind: 'brand',
       key,
-      alias,
-      incomingAliases:
-        !alias && exact ? (incoming.get(exact.id) ?? []).map(item => item.source) : [],
+      label: brand.display,
+      source: brand.display,
+      open,
+      total,
+      pinned,
+      unresolved,
+      profile: brand,
+      aliases,
       rules: matches,
       duplicate: suggestions.length === 1 ? suggestions[0] : undefined,
       options,
       mapped,
       issue,
-      profile,
-      search: [key, ...options.map(brand => nameKey(brand.display))].join('\n'),
-    };
-  });
+      search: [
+        key,
+        ...aliases.map(item => nameKey(item.source)),
+        ...options.map(item => nameKey(item.display)),
+      ].join('\n'),
+    });
+  }
+
+  // Include ambiguous / rule-based raw spellings that are not themselves a canonical brand.
+  const spellingSources = new Map<string, BrandSource>(sourcesByKey);
+  for (const rule of data.rules) {
+    const key = nameKey(rule.source);
+    if (!spellingSources.has(key)) {
+      spellingSources.set(key, {
+        source: rule.source,
+        open: 0,
+        total: 0,
+        unresolved: 0,
+        pinned: 0,
+        targets: [],
+      });
+    }
+  }
+  for (const [key, raw] of spellingSources) {
+    if (brandKeys.has(key)) {
+      continue;
+    }
+    const matches = rulesBySource.get(key) ?? [];
+    if (!raw.unresolved && !matches.length) {
+      continue;
+    }
+    const suggestions = (similar.get(spelling(key)) ?? []).filter(
+      other => !aliasesBySource.has(nameKey(other.display)),
+    );
+    const choices = new Set<number>([
+      ...raw.targets,
+      ...matches.map(rule => rule.target),
+      ...suggestions.map(other => other.id),
+    ]);
+    const options = Array.from(choices, id => byId.get(id)).filter((item): item is Brand =>
+      Boolean(item),
+    );
+    const mapped = matches.length > 0 || raw.pinned > 0;
+    const issue = raw.unresolved ? `${raw.unresolved} unresolved` : '';
+    rows.push({
+      kind: 'spelling',
+      key,
+      label: raw.source,
+      source: raw.source,
+      open: raw.open,
+      total: raw.total,
+      pinned: raw.pinned,
+      unresolved: raw.unresolved,
+      profile: undefined,
+      aliases: [],
+      rules: matches,
+      duplicate: undefined,
+      options,
+      mapped,
+      issue,
+      search: [key, ...options.map(item => nameKey(item.display))].join('\n'),
+    });
+  }
+
+  rows.sort((a, b) => b.open - a.open || b.total - a.total || a.label.localeCompare(b.label));
+  const byKey = new Map(rows.map(row => [row.key, row]));
   const review = rows
     .filter(row => row.issue)
-    .toSorted((left, right) => right.unresolved - left.unresolved);
+    .toSorted(
+      (left, right) =>
+        right.unresolved - left.unresolved || right.open - left.open || right.total - left.total,
+    );
+
+  function resolveRow(raw: string): BrandRow | undefined {
+    const key = nameKey(raw);
+    if (!key) {
+      return undefined;
+    }
+    const direct = byKey.get(key);
+    if (direct) {
+      return direct;
+    }
+    const targetKey = aliasToBrand.get(key);
+    return targetKey ? byKey.get(targetKey) : undefined;
+  }
+
   return {
     byId,
-    byKey: new Map(rows.map(row => [row.key, row])),
+    byKey,
+    aliasToBrand,
+    resolveRow,
     rows,
     groups: {
       Review: review,
       All: rows,
-      Unrated: rows.filter(row => row.profile?.rating === null && !row.alias),
+      Unrated: rows.filter(row => row.kind === 'brand' && row.profile?.rating === null),
       Mapped: rows.filter(row => row.mapped),
     },
   };
 }
 
-export type BrandRow = ReturnType<typeof indexBrands>['rows'][number];
-export type BrandGroup = keyof ReturnType<typeof indexBrands>['groups'];
+export function matchedAlias(row: BrandRow, filter: string): string | undefined {
+  if (!filter || row.key.includes(filter)) {
+    return undefined;
+  }
+  return row.aliases.find(alias => nameKey(alias.source).includes(filter))?.source;
+}
 
 export function mappingChoices(
   row: BrandRow,
-  selected: Brand | undefined,
+  other: Brand | undefined,
   byKey: Map<string, BrandRow>,
 ) {
   const choices: { source: string; target: Brand; count: number }[] = [];
-  const automatic = selected === row.profile;
-  const other = automatic ? row.duplicate : selected;
-  if (!other || row.rules.length || (automatic && (row.alias || row.unresolved || !row.profile))) {
+  if (!other || row.rules.length) {
     return choices;
   }
   const alternate = byKey.get(nameKey(other.display));
-  if (!alternate || alternate.alias || alternate.key === row.key) {
+  if (!alternate || alternate.key === row.key) {
     return choices;
   }
-  if (other.id !== row.alias) {
-    choices.push({ source: row.source, target: other, count: row.total - row.pinned });
+  // Forward: merge `row` into `other` (allowed for spellings or unqualified canonical brands).
+  if (!row.profile || row.profile.display === row.profile.name) {
+    choices.push({ source: row.source, target: other, count: row.total });
   }
+  // Reverse: merge `other` into `row` (allowed when `row` is an active canonical brand and `other` is unqualified with no rules/unresolved).
   if (
     row.profile &&
-    !row.alias &&
     !row.unresolved &&
     other.display === other.name &&
     !alternate.rules.length &&
@@ -124,7 +295,7 @@ export function mappingChoices(
     choices.push({
       source: alternate.source,
       target: row.profile,
-      count: alternate.total - alternate.pinned,
+      count: alternate.total,
     });
   }
   return choices;
