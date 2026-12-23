@@ -65,6 +65,12 @@ committing.
   the relay and proxy tests consume them.
 - For winning max raises, keep the proxied bid reply and stored standing in
   sync in `keepMutation`; live account events in `live.ts` arrive independently.
+- Soft-close auctions reset `ends_at` to 2 minutes on bids within the final 2
+  minutes (`softCloseEndsAt`, `SOFT_CLOSE_MS`, `SOFT_CLOSE_GRACE_MS` in
+  `src/shared/lot.ts`). Both `updateLot` (client) and `Store.patchLot` (server)
+  must accept equal-version live updates so WS/detail `ends_at` isn't dropped
+  after a bid bumps `version`, and `updateLot` bumps `lifecycleRev` on `ends_at`
+  or `status` changes so `openLots` updates without churning on price-only ticks.
 - When filtering from a catalog lot popup, batch `setView(...)` with
   `openId.value = null`; normal `closeLot()` can navigate back to the old view.
 - `watchOpenLot(closeLot)` in `state.ts` (started after `startHistory()` so

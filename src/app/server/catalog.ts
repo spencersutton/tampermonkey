@@ -59,6 +59,8 @@ export function setBrandRatings(rows: BrandRating[]) {
 
 /** Bumps on every in-place lot update; read it (or getLot) to follow live prices. */
 export const rev = signal(0);
+/** Bumps only when an in-place update changes a lot's `ends_at` or `status`. */
+export const lifecycleRev = signal(0);
 /** When the last complete pull finished. */
 export const fetchedAt = signal<number | null>(null);
 /** A pull running. */
@@ -74,14 +76,33 @@ export function getLot(id: number): Lot | undefined {
 // ---------------------------------------------------------------------------
 // Incremental updates (websocket, lot detail)
 // ---------------------------------------------------------------------------
-/** Apply a partial update if it is newer than what we have (by `version`). */
+/** Apply a partial update if it is at least as new as what we have (by `version`). */
 export function updateLot(id: number, patch: Partial<Lot>, opts: { force?: boolean } = {}) {
   const cur = lots.peek().get(id);
-  if (!cur || (!opts.force && patch.version != null && patch.version <= cur.version)) {
+  if (!cur || (!opts.force && patch.version != null && patch.version < cur.version)) {
     return;
   }
-  lots.peek().set(id, { ...cur, ...patch });
-  rev.value = rev.peek() + 1;
+  const next = { ...cur, ...patch };
+  if (
+    !opts.force &&
+    patch.version != null &&
+    patch.version === cur.version &&
+    next.current_price === cur.current_price &&
+    next.bid_count === cur.bid_count &&
+    next.next_min_increment === cur.next_min_increment &&
+    next.ends_at === cur.ends_at &&
+    next.status === cur.status
+  ) {
+    return;
+  }
+  lots.peek().set(id, next);
+  const lifecycleChanged = next.ends_at !== cur.ends_at || next.status !== cur.status;
+  batch(() => {
+    rev.value = rev.peek() + 1;
+    if (lifecycleChanged) {
+      lifecycleRev.value = lifecycleRev.peek() + 1;
+    }
+  });
 }
 
 /** Apply a saved item type to the listings the server says it covers. */

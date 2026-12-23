@@ -6,9 +6,9 @@ import { timeLabel } from '../logic/util';
 import { clock } from '../server/reactive';
 
 /** Live countdown to a lot closing, highlighted in the last hour. */
-export function TimeLeft({ endsAt }: { endsAt: number }) {
+export function TimeLeft({ endsAt, status }: { endsAt: number; status?: string | undefined }) {
   const now = clock();
-  const { text, soon } = timeLabel(endsAt, now);
+  const { text, soon } = timeLabel(endsAt, now, status === 'live');
   return (
     <span class={`time ${soon ? 'soon' : ''}`} title={format.dateTime(endsAt)}>
       {text}

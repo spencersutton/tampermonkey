@@ -375,6 +375,32 @@ describe('item types', () => {
     expect(finalLot?.current_price).toBe(25);
     expect(finalLot?.groupId).toBe(1);
   });
+
+  test('equal-version patchLot updates ends_at and replaceAll preserves later soft-close ends_at', async () => {
+    const store = await db.openStore();
+    const initialEnd = '2030-01-01T00:00:00.000Z';
+    const extendedEnd = '2030-01-01T00:02:00.000Z';
+    await store.replaceAll([
+      rawLot({ id: 1, version: 5, current_price: 10, bid_count: 3, ends_at: initialEnd }),
+    ]);
+
+    // A detail fetch at the same version as a prior bid still persists the extended ends_at.
+    expect(
+      await store.patchLot(1, {
+        version: 5,
+        ends_at: extendedEnd,
+        bid_count: 4,
+        requireFreshVersion: true,
+      }),
+    ).toBe(true);
+    expect(await store.lot(1)).toMatchObject({ ends_at: extendedEnd, bid_count: 4 });
+
+    // A catalog pull at the same version with an older ends_at does not roll back the extension.
+    await store.replaceAll([
+      rawLot({ id: 1, version: 5, current_price: 10, bid_count: 4, ends_at: initialEnd }),
+    ]);
+    expect((await store.lot(1))?.ends_at).toBe(extendedEnd);
+  });
 });
 
 describe('settings and sessions', () => {

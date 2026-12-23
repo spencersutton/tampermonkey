@@ -16,6 +16,7 @@ import { AppLock, LoginDialog } from './app/ui/Auth';
 import { navFromUrl, startHistory, closeLot } from './app/ui/history';
 import {
   closed,
+  closingSoonIds,
   filteredOnly,
   filteredRuleId,
   onScreen,
@@ -93,7 +94,7 @@ if (isBrandsPage) {
     startHistory();
     watchOpenLot(closeLot);
     void import('./app/server/live').then(({ startLiveWatch }) => {
-      startLiveWatch(onScreen, openId);
+      startLiveWatch(onScreen, openId, closingSoonIds);
     });
   });
 }

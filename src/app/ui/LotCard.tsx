@@ -244,7 +244,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
             <CardBidButton row={row} />
           </div>
           <div class="card-sub">
-            <TimeLeft endsAt={endsAtMs(lot)} />
+            <TimeLeft endsAt={endsAtMs(lot)} status={lot.status} />
             <span>{format.plural(lot.bid_count, 'bid')}</span>
             {retail}
           </div>

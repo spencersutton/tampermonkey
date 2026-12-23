@@ -114,6 +114,14 @@ export function parseLotDescription(description: string | null | undefined): {
 
 const endsAtCache = new Map<string, number>();
 
+/** Soft-close auction rule: any bid within the final 2 minutes resets end time to 2 minutes. */
+export const SOFT_CLOSE_MS = 2 * 60_000;
+/**
+ * Short grace window after a `live` lot's cached `ends_at` before declaring it closed, giving
+ * WebSocket soft-close extensions, clock skew, and end-time detail verification time to settle.
+ */
+export const SOFT_CLOSE_GRACE_MS = 15_000;
+
 /** When a lot ends, as epoch ms (NaN if it has no valid time). */
 export function endsAtMs(lot: { ends_at?: Nullable<string> }): number {
   const raw = lot.ends_at;
@@ -130,4 +138,42 @@ export function endsAtMs(lot: { ends_at?: Nullable<string> }): number {
   }
   endsAtCache.set(raw, ms);
   return ms;
+}
+
+/** Whether a lot is still considered open at `now` (optionally allowing a soft-close grace window). */
+export function isLotOpen(
+  lot: { ends_at?: Nullable<string>; status?: Nullable<string> },
+  now: number,
+  graceMs = 0,
+): boolean {
+  if (lot.status != null && lot.status !== 'live') {
+    return false;
+  }
+  return endsAtMs(lot) + graceMs > now;
+}
+
+/**
+ * Compute the post-bid `ends_at` ISO string under the 2-minute soft-close rule. Uses the site's
+ * explicit `explicitEndsAt` when valid; otherwise resets `ends_at` to `now + 2 minutes` if the bid
+ * landed within the final 2 minutes (or past a stale `curEndsAt`). Returns undefined if unchanged.
+ */
+export function softCloseEndsAt(
+  curEndsAt: string,
+  now: number,
+  explicitEndsAt?: string | null,
+): string | undefined {
+  const curMs = endsAtMs({ ends_at: curEndsAt });
+  if (explicitEndsAt) {
+    const expMs = endsAtMs({ ends_at: explicitEndsAt });
+    if (!Number.isNaN(expMs)) {
+      return Number.isNaN(curMs) || expMs !== curMs ? explicitEndsAt : undefined;
+    }
+  }
+  if (!Number.isNaN(curMs) && curMs - now < SOFT_CLOSE_MS) {
+    const extended = Math.max(curMs, now + SOFT_CLOSE_MS);
+    if (extended > curMs) {
+      return new Date(extended).toISOString();
+    }
+  }
+  return undefined;
 }

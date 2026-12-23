@@ -17,7 +17,7 @@ import { SITE } from '../shared/constants';
 import { isValidFilterRule } from '../shared/filters';
 import { cleanType, MAX_TYPE_LENGTH } from '../shared/itemtype';
 import { KEYS } from '../shared/keys';
-import { parseLotDescription, type RawLotDetail } from '../shared/lot';
+import { endsAtMs, parseLotDescription, softCloseEndsAt, type RawLotDetail } from '../shared/lot';
 import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 // The HTTP side: serves the web app and everything it talks to. The app can't
 // talk to the site directly: the site's API sends no CORS headers and its
@@ -733,7 +733,7 @@ export function createApp(deps: Deps) {
     if (method === 'GET' && res.status === 200) {
       data = await keep(url.pathname, data, authed);
     } else if (res.ok && (method === 'POST' || method === 'DELETE')) {
-      data = await keepMutation(method, url.pathname, body, data, bidLot?.your_standing);
+      data = await keepMutation(method, url.pathname, body, data, bidLot);
     }
     return new Response(method === 'HEAD' ? null : data, {
       status: res.status,
@@ -810,7 +810,7 @@ export function createApp(deps: Deps) {
         if (isRecord(raw) && typeof raw['id'] === 'number') {
           const id = raw['id'];
           raw['similar'] = undefined;
-          const open = await store.lot(id);
+          let open = await store.lot(id);
           const closed = open ? null : await store.closedLot(id);
           if (!open && !closed) {
             const parsed = parseLotDescription(
@@ -822,7 +822,19 @@ export function createApp(deps: Deps) {
             }
             return JSON.stringify(raw);
           }
-          await store.patchLot(id, detailLotPatch(raw, authed));
+          if (
+            !open &&
+            closed &&
+            raw['status'] === 'live' &&
+            typeof raw['ends_at'] === 'string' &&
+            endsAtMs({ ends_at: raw['ends_at'] }) > Date.now()
+          ) {
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
+            await store.reopenLot(raw as unknown as RawLotDetail);
+            open = await store.lot(id);
+          } else {
+            await store.patchLot(id, detailLotPatch(raw, authed));
+          }
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the site's lot detail (see tests/fixtures/site)
           const saved = await store.saveLotDetail(raw as unknown as RawLotDetail);
           if (saved.identityChanged) {
@@ -883,7 +895,7 @@ export function createApp(deps: Deps) {
     path: string,
     reqBody: ArrayBuffer | null,
     resData: ArrayBuffer,
-    prior: Lot['your_standing'] | undefined,
+    bidLot: Lot | null,
   ): Promise<ArrayBuffer | string> {
     let data: ArrayBuffer | string = resData;
     try {
@@ -894,6 +906,7 @@ export function createApp(deps: Deps) {
       }
       const bidMatch = method === 'POST' ? BID_PATH.exec(path) : null;
       if (bidMatch && reqBody) {
+        const prior = bidLot?.your_standing;
         const req: unknown = JSON.parse(new TextDecoder().decode(reqBody));
         const reply: unknown = JSON.parse(new TextDecoder().decode(resData));
         const amount = prop(req, 'amount');
@@ -925,6 +938,22 @@ export function createApp(deps: Deps) {
             if (typeof reply['min_next_bid'] === 'number') {
               patch.next_min_increment = reply['min_next_bid'];
             }
+          }
+          const replyEndsAt = typeof reply['ends_at'] === 'string' ? reply['ends_at'] : null;
+          const advanced =
+            (typeof reply['version'] === 'number' &&
+              (!bidLot || reply['version'] > bidLot.version)) ||
+            (typeof price === 'number' && bidLot != null && price > bidLot.current_price) ||
+            !prior?.is_leading;
+          let nextEndsAt: string | undefined;
+          if (!bidLot) {
+            nextEndsAt = replyEndsAt ?? undefined;
+          } else if (replyEndsAt || advanced) {
+            nextEndsAt = softCloseEndsAt(bidLot.ends_at, Date.now(), replyEndsAt);
+          }
+          if (nextEndsAt) {
+            patch.ends_at = nextEndsAt;
+            patch.status = 'live';
           }
           await store.patchLot(Number(bidMatch[1]), patch);
         }

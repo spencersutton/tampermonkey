@@ -2,7 +2,7 @@
 // counts for the status line and sidebar.
 
 import { formatRuleLabel, matchingTargetIndices, type FilterRule } from '../../shared/filters';
-import { endsAtMs } from '../../shared/lot';
+import { endsAtMs, isLotOpen, SOFT_CLOSE_GRACE_MS } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { buildVocabulary, correctQuery } from '../../shared/search';
 import { collator } from '../../shared/sortKey';
@@ -39,9 +39,9 @@ export function computeView(
   includeExcluded = false,
 ): ViewResult {
   const lotList = Array.isArray(lots) ? lots : [...lots];
-  const openLots = lotList.every(l => endsAtMs(l) > now)
+  const openLots = lotList.every(l => isLotOpen(l, now, SOFT_CLOSE_GRACE_MS))
     ? lotList
-    : lotList.filter(l => endsAtMs(l) > now);
+    : lotList.filter(l => isLotOpen(l, now, SOFT_CLOSE_GRACE_MS));
   const open = openLots.length;
   const siteLabels = ex.siteLabels ?? siteCategoryLabels(openLots);
   const exWithLabels = ex.siteLabels ? ex : { ...ex, siteLabels };

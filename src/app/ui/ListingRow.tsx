@@ -33,7 +33,7 @@ export function ListingRow({ row, currentTitle, selected, showCondition = false,
           {showCondition && <>{lot.condition.display_name} · </>}
           <LocationText row={row} /> · {plural(lot.bid_count, 'bid')}
         </span>
-        <TimeLeft endsAt={endsAtMs(lot)} />
+        <TimeLeft endsAt={endsAtMs(lot)} status={lot.status} />
       </button>
     </li>
   );

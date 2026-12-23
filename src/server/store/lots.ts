@@ -2,7 +2,7 @@
 // partial updates, and marking lots that left the catalog as closed.
 import { dequal } from 'dequal';
 
-import type { LotImage, Standing } from '../../shared/lot';
+import { endsAtMs, type LotImage, type Standing } from '../../shared/lot';
 import {
   batches,
   type CatalogMeta,
@@ -30,11 +30,18 @@ import {
 function mergeExistingLot(existing: Lot, incoming: Lot, keepAccount: boolean): Lot {
   // A pull's pages can be older than what's stored: a bid or lot detail saved while the pull ran.
   const live = incoming.version >= existing.version ? incoming : existing;
+  const endsAt =
+    incoming.version === existing.version &&
+    incoming.status === 'live' &&
+    existing.status === 'live' &&
+    endsAtMs(existing) > endsAtMs(incoming)
+      ? existing.ends_at
+      : live.ends_at;
   const account = keepAccount ? existing : incoming;
   const merged: Lot = {
     ...existing,
     current_price: live.current_price,
-    ends_at: live.ends_at,
+    ends_at: endsAt,
     status: live.status,
     version: live.version,
     bid_count: live.bid_count,
@@ -477,7 +484,7 @@ export class LotStore extends ItemStore {
         ) {
           return false;
         }
-        const applyLive = patch.version === undefined || patch.version > cur.version;
+        const applyLive = patch.version === undefined || patch.version >= cur.version;
         const nextVersion = applyLive && patch.version !== undefined ? patch.version : cur.version;
         const nextPrice =
           applyLive && patch.current_price !== undefined ? patch.current_price : cur.current_price;

@@ -11,8 +11,16 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { maxBidError, newlyOutbid, overRetail } = await vite.ssrLoadModule('/src/app/logic/bid.ts');
-const { parseNum } = await vite.ssrLoadModule('/src/app/logic/util.ts');
+const { bidBlocker, bidOutcomePatch, closingSoonLots, maxBidError, newlyOutbid, overRetail } =
+  await vite.ssrLoadModule('/src/app/logic/bid.ts');
+const { mergeServerLot } = await vite.ssrLoadModule('/src/app/logic/catalog.ts');
+const { parseNum, timeLabel } = await vite.ssrLoadModule('/src/app/logic/util.ts');
+const {
+  lifecycleRev,
+  lots: catalogLots,
+  updateLot,
+} = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+const { SOFT_CLOSE_GRACE_MS, SOFT_CLOSE_MS } = await vite.ssrLoadModule('/src/shared/lot.ts');
 
 test('amounts parse only when typed exactly, so typos are refused rather than misread', () => {
   for (const [text, n] of [
@@ -156,4 +164,109 @@ test('BidPanel renders filtered-lot blockers in a truncatable container with a f
   } finally {
     me.value = prevMe;
   }
+});
+
+test('soft-close bids reset ends_at to 2 minutes and equal-version updates apply cleanly', () => {
+  const now = Date.UTC(2026, 11, 22, 20, 0, 0);
+  const soon = new Date(now + 30_000).toISOString();
+  const far = new Date(now + 10 * 60_000).toISOString();
+
+  // Bidding within the last 2 minutes resets ends_at to now + 2m even if the site omits ends_at.
+  const patch = bidOutcomePatch(
+    rawLot({ id: 1, version: 5, current_price: 10, ends_at: soon }),
+    15,
+    { isLeading: true, isMaxCollision: false, currentPrice: 12, minNextBid: 13, version: 6 },
+    now,
+  );
+  assert.equal(patch.ends_at, new Date(now + SOFT_CLOSE_MS).toISOString());
+  assert.equal(patch.status, 'live');
+
+  // Explicit ends_at from the site is used verbatim.
+  const siteEnd = new Date(now + 125_000).toISOString();
+  const explicit = bidOutcomePatch(
+    rawLot({ id: 1, version: 5, current_price: 10, ends_at: soon }),
+    15,
+    {
+      isLeading: true,
+      isMaxCollision: false,
+      currentPrice: 12,
+      minNextBid: 13,
+      version: 6,
+      endsAt: siteEnd,
+    },
+    now,
+  );
+  assert.equal(explicit.ends_at, siteEnd);
+
+  // Bidding with more than 2 minutes left does not extend ends_at.
+  const untouched = bidOutcomePatch(
+    rawLot({ id: 1, version: 5, current_price: 10, ends_at: far }),
+    15,
+    { isLeading: true, isMaxCollision: false, currentPrice: 12, minNextBid: 13, version: 6 },
+    now,
+  );
+  assert.equal(untouched.ends_at, undefined);
+
+  // Raising your own max bid while already leading with no version/price advance does not extend.
+  const maxRaise = bidOutcomePatch(
+    rawLot({
+      id: 1,
+      version: 5,
+      current_price: 10,
+      ends_at: soon,
+      your_standing: { is_leading: true, your_max_bid: 20 },
+    }),
+    25,
+    { isLeading: true, isMaxCollision: false, currentPrice: 10, minNextBid: 11, version: 5 },
+    now,
+  );
+  assert.equal(maxRaise.ends_at, undefined);
+
+  // Equal-version WS update after a bid still applies ends_at / bid_count and bumps lifecycleRev.
+  const prevLots = catalogLots.value;
+  try {
+    const startRev = lifecycleRev.value;
+    catalogLots.value = new Map([
+      [1, rawLot({ id: 1, version: 6, current_price: 12, ends_at: soon })],
+    ]);
+    updateLot(1, { version: 6, current_price: 12, ends_at: siteEnd, bid_count: 8 });
+    assert.equal(catalogLots.value.get(1)?.ends_at, siteEnd);
+    assert.equal(catalogLots.value.get(1)?.bid_count, 8);
+    assert.equal(lifecycleRev.value, startRev + 1);
+
+    // Price-only updates do not bump lifecycleRev.
+    updateLot(1, { version: 7, current_price: 14 });
+    assert.equal(lifecycleRev.value, startRev + 1);
+  } finally {
+    catalogLots.value = prevLots;
+  }
+
+  // Equal-version server merge keeps the later soft-close ends_at.
+  const local = rawLot({ id: 1, version: 6, ends_at: siteEnd });
+  const staleServer = rawLot({ id: 1, version: 6, ends_at: soon });
+  assert.equal(mergeServerLot(local, staleServer).ends_at, siteEnd);
+});
+
+test('soft-close grace window keeps live lots open briefly without masking confirmed closes', () => {
+  const now = Date.UTC(2026, 11, 22, 20, 0, 0);
+  const justPast = new Date(now - 5_000).toISOString();
+  const longPast = new Date(now - SOFT_CLOSE_GRACE_MS - 1_000).toISOString();
+  const future = new Date(now + 60_000).toISOString();
+
+  const liveGrace = rawLot({ id: 1, status: 'live', ends_at: justPast, has_bid: true });
+  const liveExpired = rawLot({ id: 2, status: 'live', ends_at: longPast, has_bid: true });
+  const confirmedSold = rawLot({ id: 3, status: 'sold', ends_at: future, has_bid: true });
+
+  assert.equal(bidBlocker({ lot: liveGrace, matched: null }, true, now), null);
+  assert.equal(bidBlocker({ lot: liveExpired, matched: null }, true, now), 'This lot has closed');
+  assert.equal(bidBlocker({ lot: confirmedSold, matched: null }, true, now), 'This lot has closed');
+
+  assert.deepEqual(
+    closingSoonLots([liveGrace, liveExpired, confirmedSold], now).map(l => l.id),
+    [1],
+  );
+
+  assert.equal(timeLabel(now - 5_000, now, true).text, 'Closing…');
+  assert.equal(timeLabel(now - SOFT_CLOSE_GRACE_MS, now, true).text, 'Closed');
+  assert.equal(timeLabel(now - 5_000, now, false).text, 'Closed');
 });

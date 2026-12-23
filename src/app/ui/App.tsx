@@ -394,7 +394,7 @@ function ClosingSoonTray() {
                   )}
                   <span class="closing-tray-title">{shortTitle(lot.title)}</span>
                   <span class="closing-tray-price">{format.dollars(lot.current_price)}</span>
-                  <TimeLeft endsAt={endsAtMs(lot)} />
+                  <TimeLeft endsAt={endsAtMs(lot)} status={lot.status} />
                 </button>
                 {!leading && (
                   <button

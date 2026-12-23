@@ -13,12 +13,14 @@ import { bidPending } from './bid';
 import {
   getLot,
   invalidateDetail,
+  lifecycleRev,
   liveState,
   loadDetail,
   loaded,
   updateLot,
   type LiveState,
 } from './catalog';
+import { clock, EVERY_30_SECONDS } from './reactive';
 
 export { liveState, type LiveState };
 
@@ -30,8 +32,76 @@ const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.ho
 
 /** Active `lot:{id}` channel subscriptions, by lot id. */
 const subs = new Map<number, Subscription>();
+/** Pending post-end verification timers for subscribed live lots, by lot id. */
+const endTimers = new Map<number, ReturnType<typeof setTimeout>>();
+/** Last `endsAtMs` verified via detail fetch for each lot, so each end time is checked once. */
+const checkedEndAt = new Map<number, number>();
 /** How long the set of watched lots must settle before subscriptions change. */
 const WATCH_DEBOUNCE = Duration.from({ milliseconds: 300 });
+/**
+ * Wait briefly past `ends_at` before verifying with the site, giving WS soft-close updates first
+ * shot.
+ */
+const END_CHECK_DELAY = Duration.from({ seconds: 3 });
+/** Only arm timers for lots ending within this horizon; a 30 s effect arms nearer ones later. */
+const END_TIMER_HORIZON_MS = 2 * 60_000;
+
+function clearEndTimer(id: number) {
+  const timer = endTimers.get(id);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    endTimers.delete(id);
+  }
+}
+
+function enqueueDetailCheck(id: number) {
+  if (!behind.includes(id)) {
+    behind.push(id);
+    pump();
+  }
+}
+
+/**
+ * Schedule a one-shot site verification shortly after a watched `live` lot's `ends_at` passes,
+ * catching soft-close extensions or closes that WS didn't deliver.
+ */
+function scheduleEndCheck(id: number) {
+  clearEndTimer(id);
+  if (!subs.has(id)) {
+    return;
+  }
+  const lot = getLot(id);
+  if (!lot || lot.status !== 'live') {
+    return;
+  }
+  const end = endsAtMs(lot);
+  if (Number.isNaN(end) || checkedEndAt.get(id) === end) {
+    return;
+  }
+  const delay = end + ms(END_CHECK_DELAY) - Date.now();
+  if (delay > END_TIMER_HORIZON_MS) {
+    return;
+  }
+  endTimers.set(
+    id,
+    setTimeout(
+      () => {
+        endTimers.delete(id);
+        const cur = getLot(id);
+        if (!cur || !subs.has(id) || cur.status !== 'live') {
+          return;
+        }
+        if (endsAtMs(cur) !== end) {
+          scheduleEndCheck(id);
+          return;
+        }
+        checkedEndAt.set(id, end);
+        enqueueDetailCheck(id);
+      },
+      Math.max(0, delay),
+    ),
+  );
+}
 
 const setState = (s: LiveState) => void (liveState.value = s);
 
@@ -174,6 +244,7 @@ function onLotPublication(
   };
   // Only the fields the message actually carried.
   updateLot(data.id, patch);
+  scheduleEndCheck(data.id);
 }
 
 /** Keep subscriptions in sync with the lots on screen. */
@@ -188,6 +259,7 @@ async function watchLots(ids: number[]) {
   const want = watched.toSet();
   for (const [id, sub] of subs) {
     if (!want.has(id)) {
+      clearEndTimer(id);
       drop(c, sub);
       subs.delete(id);
     }
@@ -199,18 +271,28 @@ async function watchLots(ids: number[]) {
     sub.on('subscribed', ctx => catchUp(id, ctx));
     sub.subscribe();
     subs.set(id, sub);
+    scheduleEndCheck(id);
   }
 }
 
-/** Keep live prices for exactly the lots on screen (plus the open one); call once. */
+/** Keep live prices for the lots on screen, the open lot, and bid/watchlisted closing-soon lots. */
 export function startLiveWatch(
   onScreen: ReadonlySignal<number[]>,
   openId: ReadonlySignal<number | null>,
+  closingSoonIds?: ReadonlySignal<number[]>,
 ) {
   const watchKey = computed(() => {
-    const ids = onScreen.value;
+    const ids = new Set(onScreen.value);
     const id = openId.value;
-    return (id != null && !ids.includes(id) ? [...ids, id] : ids).join(',');
+    if (id != null) {
+      ids.add(id);
+    }
+    if (closingSoonIds) {
+      for (const soonId of closingSoonIds.value) {
+        ids.add(soonId);
+      }
+    }
+    return [...ids].join(',');
   });
   effect(() => {
     const key = watchKey.value;
@@ -220,6 +302,17 @@ export function startLiveWatch(
     const ids = key ? key.split(',').map(Number) : [];
     const t = setTimeout(() => void watchLots(ids).catch(() => {}), ms(WATCH_DEBOUNCE));
     return () => clearTimeout(t);
+  });
+  // Arm end-time checks as watched lots enter the final 2 minutes or when their end time changes.
+  effect(() => {
+    void lifecycleRev.value;
+    void clock(EVERY_30_SECONDS);
+    if (!loaded.value) {
+      return;
+    }
+    for (const id of subs.keys()) {
+      scheduleEndCheck(id);
+    }
   });
 }
 
@@ -235,10 +328,10 @@ let fetching = 0;
 function catchUp(id: number, ctx: SubscribedContext) {
   const lot = getLot(id);
   const offset = ctx.streamPosition?.offset;
-  if (lot && offset != null && offset > lot.version && !behind.includes(id)) {
-    behind.push(id);
-    pump();
+  if (lot && offset != null && offset > lot.version) {
+    enqueueDetailCheck(id);
   }
+  scheduleEndCheck(id);
 }
 
 /** Refetch queued lots a couple at a time, skipping any that left the screen. */
@@ -249,11 +342,13 @@ function pump() {
       continue;
     }
     fetching++;
+    invalidateDetail(lot.id);
     // loadDetail updates the catalog entry; failures just leave the old copy.
     void loadDetail(lot)
       .catch(() => {})
       .finally(() => {
         fetching--;
+        scheduleEndCheck(lot.id);
         pump();
       });
   }

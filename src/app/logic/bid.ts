@@ -1,6 +1,6 @@
 import { hasLotIdFilter, type FilterRule } from '../../shared/filters';
 import * as format from '../../shared/format';
-import { endsAtMs } from '../../shared/lot';
+import { endsAtMs, isLotOpen, SOFT_CLOSE_GRACE_MS, softCloseEndsAt } from '../../shared/lot';
 
 export interface BidOutcome {
   isLeading: boolean;
@@ -8,6 +8,7 @@ export interface BidOutcome {
   currentPrice: number | null;
   minNextBid: number | null;
   version: number | null;
+  endsAt?: string | null;
 }
 
 /** Whether you have bid on the lot (winning or not). */
@@ -58,7 +59,7 @@ export function bidBlocker(
   if (row.matched) {
     return `Bidding is disabled for filtered lots (${row.matched})`;
   }
-  if (row.lot.status !== 'live' || endsAtMs(row.lot) <= now) {
+  if (row.lot.status !== 'live' || !isLotOpen(row.lot, now, SOFT_CLOSE_GRACE_MS)) {
     return 'This lot has closed';
   }
   if (!authenticated) {
@@ -121,11 +122,15 @@ export function closingSoonLots(
 ): Lot[] {
   const out: Lot[] = [];
   for (const lot of lots) {
-    if (hasLotIdFilter(filters, lot.id) || (!hasBidOn(lot) && !lot.is_watchlisted)) {
+    if (
+      !isLotOpen(lot, now, SOFT_CLOSE_GRACE_MS) ||
+      hasLotIdFilter(filters, lot.id) ||
+      (!hasBidOn(lot) && !lot.is_watchlisted)
+    ) {
       continue;
     }
     const left = endsAtMs(lot) - now;
-    if (left > 0 && left <= windowMs) {
+    if (left <= windowMs) {
       out.push(lot);
     }
   }
@@ -133,7 +138,12 @@ export function closingSoonLots(
 }
 
 /** Compute the catalog patch to apply after an accepted bid response. */
-export function bidOutcomePatch(cur: Lot, amount: number, result: BidOutcome): Partial<Lot> {
+export function bidOutcomePatch(
+  cur: Lot,
+  amount: number,
+  result: BidOutcome,
+  now = Date.now(),
+): Partial<Lot> {
   const patch: Partial<Lot> = {
     has_bid: true,
     your_standing: { is_leading: result.isLeading, your_max_bid: amount },
@@ -143,6 +153,17 @@ export function bidOutcomePatch(cur: Lot, amount: number, result: BidOutcome): P
     patch.version = result.version;
     patch.current_price = result.currentPrice ?? cur.current_price;
     patch.next_min_increment = result.minNextBid ?? cur.next_min_increment;
+  }
+  const advanced =
+    (result.version != null && result.version > cur.version) ||
+    (result.currentPrice != null && result.currentPrice > cur.current_price) ||
+    !isLeading(cur);
+  if (result.endsAt || advanced) {
+    const nextEndsAt = softCloseEndsAt(cur.ends_at, now, result.endsAt);
+    if (nextEndsAt) {
+      patch.ends_at = nextEndsAt;
+      patch.status = 'live';
+    }
   }
   return patch;
 }

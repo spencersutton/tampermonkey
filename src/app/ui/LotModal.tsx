@@ -401,7 +401,7 @@ function LotContent({
               />
               <div>
                 <div class="big">
-                  <TimeLeft endsAt={endsAtMs(lot)} />
+                  <TimeLeft endsAt={endsAtMs(lot)} status={lot.status} />
                 </div>
                 <div class="muted small">{format.shortTime(endsAtMs(lot))}</div>
               </div>

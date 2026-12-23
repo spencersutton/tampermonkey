@@ -1,5 +1,5 @@
 import { MAX_TYPE_LENGTH } from '../../shared/itemtype';
-import type { PastClose } from '../../shared/lot';
+import { endsAtMs, type PastClose } from '../../shared/lot';
 import { collator } from '../../shared/sortKey';
 import type { ViewState } from './viewState';
 
@@ -24,6 +24,15 @@ export function mergeServerLot(mine: Lot | undefined, fresh: Lot): Lot {
       is_watchlisted: mine.is_watchlisted,
       has_bid: mine.has_bid,
     };
+  }
+  if (
+    mine &&
+    mine.version === fresh.version &&
+    mine.status === 'live' &&
+    fresh.status === 'live' &&
+    endsAtMs(mine) > endsAtMs(fresh)
+  ) {
+    return { ...fresh, ends_at: mine.ends_at };
   }
   return fresh;
 }

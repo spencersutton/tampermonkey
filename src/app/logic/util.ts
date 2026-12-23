@@ -1,12 +1,18 @@
+import { SOFT_CLOSE_GRACE_MS } from '../../shared/lot';
+
 const duration = new Intl.DurationFormat([], { style: 'narrow' });
 
 /**
  * Time left until `endsAt` as a short label ("2d 3h", "1h 5m", "4m 9s"); `soon` is true within the
- * last hour.
+ * last hour. When `live` is true and `endsAt` just passed within the soft-close grace window,
+ * returns "Closing…" instead of prematurely claiming "Closed".
  */
-export function timeLabel(endsAt: number, now: number) {
+export function timeLabel(endsAt: number, now: number, live = false) {
   const left = Duration.from({ milliseconds: endsAt - now }).round({ largestUnit: 'day' });
   if (left.sign <= 0) {
+    if (live && now - endsAt < SOFT_CLOSE_GRACE_MS) {
+      return { text: 'Closing…', soon: true };
+    }
     return { text: 'Closed', soon: true };
   }
   let smallestUnit: Temporal.TimeUnit = 'second';

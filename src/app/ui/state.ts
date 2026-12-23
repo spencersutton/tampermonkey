@@ -11,11 +11,12 @@ import {
   toggleLotIdFilter,
 } from '../../shared/filters';
 import { KEYS } from '../../shared/keys';
-import { endsAtMs } from '../../shared/lot';
+import { isLotOpen, SOFT_CLOSE_GRACE_MS } from '../../shared/lot';
 import { ms, within } from '../../shared/time';
 // App-wide UI state as signals, the values derived from it, and the actions
 // that change it. Components read and call these directly instead of passing
 // state and callbacks down.
+import { closingSoonLots } from '../logic/bid';
 import {
   hideItemTypeView,
   nextRemainingLot,
@@ -36,6 +37,7 @@ import { isAuthenticated } from '../server/auth';
 import type { BidRequest } from '../server/bid';
 import {
   brandRatings,
+  lifecycleRev,
   lotBrands,
   lotDescriptions,
   lotModels,
@@ -344,13 +346,27 @@ export function toggleHideBrand(brand: string): boolean {
   return true;
 }
 
-/** Open catalog lots (recomputed only when the catalog or 30 s clock changes, not on filter edits). */
+/**
+ * Open catalog lots (recomputed when the catalog, 30 s clock, or a lot's end time / status
+ * changes).
+ */
 export const openLots = computed(() => {
+  void lifecycleRev.value;
   const now = clock(EVERY_30_SECONDS);
   return lots.value
     .values()
-    .filter(l => endsAtMs(l) > now)
+    .filter(l => isLotOpen(l, now, SOFT_CLOSE_GRACE_MS))
     .toArray();
+});
+
+/**
+ * Bid/watchlisted lot IDs closing within 30 minutes, kept subscribed on WebSocket for soft-close
+ * updates.
+ */
+export const closingSoonIds = computed(() => {
+  void rev.value;
+  const now = clock(EVERY_30_SECONDS);
+  return closingSoonLots(lots.value.values(), now, getSetting(KEYS.filters)).map(l => l.id);
 });
 
 export const catalogSiteLabels = computed(() => siteCategoryLabels(openLots.value));

@@ -438,6 +438,54 @@ describe('/backend proxy', () => {
     await raise(35, false);
   });
 
+  test('soft-close bids extend ends_at in the store and live detail fetches reopen prematurely closed lots', async () => {
+    const soon = new Date(Date.now() + 30_000).toISOString();
+    const reopenedEnd = new Date(Date.now() + 120_000).toISOString();
+    const detailBody = {
+      ...(DETAIL.body as Record<string, unknown>),
+      id: 99,
+      auction_period: 'p1',
+      status: 'live',
+      ends_at: reopenedEnd,
+      version: 9,
+    };
+    const { post, request, store } = await setup({
+      loggedIn: true,
+      site: call => {
+        if (call.path === '/backend/v1/auctions/lots/5/bids') {
+          return Response.json(
+            { is_leading: true, current_price: 15, min_next_bid: 16, version: 4 },
+            { status: 201 },
+          );
+        }
+        if (call.path === '/backend/v1/auctions/lots/p1/99/') {
+          return Response.json(detailBody);
+        }
+        return Response.json({}, { status: 404 });
+      },
+    });
+    await store.replaceAll([
+      rawLot({ id: 5, version: 3, current_price: 10, ends_at: soon }),
+      rawLot({ id: 99, auction_period: 'p1', version: 8, ends_at: soon }),
+    ]);
+
+    // Bidding within 2 minutes extends stored ends_at by ~2 minutes even when the reply omits ends_at.
+    const beforeBid = Date.now();
+    const bidRes = await post('/backend/v1/auctions/lots/5/bids', { amount: 20 });
+    expect(bidRes.status).toBe(201);
+    const updated = await store.lot(5);
+    expect(Date.parse(updated!.ends_at)).toBeGreaterThanOrEqual(beforeBid + 2 * 60_000 - 1_000);
+
+    // If lot 99 was prematurely closed, fetching its still-live detail reopens it in the store.
+    await store.replaceAll([
+      rawLot({ id: 5, version: 4, current_price: 15, ends_at: updated!.ends_at }),
+    ]);
+    expect(await store.lot(99)).toBeNull();
+    const detailRes = await request('/backend/v1/auctions/lots/p1/99/');
+    expect(detailRes.status).toBe(200);
+    expect(await store.lot(99)).toMatchObject({ status: 'live', ends_at: reopenedEnd });
+  });
+
   test('authenticated lot details persist account fields, anonymous details do not wipe them', async () => {
     const raw = DETAIL.body as Record<string, unknown> & { id: number; auction_period: string };
     let detailPayload: Record<string, unknown> = {

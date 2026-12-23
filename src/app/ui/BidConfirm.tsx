@@ -73,7 +73,7 @@ export function BidConfirm({ req, row, pickup, onClose }: Props) {
             </dd>
             <dt>Ends</dt>
             <dd>
-              <TimeLeft endsAt={endsAtMs(lot)} />
+              <TimeLeft endsAt={endsAtMs(lot)} status={lot.status} />
             </dd>
             {lot.your_standing?.your_max_bid != null && (
               <>

@@ -226,6 +226,7 @@ interface RawBidResponse {
   current_price?: number | null;
   min_next_bid?: number | null;
   version?: number | null;
+  ends_at?: string | null;
 }
 
 /** Fetch one lot's description, brand/model and bid history. */
@@ -347,6 +348,7 @@ export interface BidResult {
   currentPrice: number | null;
   minNextBid: number | null;
   version: number | null;
+  endsAt?: string | null;
 }
 
 /** A rejected or failed bid, with the details needed to update the lot and explain why. */
@@ -401,5 +403,6 @@ export async function placeBid(lotId: number, amount: number, type: BidType): Pr
     currentPrice: data.current_price ?? null,
     minNextBid: data.min_next_bid ?? null,
     version: data.version ?? null,
+    endsAt: data.ends_at ?? null,
   };
 }
