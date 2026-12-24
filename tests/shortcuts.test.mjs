@@ -28,6 +28,7 @@ const { closed, filteredOnly, modal, openId, rowOf } =
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
 const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
 const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotAttrs.tsx');
+const { toasts } = await vite.ssrLoadModule('/src/app/server/toast.ts');
 const { attrValueSuggestions } = await vite.ssrLoadModule('/src/app/logic/lotDetails.ts');
 
 const nodes = v => {
@@ -1022,4 +1023,131 @@ test('attrValueSuggestions returns sorted values from lots with the same item ty
     datalist.childNodes.map(o => o.value ?? o.attrs.get('value')),
     ['12V', '18V', '20V'],
   );
+});
+
+test('Shift+H in LotModal creates a brand + model filter or shows an error when either is null', t => {
+  const saves = [];
+  setSaveHook(entries => saves.push(...entries));
+  t.after(() => {
+    setSaveHook(null);
+    applySetting(KEYS.filters, []);
+    lots.value = new Map();
+    toasts.value = [];
+  });
+
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const fullLot = rawLot({
+    id: 1,
+    title: 'Drill',
+    brand: 'DeWalt',
+    model: 'DCD771',
+    ends_at: future,
+  });
+  const noModelLot = rawLot({
+    id: 2,
+    title: 'Bit Set',
+    brand: 'DeWalt',
+    model: null,
+    ends_at: future,
+  });
+  const noBrandLot = rawLot({
+    id: 3,
+    title: 'Generic',
+    brand: null,
+    model: 'X-100',
+    ends_at: future,
+  });
+  const neitherLot = rawLot({ id: 4, title: 'Mystery', brand: null, model: null, ends_at: future });
+  lots.value = new Map([
+    [1, fullLot],
+    [2, noModelLot],
+    [3, noBrandLot],
+    [4, neitherLot],
+  ]);
+
+  const renderLotContent = props => {
+    const dialog = LotModal(props);
+    const contentVnode = dialog.props.children;
+    contentVnode.__c = new Component(contentVnode.props);
+    contentVnode.__c.__h = [];
+    options.__r(contentVnode);
+    const rendered = contentVnode.type(contentVnode.props);
+    options.diffed(contentVnode);
+    options.unmount?.(contentVnode);
+    return rendered.type(rendered.props);
+  };
+
+  const pressShiftH = tree => {
+    let prevented = false;
+    tree.props.onKeyDown({
+      key: 'H',
+      shiftKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      repeat: false,
+      isComposing: false,
+      defaultPrevented: false,
+      target: null,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    return prevented;
+  };
+
+  // Creates brand + model filter and advances when both are present.
+  applySetting(KEYS.filters, []);
+  toasts.value = [];
+  const advanced = [];
+  const fullTree = renderLotContent({
+    row: rowOf(fullLot),
+    onClose: () => advanced.push('close'),
+    onNext: () => advanced.push('next'),
+  });
+  assert.equal(pressShiftH(fullTree), true);
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(({ brand, model }) => ({ brand, model })),
+    [{ brand: 'DeWalt', model: 'DCD771' }],
+  );
+  assert.deepEqual(advanced, ['next']);
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
+
+  // Pressing Shift+H again does not duplicate the filter or advance.
+  assert.equal(pressShiftH(fullTree), true);
+  assert.equal(getSetting(KEYS.filters).length, 1);
+  assert.deepEqual(advanced, ['next']);
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
+
+  // Uses onAfterHideBrandModel when provided.
+  applySetting(KEYS.filters, []);
+  const afterBrandModel = [];
+  const callbackTree = renderLotContent({
+    row: rowOf(fullLot),
+    onClose: () => {},
+    onAfterHideBrandModel: (brand, model) => afterBrandModel.push([brand, model]),
+  });
+  assert.equal(pressShiftH(callbackTree), true);
+  assert.deepEqual(afterBrandModel, [['DeWalt', 'DCD771']]);
+
+  // Shows error toast and adds no filter when model, brand, or both are null.
+  for (const [lot, expectedMissing] of [
+    [noModelLot, 'model'],
+    [noBrandLot, 'brand'],
+    [neitherLot, 'brand or model'],
+  ]) {
+    applySetting(KEYS.filters, []);
+    toasts.value = [];
+    const moved = [];
+    const tree = renderLotContent({
+      row: rowOf(lot),
+      onClose: () => moved.push('close'),
+      onNext: () => moved.push('next'),
+    });
+    assert.equal(pressShiftH(tree), true);
+    assert.deepEqual(getSetting(KEYS.filters), []);
+    assert.deepEqual(moved, []);
+    assert.equal(toasts.value.at(-1)?.kind, 'bad');
+    assert.match(toasts.value.at(-1)?.text ?? '', new RegExp(`no ${expectedMissing}$`));
+  }
 });

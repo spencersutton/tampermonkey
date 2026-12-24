@@ -47,6 +47,7 @@ import {
 import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import { PastCloses } from './PastCloses';
 import {
+  addHideBrandModel,
   closed,
   filterFacets,
   filteredOnly,
@@ -74,6 +75,7 @@ interface Props {
   onPrev?: (() => void) | undefined;
   onNext?: (() => void) | undefined;
   onAfterHideType?: ((type: string) => void) | undefined;
+  onAfterHideBrandModel?: ((brand: string, model: string) => void) | undefined;
   position?: LotPosition | undefined;
 }
 
@@ -94,6 +96,7 @@ function LotContent({
   onPrev,
   onNext,
   onAfterHideType,
+  onAfterHideBrandModel,
   position,
 }: Props) {
   const { lot } = row;
@@ -236,17 +239,44 @@ function LotContent({
     });
   };
 
+  const handleHideBrandModel = () => {
+    const cleanBrand = brand?.trim() || null;
+    const cleanModel = model?.trim() || null;
+    if (!cleanBrand || !cleanModel) {
+      let missing = 'brand or model';
+      if (cleanBrand) {
+        missing = 'model';
+      } else if (cleanModel) {
+        missing = 'brand';
+      }
+      toast('bad', `Can’t filter brand + model: this lot has no ${missing}`);
+      return;
+    }
+    batch(() => {
+      const added = addHideBrandModel(cleanBrand, cleanModel);
+      if (added) {
+        toast('info', `Filtered ${cleanBrand} ${cleanModel}`);
+        if (onAfterHideBrandModel) {
+          onAfterHideBrandModel(cleanBrand, cleanModel);
+        } else {
+          advanceOrClose();
+        }
+      } else {
+        toast('info', `Already filtered: ${cleanBrand} ${cleanModel}`);
+      }
+    });
+  };
+
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'w' && canWatch(lot)) {
       e.preventDefault();
       handleToggleWatch();
-    } else if (e.key === 'h' || (e.key === 'H' && e.shiftKey)) {
+    } else if (e.key === 'h' && !e.shiftKey) {
       e.preventDefault();
-      if (e.shiftKey && hidden) {
-        advanceOrClose();
-      } else {
-        handleToggleHide();
-      }
+      handleToggleHide();
+    } else if ((e.key === 'H' || e.key === 'h') && e.shiftKey) {
+      e.preventDefault();
+      handleHideBrandModel();
     } else if (e.key === 'f' && !e.shiftKey) {
       e.preventDefault();
       modalActions.openFilters({ lot });

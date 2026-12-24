@@ -2,6 +2,7 @@ import { batch, computed, effect, signal, untracked } from '@preact/signals';
 
 import {
   addBrandFilter,
+  addBrandModelFilter,
   addItemTypeFilter,
   hasBrandFilter,
   hasItemTypeFilter,
@@ -343,6 +344,17 @@ export function toggleHideBrand(brand: string): boolean {
   if (next.length !== cur.length) {
     setSetting(KEYS.filters, next);
   }
+  return true;
+}
+
+/** Add a pure brand + model exclusion filter; returns true when added and false if already present. */
+export function addHideBrandModel(brand: string, model: string): boolean {
+  const cur = getSetting(KEYS.filters);
+  const next = addBrandModelFilter(cur, brand, model);
+  if (next.length === cur.length) {
+    return false;
+  }
+  setSetting(KEYS.filters, next);
   return true;
 }
 

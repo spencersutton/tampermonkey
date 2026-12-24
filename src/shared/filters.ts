@@ -93,6 +93,10 @@ export const itemTypeRuleId = (type: string): string => `type:${normFilterValue(
 /** Deterministic ID for a single-brand rule created by the quick brand filter button. */
 export const brandRuleId = (brand: string): string => `brand:${normFilterValue(brand)}`;
 
+/** Deterministic ID for a pure brand + model rule created by the quick brand + model shortcut. */
+export const brandModelRuleId = (brand: string, model: string): string =>
+  `brand-model:${encodeURIComponent(normFilterValue(brand))}:${encodeURIComponent(normFilterValue(model))}`;
+
 /** Generate a unique ID for a new multi-property or custom filter rule. */
 export function newFilterRuleId(): string {
   return `f_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -228,6 +232,14 @@ export function isPureItemTypeRule(rule: Partial<FilterRule>): boolean {
 export function isPureBrandRule(rule: Partial<FilterRule>): boolean {
   const props = ruleProps(rule);
   return props.length === 1 && props[0]?.kind === 'brand';
+}
+
+/** Whether a rule is a pure brand + model rule (`brand` and `model` and no other properties). */
+export function isPureBrandModelRule(rule: Partial<FilterRule>): boolean {
+  const props = ruleProps(rule);
+  return (
+    props.length === 2 && props.some(p => p.kind === 'brand') && props.some(p => p.kind === 'model')
+  );
 }
 
 /** Validate a rule's fields and regex patterns; returns an error message or null when valid. */
@@ -803,6 +815,48 @@ export function removeBrandFilter(rules: readonly FilterRule[], brand: string): 
   }
   const next = rules.filter(r => !(isPureBrandRule(r) && normFilterValue(r.brand) === key));
   return next.length === rules.length ? [...rules] : next;
+}
+
+/** Whether `rules` has a pure brand + model rule matching `brand` and `model` (case-insensitive). */
+export function hasBrandModelFilter(
+  rules: readonly FilterRule[],
+  brand: string,
+  model: string,
+): boolean {
+  const brandKey = normFilterValue(brand);
+  const modelKey = normFilterValue(model);
+  if (!brandKey || !modelKey) {
+    return false;
+  }
+  return rules.some(
+    r =>
+      isPureBrandModelRule(r) &&
+      normFilterValue(r.brand) === brandKey &&
+      normFilterValue(r.model) === modelKey,
+  );
+}
+
+/** Add a pure brand + model rule if one is not already present. */
+export function addBrandModelFilter(
+  rules: readonly FilterRule[],
+  brand: string,
+  model: string,
+  now = Date.now(),
+): FilterRule[] {
+  const cleanBrand = brand.trim();
+  const cleanModel = model.trim();
+  if (!cleanBrand || !cleanModel || hasBrandModelFilter(rules, cleanBrand, cleanModel)) {
+    return [...rules];
+  }
+  return [
+    ...rules,
+    {
+      id: brandModelRuleId(cleanBrand, cleanModel),
+      brand: cleanBrand,
+      model: cleanModel,
+      createdAt: Math.trunc(now),
+    },
+  ];
 }
 
 export interface HighlightSegment {

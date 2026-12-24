@@ -1,3 +1,4 @@
+import { normFilterValue } from '../../shared/filters';
 import { collator } from '../../shared/sortKey';
 import { sameItemListings } from '../logic/grouping';
 import {
@@ -83,6 +84,46 @@ export function AppDialogs() {
           }
         }
       : undefined;
+  const onAfterHideBrandModel =
+    openIndex >= 0
+      ? (brand: string, model: string) => {
+          const brandKey = normFilterValue(brand);
+          const modelKey = normFilterValue(model);
+          const keep = (i: number) => {
+            const target = allRows[i]!.lot;
+            const meta = cachedMetadata(target.id);
+            const b = meta
+              ? meta.brand
+              : ((lotBrands.value.has(target.id) ? lotBrands.value.get(target.id) : target.brand) ??
+                null);
+            const m = meta
+              ? meta.model
+              : ((lotModels.value.has(target.id) ? lotModels.value.get(target.id) : target.model) ??
+                null);
+            return normFilterValue(b) !== brandKey || normFilterValue(m) !== modelKey;
+          };
+          let nextIdx = -1;
+          for (let i = openIndex + 1; i < allRows.length; i++) {
+            if (keep(i)) {
+              nextIdx = i;
+              break;
+            }
+          }
+          if (nextIdx < 0) {
+            for (let i = openIndex - 1; i >= 0; i--) {
+              if (keep(i)) {
+                nextIdx = i;
+                break;
+              }
+            }
+          }
+          if (nextIdx >= 0) {
+            openAdjacent(nextIdx);
+          } else {
+            closeLot();
+          }
+        }
+      : undefined;
   const position =
     openIndex >= 0 && allRows.length > 1 ? { index: openIndex, total: allRows.length } : undefined;
   const sameItemGroup = openLotObj
@@ -106,6 +147,7 @@ export function AppDialogs() {
           onPrev={onPrev}
           onNext={onNext}
           onAfterHideType={onAfterHideType}
+          onAfterHideBrandModel={onAfterHideBrandModel}
           position={position}
         />
       )}
@@ -251,6 +293,10 @@ export function AppDialogs() {
                   <kbd>h</kbd>
                 </dt>
                 <dd>Hide lot and advance / unhide lot</dd>
+                <dt>
+                  <kbd>Shift+H</kbd>
+                </dt>
+                <dd>Filter brand + model and advance</dd>
                 <dt>
                   <kbd>f</kbd>
                 </dt>
