@@ -1,13 +1,15 @@
 // oxlint-disable typescript/no-unsafe-type-assertion
 import { batch } from '@preact/signals';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import * as format from '../../shared/format';
 import { KEYS } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { ms } from '../../shared/time';
 import { closingSoonLots, isLeading, overRetail, quickBidAmount, shortTitle } from '../logic/bid';
+import { reconcileClosingRows, removeFadedRows, type DisplayRow } from '../logic/closingRows';
 import { firstSeenAfter } from '../logic/predicates';
+import type { Row } from '../logic/rows';
 import { sameFilters, savedFilters, suggestName, type SavedSearch } from '../logic/savedSearches';
 import { ago, countdown } from '../logic/util';
 import {
@@ -223,7 +225,159 @@ function AppHeader() {
   );
 }
 
+const ROW_FADE = Duration.from({ milliseconds: 350 });
+
+function measureColumns(el: HTMLElement | null): number {
+  if (!el || typeof getComputedStyle !== 'function') {
+    return 1;
+  }
+  const tracks = getComputedStyle(el).gridTemplateColumns.trim();
+  if (!tracks || tracks === 'none') {
+    return 1;
+  }
+  return Math.max(1, tracks.split(/\s+/).length);
+}
+
+/** Keep the viewport steady if a fading row being removed is entirely above the screen. */
+function anchorAboveViewportRemoval(
+  grid: HTMLElement | null,
+  fadedIds: ReadonlySet<number>,
+  remove: () => void,
+) {
+  if (!grid || typeof window === 'undefined' || window.scrollY <= 0) {
+    remove();
+    return;
+  }
+  const cards = [...grid.querySelectorAll<HTMLElement>('article[data-lot]')];
+  let hasFaded = false;
+  let allFadedAbove = true;
+  let anchor: HTMLElement | null = null;
+  for (const card of cards) {
+    const id = Number(card.dataset['lot']);
+    const rect = card.getBoundingClientRect();
+    if (fadedIds.has(id)) {
+      hasFaded = true;
+      if (rect.bottom > 0) {
+        allFadedAbove = false;
+      }
+    } else if (!anchor && rect.bottom > 0) {
+      anchor = card;
+    }
+  }
+  const anchorTop = hasFaded && allFadedAbove && anchor ? anchor.getBoundingClientRect().top : null;
+  remove();
+  if (anchorTop == null || !anchor) {
+    return;
+  }
+  requestAnimationFrame(() => {
+    if (anchor.isConnected) {
+      window.scrollBy(0, anchor.getBoundingClientRect().top - anchorTop);
+    }
+  });
+}
+
+interface GridResetContext {
+  view: ViewState;
+  filteredOnly: boolean;
+  filteredRuleId: string | null;
+  includeExcluded: boolean;
+  closed: string | null;
+  loaded: boolean;
+}
+
+const sameResetContext = (a: GridResetContext, b: GridResetContext) =>
+  a.view === b.view &&
+  a.filteredOnly === b.filteredOnly &&
+  a.filteredRuleId === b.filteredRuleId &&
+  a.includeExcluded === b.includeExcluded &&
+  a.closed === b.closed &&
+  a.loaded === b.loaded;
+
+function useClosingGridRows(
+  gridRef: { current: HTMLDivElement | null },
+  liveRows: readonly Row[],
+  now: number,
+  hasMore: boolean,
+  resetContext: GridResetContext,
+): readonly DisplayRow[] {
+  const [columns, setColumns] = useState(1);
+  const [, setFadeTick] = useState(0);
+  const itemsRef = useRef<DisplayRow[]>([]);
+  const contextRef = useRef<GridResetContext | null>(null);
+  const pendingFadesRef = useRef<number[][]>([]);
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  const clearTimers = () => {
+    for (const timer of timersRef.current) {
+      clearTimeout(timer);
+    }
+    timersRef.current.clear();
+    pendingFadesRef.current = [];
+  };
+
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    if (!el || resetContext.closed != null) {
+      return;
+    }
+    const update = () => {
+      const next = measureColumns(el);
+      setColumns(cur => (cur === next ? cur : next));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [gridRef, resetContext.closed]);
+
+  useEffect(() => clearTimers, []);
+
+  if (!contextRef.current || !sameResetContext(contextRef.current, resetContext)) {
+    contextRef.current = resetContext;
+    clearTimers();
+    itemsRef.current = [];
+  }
+
+  const { items, newlyFading } = reconcileClosingRows(
+    itemsRef.current,
+    liveRows,
+    lots.value,
+    now,
+    columns,
+    hasMore,
+  );
+  itemsRef.current = items;
+  if (newlyFading.length > 0) {
+    pendingFadesRef.current.push(newlyFading);
+  }
+
+  useEffect(() => {
+    if (pendingFadesRef.current.length === 0) {
+      return;
+    }
+    const batches = pendingFadesRef.current;
+    pendingFadesRef.current = [];
+    for (const ids of batches) {
+      const fadedSet = new Set(ids);
+      const timer = setTimeout(() => {
+        timersRef.current.delete(timer);
+        anchorAboveViewportRemoval(gridRef.current, fadedSet, () => {
+          itemsRef.current = removeFadedRows(itemsRef.current, fadedSet);
+          setFadeTick(t => t + 1);
+        });
+      }, ms(ROW_FADE));
+      timersRef.current.add(timer);
+    }
+  });
+
+  return items;
+}
+
 function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null } }) {
+  const gridRef = useRef<HTMLDivElement>(null);
   const view = storedView.value;
   const result = gridView.value;
   const visibleRows = shownRows.value;
@@ -249,6 +403,15 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
     ? format.plural(result.excludedMatches, 'filtered lot')
     : '';
   const totalLots = result.rows.length;
+  const hasMore = visibleRows.length < totalLots;
+  const displayRows = useClosingGridRows(gridRef, visibleRows, now30, hasMore, {
+    view,
+    filteredOnly: curFiltered,
+    filteredRuleId: filteredRuleId.value,
+    includeExcluded: showingExcluded,
+    closed: closed.value,
+    loaded: loaded.value,
+  });
 
   // Kept mounted under the Won / Lost page so its scroll observers keep working.
   return (
@@ -328,16 +491,24 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
       </div>
 
       <div
+        ref={gridRef}
         class={`grid ${titleLines ? '' : 'full-titles'}`}
         style={titleLines ? { '--title-lines': titleLines } : undefined}
       >
-        {visibleRows.map((row, index) => (
-          <LotCard key={row.lot.id} row={row} isNew={isNew(row.lot)} deferred={index >= 24} />
+        {displayRows.map(({ row, closed: isClosed, fading }, index) => (
+          <LotCard
+            key={row.lot.id}
+            row={row}
+            isNew={isNew(row.lot)}
+            deferred={index >= 24}
+            closed={isClosed}
+            fading={fading}
+          />
         ))}
       </div>
 
       <div ref={observeEnd} />
-      {visibleRows.length < result.rows.length && <p class="grid-more muted">Loading more lots…</p>}
+      {hasMore && <p class="grid-more muted">Loading more lots…</p>}
     </div>
   );
 }

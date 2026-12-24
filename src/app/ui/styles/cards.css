@@ -40,6 +40,23 @@
   opacity: 1;
 }
 
+.card.closed {
+  opacity: 0.45;
+  filter: grayscale(0.8);
+}
+
+.card.fading {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card.fading {
+    transition-duration: 0.01s;
+  }
+}
+
 .card-media {
   position: relative;
   aspect-ratio: 4 / 3;

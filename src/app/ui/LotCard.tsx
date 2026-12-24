@@ -11,7 +11,7 @@ import { categorySelection } from '../logic/categories';
 import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
-import { lotQuantities } from '../server/catalog';
+import { lotQuantities, lots } from '../server/catalog';
 import { siteConditions } from '../server/conditions';
 import { canWatch, toggleWatch, watchPending } from '../server/watch';
 import { LoginLink } from './Auth';
@@ -77,10 +77,12 @@ interface Props {
   row: Row;
   isNew?: boolean;
   deferred?: boolean;
+  closed?: boolean | undefined;
+  fading?: boolean | undefined;
 }
 
 /** One lot in the grid: image, title, price, total, time left and actions. */
-export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
+export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fading }: Props) {
   const { lot, matched, category } = row;
   const hidden = isLotHidden(lot.id);
   const [imgIdx, setImgIdx] = useState(0);
@@ -97,9 +99,12 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
     [],
   );
   if (placeholder != null) {
+    const placeholderClasses = ['card', closed ? 'closed' : '', fading ? 'fading' : '']
+      .filter(Boolean)
+      .join(' ');
     return (
       <article
-        class="card"
+        class={placeholderClasses}
         aria-hidden="true"
         data-lot={lot.id}
         ref={observe}
@@ -109,13 +114,15 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred }: Props) {
   }
   const href = lotHref(lot.auction_period, lot.id);
   const dim = !filteredOnly.value && Boolean(matched);
-  const cardClasses = ['card', dim ? 'dim' : ''].filter(Boolean).join(' ');
+  const cardClasses = ['card', dim ? 'dim' : '', closed ? 'closed' : '', fading ? 'fading' : '']
+    .filter(Boolean)
+    .join(' ');
   const images = lot.images;
   const idx = images.length ? ((imgIdx % images.length) + images.length) % images.length : 0;
   const img = images[idx];
   const stepImg = (delta: number) =>
     setImgIdx(i => (i + delta + images.length) % Math.max(images.length, 1));
-  const open = openHandler(() => openLot(lot));
+  const open = !closed || lots.peek().has(lot.id) ? openHandler(() => openLot(lot)) : undefined;
   const conditions = siteConditions();
   const title = format.lotTitle(lot.title);
   let media = <span class="noimg">No image</span>;
