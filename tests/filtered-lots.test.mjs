@@ -2161,3 +2161,159 @@ test('LotModal renders a quick brand filter button next to brand that toggles a 
   assert.equal(nextCalls, 1);
   assert.equal(closedCalls, 0);
 });
+
+test('title token index and compiled filter buckets match full-scan evaluation identically', async () => {
+  const {
+    compileFilterRule,
+    compileFilters,
+    createFilterTargetIndex,
+    evaluateFilterRules,
+    filterRuleMatches,
+    firstMatchingFilterRule,
+    matchingFilterRules,
+    matchingTargetIndices,
+  } = await vite.ssrLoadModule('/src/shared/filters.ts');
+  const { exactTitlePattern } = await vite.ssrLoadModule('/src/app/logic/filtersModal.ts');
+
+  const rawTargets = [
+    {
+      id: 101,
+      title: 'DeWalt Cordless Drill (20V) #2',
+      description: 'Includes battery and charger',
+      brand: 'DeWalt',
+      model: 'DCD771',
+      itemType: 'drill',
+      condition: 'New',
+      categoryValue: 'tools',
+      categoryLabel: 'Tools',
+      location: 'Raleigh',
+    },
+    {
+      id: 102,
+      title: 'C++ Programming Book & Reference',
+      description: 'Hardcover edition',
+      brand: 'OReilly',
+      model: 'ISBN-1',
+      itemType: 'book',
+      condition: 'Used',
+      categoryValue: 'books',
+      categoryLabel: 'Books',
+      location: 'Durham',
+    },
+    {
+      id: 103,
+      title: 'Makita Circular Saw Kit',
+      description: 'Includes battery only',
+      brand: 'Makita',
+      model: 'XSS02Z',
+      itemType: 'saw',
+      condition: 'Open Box',
+      categoryValue: 'tools',
+      categoryLabel: 'Tools',
+      location: 'Raleigh',
+    },
+  ];
+  const prepared = rawTargets.map(t => ({
+    id: t.id,
+    title: t.title,
+    description: t.description,
+    brand: t.brand.toLowerCase(),
+    model: t.model.toLowerCase(),
+    itemType: t.itemType.toLowerCase(),
+    condition: t.condition.toLowerCase(),
+    location: t.location.toLowerCase(),
+    categoryKeys: new Set([t.categoryValue, t.categoryLabel.toLowerCase()]),
+  }));
+  const index = createFilterTargetIndex(prepared);
+
+  const rules = [
+    { id: 'w1', title: 'drill' },
+    { id: 'w2', title: 'drill|saw' },
+    { id: 'p1', title: 'cordless drill' },
+    { id: 'p2', title: 'cordless\\s+drill' },
+    { id: 'exact', title: exactTitlePattern(rawTargets[0].title) },
+    { id: 'punct1', title: '#2' },
+    { id: 'punct2', title: 'c\\+\\+' },
+    { id: 're', title: 'drill.*20v' },
+    { id: 'td', title: 'drill|saw', description: 'charger' },
+    { id: 'cat', category: 'Tools' },
+    { id: 'bm', brand: 'DeWalt', model: 'DCD771' },
+    { id: 'loc', location: 'Durham' },
+    { id: 'cond', condition: 'Open Box' },
+    { id: 'lot', lotId: 103 },
+  ];
+
+  for (const rule of rules) {
+    const compiled = compileFilterRule(rule);
+    const expected = rawTargets
+      .map((t, i) => (filterRuleMatches(compiled, t) ? i : -1))
+      .filter(i => i >= 0);
+    assert.deepEqual(
+      matchingTargetIndices(index, rule),
+      expected,
+      `matchingTargetIndices mismatch for rule ${rule.id}`,
+    );
+  }
+
+  // CompiledFilterSet preserves exact rule ordering across all indexed buckets + regexOnly.
+  const set = compileFilters(rules);
+  for (const target of rawTargets) {
+    const expected = rules.filter(r => filterRuleMatches(compileFilterRule(r), target));
+    assert.deepEqual(
+      matchingFilterRules(set, target).map(r => r.id),
+      expected.map(r => r.id),
+    );
+    assert.equal(firstMatchingFilterRule(set, target)?.id ?? null, expected[0]?.id ?? null);
+  }
+
+  // evaluateFilterRules caches by rules array reference.
+  const eval1 = evaluateFilterRules(index, rules);
+  const eval2 = evaluateFilterRules(index, rules);
+  assert.equal(eval1, eval2);
+  assert.equal(eval1.matchedTotal, 3);
+  assert.deepEqual(
+    [...eval1.matchedLotIds].toSorted((a, b) => a - b),
+    [101, 102, 103],
+  );
+});
+
+test('savedSearchStats uses precomputed filterIndex and skips work when no searches exist', async () => {
+  const { savedSearchStats } = await vite.ssrLoadModule('/src/app/logic/savedSearches.ts');
+  const { buildLotFilterIndex } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
+
+  const openList = [
+    lot(1, 'Cordless drill', { itemType: 'drill', firstSeenAt: now - 1000 }),
+    lot(2, 'Garden rake', { itemType: 'rake', firstSeenAt: now - 1000 }),
+    lot(3, 'Circular saw', { itemType: 'saw', firstSeenAt: now - 1000 }),
+  ];
+  const rules = [{ id: 'r-drill', title: 'drill' }];
+  const filterIndex = buildLotFilterIndex(openList, [], undefined, undefined);
+  const ex = {
+    filters: rules,
+    filterOn: true,
+    removeFiltered: true,
+    customCategories: [],
+    filterIndex,
+  };
+
+  // Empty searches returns an empty map immediately.
+  assert.equal(savedSearchStats(openList, [], 'Raleigh', ex, now).size, 0);
+
+  const searches = [
+    { id: 's1', name: 'All', view: DEFAULT_VIEW, lastViewedAt: now - 5000 },
+    {
+      id: 's2',
+      name: 'Drill',
+      view: { ...DEFAULT_VIEW, search: 'drill' },
+      lastViewedAt: now - 5000,
+    },
+  ];
+  const statsOn = savedSearchStats(openList, searches, 'Raleigh', ex, now);
+  assert.deepEqual(statsOn.get('s1'), { total: 2, fresh: 2 });
+  assert.deepEqual(statsOn.get('s2'), { total: 0, fresh: 0 });
+
+  // When filterOn is false, matched lots are counted.
+  const statsOff = savedSearchStats(openList, searches, 'Raleigh', { ...ex, filterOn: false }, now);
+  assert.deepEqual(statsOff.get('s1'), { total: 3, fresh: 3 });
+  assert.deepEqual(statsOff.get('s2'), { total: 1, fresh: 1 });
+});

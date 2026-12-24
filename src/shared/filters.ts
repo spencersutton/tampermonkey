@@ -6,14 +6,42 @@
 // - lotId: exact positive integer lot ID match (also manipulated by the Hide button)
 
 const EDGE = '(?:(?<!\\w)|(?!\\w))';
+const SIMPLE_WORD_ALT = /^[A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*$/;
+const STARTS_WITH_WORD = /^[A-Za-z0-9_](?![?*{])/;
+const ENDS_WITH_WORD = /(?:^|[^\\])(?:\\\\)*[A-Za-z0-9_]$/;
+const MAX_REGEX_CACHE = 4096;
+const compiledRegexCache = new Map<string, RegExp | null>();
 
 /** Compile a whole-word, case-insensitive regex for lot titles/descriptions, or null if invalid. */
 export function compileFilter(pattern: string): RegExp | null {
-  try {
-    return new RegExp(`${EDGE}(?:${pattern})${EDGE}`, 'i');
-  } catch {
-    return null;
+  const cached = compiledRegexCache.get(pattern);
+  if (cached !== undefined) {
+    return cached;
   }
+  let left = EDGE;
+  let right = EDGE;
+  if (SIMPLE_WORD_ALT.test(pattern)) {
+    left = '\\b';
+    right = '\\b';
+  } else if (!pattern.includes('|')) {
+    if (STARTS_WITH_WORD.test(pattern)) {
+      left = '\\b';
+    }
+    if (ENDS_WITH_WORD.test(pattern)) {
+      right = '\\b';
+    }
+  }
+  let re: RegExp | null;
+  try {
+    re = new RegExp(`${left}(?:${pattern})${right}`, 'i');
+  } catch {
+    re = null;
+  }
+  if (compiledRegexCache.size >= MAX_REGEX_CACHE) {
+    compiledRegexCache.clear();
+  }
+  compiledRegexCache.set(pattern, re);
+  return re;
 }
 
 export type FilterPropKind =
@@ -216,29 +244,65 @@ export function ruleSignature(rule: Partial<FilterRule>): string {
   ]);
 }
 
+const hasText = (v: string | undefined): boolean => Boolean(v && v.trim());
+
 /** Whether a rule is a pure lot-ID hide rule (`id=[lotId]` and no other properties). */
 export function isPureLotIdRule(rule: Partial<FilterRule>): boolean {
-  const props = ruleProps(rule);
-  return props.length === 1 && props[0]?.kind === 'lotId';
+  return (
+    rule.lotId != null &&
+    !hasText(rule.title) &&
+    !hasText(rule.description) &&
+    !hasText(rule.brand) &&
+    !hasText(rule.model) &&
+    !hasText(rule.itemType) &&
+    !hasText(rule.condition) &&
+    !hasText(rule.category) &&
+    !hasText(rule.location)
+  );
 }
 
 /** Whether a rule is a pure item-type rule (`type=[itemType]` and no other properties). */
 export function isPureItemTypeRule(rule: Partial<FilterRule>): boolean {
-  const props = ruleProps(rule);
-  return props.length === 1 && props[0]?.kind === 'itemType';
+  return (
+    hasText(rule.itemType) &&
+    rule.lotId == null &&
+    !hasText(rule.title) &&
+    !hasText(rule.description) &&
+    !hasText(rule.brand) &&
+    !hasText(rule.model) &&
+    !hasText(rule.condition) &&
+    !hasText(rule.category) &&
+    !hasText(rule.location)
+  );
 }
 
 /** Whether a rule is a pure brand rule (`brand=[brand]` and no other properties). */
 export function isPureBrandRule(rule: Partial<FilterRule>): boolean {
-  const props = ruleProps(rule);
-  return props.length === 1 && props[0]?.kind === 'brand';
+  return (
+    hasText(rule.brand) &&
+    rule.lotId == null &&
+    !hasText(rule.title) &&
+    !hasText(rule.description) &&
+    !hasText(rule.model) &&
+    !hasText(rule.itemType) &&
+    !hasText(rule.condition) &&
+    !hasText(rule.category) &&
+    !hasText(rule.location)
+  );
 }
 
 /** Whether a rule is a pure brand + model rule (`brand` and `model` and no other properties). */
 export function isPureBrandModelRule(rule: Partial<FilterRule>): boolean {
-  const props = ruleProps(rule);
   return (
-    props.length === 2 && props.some(p => p.kind === 'brand') && props.some(p => p.kind === 'model')
+    hasText(rule.brand) &&
+    hasText(rule.model) &&
+    rule.lotId == null &&
+    !hasText(rule.title) &&
+    !hasText(rule.description) &&
+    !hasText(rule.itemType) &&
+    !hasText(rule.condition) &&
+    !hasText(rule.category) &&
+    !hasText(rule.location)
   );
 }
 
@@ -450,6 +514,14 @@ export function filterRuleMatchesPrepared(
   return true;
 }
 
+/** Cached result of evaluating a full rule list against a fixed `FilterTargetIndex`. */
+export interface FilterEvaluation {
+  firstMatch: readonly (FilterRule | null)[];
+  matchCounts: Map<string, number>;
+  matchedTotal: number;
+  matchedLotIds: ReadonlySet<number>;
+}
+
 /** Inverted indices + per-rule match cache over a fixed snapshot of open-lot targets. */
 export interface FilterTargetIndex {
   targets: readonly PreparedFilterTarget[];
@@ -460,11 +532,41 @@ export interface FilterTargetIndex {
   byCondition: ReadonlyMap<string, number[]>;
   byLocation: ReadonlyMap<string, number[]>;
   byCategory: ReadonlyMap<string, number[]>;
+  titleTokens?: Map<string, number[]> | undefined;
   ruleCache: Map<string, readonly number[]>;
   compiledCache: Map<string, CompiledFilterRule>;
+  evalCache: WeakMap<readonly FilterRule[], FilterEvaluation>;
 }
 
 const EMPTY_INDICES: readonly number[] = [];
+const WORD_TOKEN_RE = /[A-Za-z0-9_]+/g;
+const SIMPLE_PHRASE_RE =
+  /^\^?(?:[A-Za-z0-9_]+|\\s\+?|\\[^A-Za-z0-9_\s]|[\s\-,:;/'&"#@!~=%<>])+\$?$/;
+
+function getTitleTokens(index: FilterTargetIndex): Map<string, number[]> {
+  if (index.titleTokens) {
+    return index.titleTokens;
+  }
+  const tokens = new Map<string, number[]>();
+  const { targets } = index;
+  for (let i = 0; i < targets.length; i++) {
+    const words = targets[i]!.title.toLowerCase().match(WORD_TOKEN_RE);
+    if (!words) {
+      continue;
+    }
+    for (const w of words) {
+      let arr = tokens.get(w);
+      if (!arr) {
+        arr = [i];
+        tokens.set(w, arr);
+      } else if (arr[arr.length - 1] !== i) {
+        arr.push(i);
+      }
+    }
+  }
+  index.titleTokens = tokens;
+  return tokens;
+}
 
 /** Build inverted indices over `targets` once per catalog snapshot. */
 export function createFilterTargetIndex(
@@ -514,7 +616,53 @@ export function createFilterTargetIndex(
     byCategory,
     ruleCache: new Map(),
     compiledCache: new Map(),
+    evalCache: new WeakMap(),
   };
+}
+
+/**
+ * Evaluate all `rules` against `index`, caching the combined result (`firstMatch`, `matchCounts`,
+ * `matchedTotal`, `matchedLotIds`) by the `rules` array reference so repeated view/saved-search
+ * passes do O(1) work.
+ */
+export function evaluateFilterRules(
+  index: FilterTargetIndex,
+  rules: readonly FilterRule[],
+): FilterEvaluation {
+  const cached = index.evalCache.get(rules);
+  if (cached) {
+    return cached;
+  }
+  const count = index.targets.length;
+  const firstMatch: (FilterRule | null)[] = Array.from({ length: count }, () => null);
+  const matchCounts = new Map<string, number>();
+  const matchedLotIds = new Set<number>();
+  let matchedTotal = 0;
+
+  if (count > 0) {
+    for (const rule of rules) {
+      const hits = matchingTargetIndices(index, rule);
+      matchCounts.set(rule.id, hits.length);
+      for (const idx of hits) {
+        if (firstMatch[idx] === null) {
+          firstMatch[idx] = rule;
+          matchedTotal++;
+          const lotId = index.targets[idx]!.id;
+          if (lotId !== undefined) {
+            matchedLotIds.add(lotId);
+          }
+        }
+      }
+    }
+  } else {
+    for (const rule of rules) {
+      matchCounts.set(rule.id, 0);
+    }
+  }
+
+  const evaluation: FilterEvaluation = { firstMatch, matchCounts, matchedTotal, matchedLotIds };
+  index.evalCache.set(rules, evaluation);
+  return evaluation;
 }
 
 /**
@@ -597,20 +745,95 @@ export function matchingTargetIndices(
     }
   } else {
     // Regex-only rule (title and/or description).
-    const hits: number[] = [];
     const { targets } = index;
     const { titleRe, descRe } = compiled;
-    for (let i = 0; i < targets.length; i++) {
-      const t = targets[i]!;
-      if (titleRe && !titleRe.test(t.title)) {
-        continue;
+    const rawTitle = rule.title?.trim() ?? '';
+    let tokenHandled = false;
+    result = EMPTY_INDICES;
+
+    if (titleRe && rawTitle) {
+      if (SIMPLE_WORD_ALT.test(rawTitle)) {
+        tokenHandled = true;
+        const tokens = getTitleTokens(index);
+        const words = rawTitle.toLowerCase().split('|');
+        let candidates: readonly number[];
+        if (words.length === 1) {
+          candidates = tokens.get(words[0]!) ?? EMPTY_INDICES;
+        } else {
+          const seen = new Set<number>();
+          for (const w of words) {
+            const list = tokens.get(w);
+            if (list) {
+              for (const idx of list) {
+                seen.add(idx);
+              }
+            }
+          }
+          candidates = seen.size > 0 ? [...seen].toSorted((a, b) => a - b) : EMPTY_INDICES;
+        }
+        if (!descRe) {
+          result = candidates;
+        } else if (candidates.length > 0) {
+          const hits: number[] = [];
+          for (const i of candidates) {
+            const t = targets[i]!;
+            if (t.description && descRe.test(t.description)) {
+              hits.push(i);
+            }
+          }
+          result = hits;
+        }
+      } else if (SIMPLE_PHRASE_RE.test(rawTitle)) {
+        const words = rawTitle
+          .replace(/\\s\+?/g, ' ')
+          .replace(/\\[^A-Za-z0-9_\s]/g, ' ')
+          .toLowerCase()
+          .match(WORD_TOKEN_RE);
+        if (words && words.length > 0) {
+          tokenHandled = true;
+          const tokens = getTitleTokens(index);
+          let smallest: readonly number[] | undefined;
+          for (const w of words) {
+            const list = tokens.get(w) ?? EMPTY_INDICES;
+            if (!smallest || list.length < smallest.length) {
+              smallest = list;
+              if (smallest.length === 0) {
+                break;
+              }
+            }
+          }
+          if (smallest && smallest.length > 0) {
+            const hits: number[] = [];
+            for (const i of smallest) {
+              const t = targets[i]!;
+              if (!titleRe.test(t.title)) {
+                continue;
+              }
+              if (descRe && (!t.description || !descRe.test(t.description))) {
+                continue;
+              }
+              hits.push(i);
+            }
+            result = hits;
+          }
+        }
       }
-      if (descRe && (!t.description || !descRe.test(t.description))) {
-        continue;
-      }
-      hits.push(i);
     }
-    result = hits;
+
+    if (!tokenHandled) {
+      const hits: number[] = [];
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i]!;
+        if (titleRe && !titleRe.test(t.title)) {
+          continue;
+        }
+        if (descRe && (!t.description || !descRe.test(t.description))) {
+          continue;
+        }
+        hits.push(i);
+      }
+      result = hits;
+    }
   }
 
   if (useCache) {
@@ -622,20 +845,28 @@ export function matchingTargetIndices(
 export interface CompiledFilterSet {
   all: CompiledFilterRule[];
   byId: ReadonlyMap<string, CompiledFilterRule>;
-  pureLotId: ReadonlyMap<number, CompiledFilterRule[]>;
-  pureItemType: ReadonlyMap<string, CompiledFilterRule[]>;
-  pureBrand: ReadonlyMap<string, CompiledFilterRule[]>;
-  general: CompiledFilterRule[];
+  byLotId: ReadonlyMap<number, CompiledFilterRule[]>;
+  byModel: ReadonlyMap<string, CompiledFilterRule[]>;
+  byItemType: ReadonlyMap<string, CompiledFilterRule[]>;
+  byBrand: ReadonlyMap<string, CompiledFilterRule[]>;
+  byCategory: ReadonlyMap<string, CompiledFilterRule[]>;
+  byCondition: ReadonlyMap<string, CompiledFilterRule[]>;
+  byLocation: ReadonlyMap<string, CompiledFilterRule[]>;
+  regexOnly: CompiledFilterRule[];
 }
 
 /** Compile a list of rules into indexed lookup structures for fast catalog evaluation. */
 export function compileFilters(rules: readonly FilterRule[]): CompiledFilterSet {
   const all: CompiledFilterRule[] = [];
   const byId = new Map<string, CompiledFilterRule>();
-  const pureLotId = new Map<number, CompiledFilterRule[]>();
-  const pureItemType = new Map<string, CompiledFilterRule[]>();
-  const pureBrand = new Map<string, CompiledFilterRule[]>();
-  const general: CompiledFilterRule[] = [];
+  const byLotId = new Map<number, CompiledFilterRule[]>();
+  const byModel = new Map<string, CompiledFilterRule[]>();
+  const byItemType = new Map<string, CompiledFilterRule[]>();
+  const byBrand = new Map<string, CompiledFilterRule[]>();
+  const byCategory = new Map<string, CompiledFilterRule[]>();
+  const byCondition = new Map<string, CompiledFilterRule[]>();
+  const byLocation = new Map<string, CompiledFilterRule[]>();
+  const regexOnly: CompiledFilterRule[] = [];
 
   for (let i = 0; i < rules.length; i++) {
     const c = compileFilterRule(rules[i]!, i);
@@ -644,54 +875,111 @@ export function compileFilters(rules: readonly FilterRule[]): CompiledFilterSet 
     if (!c.valid) {
       continue;
     }
-    const props = ruleProps(c.rule);
-    if (props.length === 1) {
-      if (c.lotId !== null) {
-        pureLotId.getOrInsertComputed(c.lotId, () => []).push(c);
-        continue;
-      }
-      if (c.itemType !== null) {
-        pureItemType.getOrInsertComputed(c.itemType, () => []).push(c);
-        continue;
-      }
-      if (c.brand !== null) {
-        pureBrand.getOrInsertComputed(c.brand, () => []).push(c);
-        continue;
+    if (c.lotId !== null) {
+      byLotId.getOrInsertComputed(c.lotId, () => []).push(c);
+    } else if (c.model !== null) {
+      byModel.getOrInsertComputed(c.model, () => []).push(c);
+    } else if (c.itemType !== null) {
+      byItemType.getOrInsertComputed(c.itemType, () => []).push(c);
+    } else if (c.brand !== null) {
+      byBrand.getOrInsertComputed(c.brand, () => []).push(c);
+    } else if (c.category !== null) {
+      byCategory.getOrInsertComputed(c.category, () => []).push(c);
+    } else if (c.condition !== null) {
+      byCondition.getOrInsertComputed(c.condition, () => []).push(c);
+    } else if (c.location !== null) {
+      byLocation.getOrInsertComputed(c.location, () => []).push(c);
+    } else {
+      regexOnly.push(c);
+    }
+  }
+  return {
+    all,
+    byId,
+    byLotId,
+    byModel,
+    byItemType,
+    byBrand,
+    byCategory,
+    byCondition,
+    byLocation,
+    regexOnly,
+  };
+}
+
+function prepareFilterTarget(target: FilterTarget): PreparedFilterTarget {
+  const categoryKeys = new Set<string>();
+  if (target.categories) {
+    for (const c of target.categories) {
+      const k = normFilterValue(c);
+      if (k) {
+        categoryKeys.add(k);
       }
     }
-    general.push(c);
+  } else {
+    for (const c of [
+      target.categoryValue,
+      target.categoryLabel,
+      target.siteCategoryValue,
+      target.siteCategoryLabel,
+    ]) {
+      const k = normFilterValue(c);
+      if (k) {
+        categoryKeys.add(k);
+      }
+    }
   }
-  return { all, byId, pureLotId, pureItemType, pureBrand, general };
+  return {
+    id: target.id,
+    title: target.title,
+    description: target.description ? target.description.trim() : '',
+    brand: normFilterValue(target.brand),
+    model: normFilterValue(target.model),
+    itemType: normFilterValue(target.itemType),
+    condition: normFilterValue(target.condition),
+    location: normFilterValue(target.location),
+    categoryKeys,
+  };
 }
 
 /** All rules in `set` that match `target`, in rule order. */
 export function matchingFilterRules(set: CompiledFilterSet, target: FilterTarget): FilterRule[] {
+  const prepared = prepareFilterTarget(target);
   const hits: CompiledFilterRule[] = [];
-  if (target.id !== undefined) {
-    const byLot = set.pureLotId.get(target.id);
-    if (byLot) {
-      hits.push(...byLot);
+  const check = (list: readonly CompiledFilterRule[] | undefined) => {
+    if (!list) {
+      return;
+    }
+    for (const c of list) {
+      if (filterRuleMatchesPrepared(c, prepared)) {
+        hits.push(c);
+      }
+    }
+  };
+  if (prepared.id !== undefined) {
+    check(set.byLotId.get(prepared.id));
+  }
+  if (prepared.model) {
+    check(set.byModel.get(prepared.model));
+  }
+  if (prepared.itemType) {
+    check(set.byItemType.get(prepared.itemType));
+  }
+  if (prepared.brand) {
+    check(set.byBrand.get(prepared.brand));
+  }
+  if (set.byCategory.size > 0 && prepared.categoryKeys.size > 0) {
+    for (const key of prepared.categoryKeys) {
+      check(set.byCategory.get(key));
     }
   }
-  const typeKey = normFilterValue(target.itemType);
-  if (typeKey) {
-    const byType = set.pureItemType.get(typeKey);
-    if (byType) {
-      hits.push(...byType);
-    }
+  if (prepared.condition) {
+    check(set.byCondition.get(prepared.condition));
   }
-  const brandKey = normFilterValue(target.brand);
-  if (brandKey) {
-    const byBrand = set.pureBrand.get(brandKey);
-    if (byBrand) {
-      hits.push(...byBrand);
-    }
+  if (prepared.location) {
+    check(set.byLocation.get(prepared.location));
   }
-  for (const c of set.general) {
-    if (filterRuleMatches(c, target)) {
-      hits.push(c);
-    }
-  }
+  check(set.regexOnly);
   if (hits.length > 1) {
     hits.sort((a, b) => a.index - b.index);
   }
@@ -703,42 +991,96 @@ export function firstMatchingFilterRule(
   set: CompiledFilterSet,
   target: FilterTarget,
 ): FilterRule | null {
+  const prepared = prepareFilterTarget(target);
   let best: CompiledFilterRule | null = null;
-  if (target.id !== undefined) {
-    const first = set.pureLotId.get(target.id)?.[0];
-    if (first) {
-      best = first;
+  const check = (
+    current: CompiledFilterRule | null,
+    list: readonly CompiledFilterRule[] | undefined,
+  ): CompiledFilterRule | null => {
+    if (!list) {
+      return current;
+    }
+    for (const c of list) {
+      if (current && c.index >= current.index) {
+        break;
+      }
+      if (filterRuleMatchesPrepared(c, prepared)) {
+        return c;
+      }
+    }
+    return current;
+  };
+  if (prepared.id !== undefined) {
+    best = check(best, set.byLotId.get(prepared.id));
+  }
+  if (prepared.model) {
+    best = check(best, set.byModel.get(prepared.model));
+  }
+  if (prepared.itemType) {
+    best = check(best, set.byItemType.get(prepared.itemType));
+  }
+  if (prepared.brand) {
+    best = check(best, set.byBrand.get(prepared.brand));
+  }
+  if (set.byCategory.size > 0 && prepared.categoryKeys.size > 0) {
+    for (const key of prepared.categoryKeys) {
+      best = check(best, set.byCategory.get(key));
     }
   }
-  const typeKey = normFilterValue(target.itemType);
-  if (typeKey) {
-    const first = set.pureItemType.get(typeKey)?.[0];
-    if (first && (!best || first.index < best.index)) {
-      best = first;
-    }
+  if (prepared.condition) {
+    best = check(best, set.byCondition.get(prepared.condition));
   }
-  const brandKey = normFilterValue(target.brand);
-  if (brandKey) {
-    const first = set.pureBrand.get(brandKey)?.[0];
-    if (first && (!best || first.index < best.index)) {
-      best = first;
-    }
+  if (prepared.location) {
+    best = check(best, set.byLocation.get(prepared.location));
   }
-  for (const c of set.general) {
-    if (best && c.index > best.index) {
-      break;
-    }
-    if (filterRuleMatches(c, target)) {
-      best = c;
-      break;
-    }
-  }
+  best = check(best, set.regexOnly);
   return best ? best.rule : null;
+}
+
+interface PureRuleSets {
+  length: number;
+  lotIds: ReadonlySet<number>;
+  itemTypes: ReadonlySet<string>;
+  brands: ReadonlySet<string>;
+  brandModels: ReadonlySet<string>;
+}
+
+const pureRuleCache = new WeakMap<readonly FilterRule[], PureRuleSets>();
+
+function getPureRuleSets(rules: readonly FilterRule[]): PureRuleSets {
+  const cached = pureRuleCache.get(rules);
+  if (cached && cached.length === rules.length) {
+    return cached;
+  }
+  const lotIds = new Set<number>();
+  const itemTypes = new Set<string>();
+  const brands = new Set<string>();
+  const brandModels = new Set<string>();
+  for (const r of rules) {
+    if (isPureLotIdRule(r)) {
+      lotIds.add(r.lotId!);
+    } else if (isPureItemTypeRule(r)) {
+      itemTypes.add(normFilterValue(r.itemType));
+    } else if (isPureBrandRule(r)) {
+      brands.add(normFilterValue(r.brand));
+    } else if (isPureBrandModelRule(r)) {
+      brandModels.add(`${normFilterValue(r.brand)}\0${normFilterValue(r.model)}`);
+    }
+  }
+  const entry: PureRuleSets = {
+    length: rules.length,
+    lotIds,
+    itemTypes,
+    brands,
+    brandModels,
+  };
+  pureRuleCache.set(rules, entry);
+  return entry;
 }
 
 /** Whether `rules` has a pure `lotId` rule for `lotId`. */
 export function hasLotIdFilter(rules: readonly FilterRule[], lotId: number): boolean {
-  return rules.some(r => isPureLotIdRule(r) && r.lotId === lotId);
+  return rules.length > 0 && getPureRuleSets(rules).lotIds.has(lotId);
 }
 
 /** Toggle a pure `lotId` rule for `lotId` in `rules`. */
@@ -756,10 +1098,7 @@ export function toggleLotIdFilter(
 /** Whether `rules` has a pure `itemType` rule matching `type` (case-insensitive). */
 export function hasItemTypeFilter(rules: readonly FilterRule[], type: string): boolean {
   const key = normFilterValue(type);
-  if (!key) {
-    return false;
-  }
-  return rules.some(r => isPureItemTypeRule(r) && normFilterValue(r.itemType) === key);
+  return Boolean(key) && rules.length > 0 && getPureRuleSets(rules).itemTypes.has(key);
 }
 
 /** Add a pure `itemType` rule if one is not already present. */
@@ -788,10 +1127,7 @@ export function removeItemTypeFilter(rules: readonly FilterRule[], type: string)
 /** Whether `rules` has a pure `brand` rule matching `brand` (case-insensitive). */
 export function hasBrandFilter(rules: readonly FilterRule[], brand: string): boolean {
   const key = normFilterValue(brand);
-  if (!key) {
-    return false;
-  }
-  return rules.some(r => isPureBrandRule(r) && normFilterValue(r.brand) === key);
+  return Boolean(key) && rules.length > 0 && getPureRuleSets(rules).brands.has(key);
 }
 
 /** Add a pure `brand` rule if one is not already present. */
@@ -825,15 +1161,10 @@ export function hasBrandModelFilter(
 ): boolean {
   const brandKey = normFilterValue(brand);
   const modelKey = normFilterValue(model);
-  if (!brandKey || !modelKey) {
+  if (!brandKey || !modelKey || rules.length === 0) {
     return false;
   }
-  return rules.some(
-    r =>
-      isPureBrandModelRule(r) &&
-      normFilterValue(r.brand) === brandKey &&
-      normFilterValue(r.model) === modelKey,
-  );
+  return getPureRuleSets(rules).brandModels.has(`${brandKey}\0${modelKey}`);
 }
 
 /** Add a pure brand + model rule if one is not already present. */

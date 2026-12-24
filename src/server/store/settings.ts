@@ -144,6 +144,17 @@ export class SettingsStore extends SessionStore {
       'model = EXCLUDED.model, item_type = EXCLUDED.item_type, condition = EXCLUDED.condition, ' +
       'category = EXCLUDED.category, location = EXCLUDED.location, lot_id = EXCLUDED.lot_id, ' +
       'created_at = EXCLUDED.created_at';
+    const upsertWhere =
+      'filters.title IS DISTINCT FROM EXCLUDED.title OR ' +
+      'filters.description IS DISTINCT FROM EXCLUDED.description OR ' +
+      'filters.brand IS DISTINCT FROM EXCLUDED.brand OR ' +
+      'filters.model IS DISTINCT FROM EXCLUDED.model OR ' +
+      'filters.item_type IS DISTINCT FROM EXCLUDED.item_type OR ' +
+      'filters.condition IS DISTINCT FROM EXCLUDED.condition OR ' +
+      'filters.category IS DISTINCT FROM EXCLUDED.category OR ' +
+      'filters.location IS DISTINCT FROM EXCLUDED.location OR ' +
+      'filters.lot_id IS DISTINCT FROM EXCLUDED.lot_id OR ' +
+      'filters.created_at IS DISTINCT FROM EXCLUDED.created_at';
     for (const batch of batches(general)) {
       const params: Param[] = [];
       for (const r of batch) {
@@ -164,7 +175,7 @@ export class SettingsStore extends SessionStore {
       await this.run(
         `INSERT INTO filters (id, title, description, brand, model, item_type, condition, category, location, lot_id, created_at)
          VALUES ${valuePlaceholders(batch.length, 11)}
-         ON CONFLICT (id) DO UPDATE SET ${upsertSet}`,
+         ON CONFLICT (id) DO UPDATE SET ${upsertSet} WHERE ${upsertWhere}`,
         params,
         q,
       );
@@ -195,7 +206,7 @@ export class SettingsStore extends SessionStore {
            AS u(id, title, description, brand, model, item_type, condition, category, location, lot_id, created_at)
          JOIN lots l ON l.id = u.lot_id::bigint AND l.is_open
          FOR KEY SHARE OF l
-         ON CONFLICT (id) DO UPDATE SET ${upsertSet}`,
+         ON CONFLICT (id) DO UPDATE SET ${upsertSet} WHERE ${upsertWhere}`,
         params,
         q,
       );

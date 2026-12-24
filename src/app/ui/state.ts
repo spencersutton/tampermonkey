@@ -395,15 +395,22 @@ export function hideBrandModel(
 
 /**
  * Open catalog lots (recomputed when the catalog, 30 s clock, or a lot's end time / status
- * changes).
+ * changes). Returns the previous array reference when membership is unchanged so downstream indices
+ * (`catalogFilterIndex`, `filterFacets`) survive no-op 30 s clock ticks.
  */
+let prevOpenLots: Lot[] = [];
 export const openLots = computed(() => {
   void lifecycleRev.value;
   const now = clock(EVERY_30_SECONDS);
-  return lots.value
+  const next = lots.value
     .values()
     .filter(l => isLotOpen(l, now, SOFT_CLOSE_GRACE_MS))
     .toArray();
+  if (next.length === prevOpenLots.length && next.every((lot, i) => lot === prevOpenLots[i])) {
+    return prevOpenLots;
+  }
+  prevOpenLots = next;
+  return next;
 });
 
 /**

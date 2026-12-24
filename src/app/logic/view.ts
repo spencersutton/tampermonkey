@@ -1,7 +1,12 @@
 // Catalog view: filters and sorts the cached catalog locally for the grid, with
 // counts for the status line and sidebar.
 
-import { formatRuleLabel, matchingTargetIndices, type FilterRule } from '../../shared/filters';
+import {
+  evaluateFilterRules,
+  formatRuleLabel,
+  matchingTargetIndices,
+  type FilterRule,
+} from '../../shared/filters';
 import { endsAtMs, isLotOpen, SOFT_CLOSE_GRACE_MS } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { buildVocabulary, correctQuery } from '../../shared/search';
@@ -45,7 +50,6 @@ export function computeView(
   const open = openLots.length;
   const siteLabels = ex.siteLabels ?? siteCategoryLabels(openLots);
   const exWithLabels = ex.siteLabels ? ex : { ...ex, siteLabels };
-  const matchCounts = new Map<string, number>();
   const rowRules = filteredOnly ? { ...exWithLabels, filterOn: true } : exWithLabels;
   const hasSearch = Boolean(view.search.trim());
   const hasFilters = activeFilterCount(view) > 0;
@@ -54,10 +58,11 @@ export function computeView(
   const isExcluded = (row: Row) =>
     !filteredOnly && !view.mine && Boolean(row.matched) && ex.removeFiltered;
 
-  // Evaluate all exclusion rules once via the memoized inverted index + per-rule cache.
-  const firstMatch: (FilterRule | null)[] = Array.from({ length: open }, () => null);
+  // Evaluate all exclusion rules once via the memoized inverted index + cached evaluation.
+  let firstMatch: readonly (FilterRule | null)[] = [];
   let focusedMask: Uint8Array | null = null;
   let focusedRule: FilterRule | null = null;
+  let matchCounts: Map<string, number>;
   let matchedTotal = 0;
 
   if (ex.filters.length && open > 0) {
@@ -65,24 +70,22 @@ export function computeView(
       ex.filterIndex && ex.filterIndex.targets.length === open
         ? ex.filterIndex
         : buildLotFilterIndex(openLots, ex.customCategories, details, siteLabels);
-    for (const rule of ex.filters) {
-      const hits = matchingTargetIndices(filterIndex, rule);
-      matchCounts.set(rule.id, hits.length);
-      for (const idx of hits) {
-        if (firstMatch[idx] === null) {
-          firstMatch[idx] = rule;
-          matchedTotal++;
-        }
-      }
-      if (filteredOnly && filteredRuleId === rule.id) {
-        focusedRule = rule;
+    const evaluation = evaluateFilterRules(filterIndex, ex.filters);
+    firstMatch = evaluation.firstMatch;
+    matchCounts = evaluation.matchCounts;
+    matchedTotal = evaluation.matchedTotal;
+    if (filteredOnly && filteredRuleId != null) {
+      const target = ex.filters.find(r => r.id === filteredRuleId) ?? null;
+      if (target) {
+        focusedRule = target;
         focusedMask = new Uint8Array(open);
-        for (const idx of hits) {
+        for (const idx of matchingTargetIndices(filterIndex, target)) {
           focusedMask[idx] = 1;
         }
       }
     }
   } else {
+    matchCounts = new Map();
     for (const rule of ex.filters) {
       matchCounts.set(rule.id, 0);
     }

@@ -123,9 +123,9 @@ export function closingSoonLots(
   const out: Lot[] = [];
   for (const lot of lots) {
     if (
+      (!hasBidOn(lot) && !lot.is_watchlisted) ||
       !isLotOpen(lot, now, SOFT_CLOSE_GRACE_MS) ||
-      hasLotIdFilter(filters, lot.id) ||
-      (!hasBidOn(lot) && !lot.is_watchlisted)
+      hasLotIdFilter(filters, lot.id)
     ) {
       continue;
     }

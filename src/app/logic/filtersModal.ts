@@ -3,7 +3,7 @@
 
 import {
   compileFilterRule,
-  formatRuleLabel,
+  evaluateFilterRules,
   isPureLotIdRule,
   matchingTargetIndices,
   newFilterRuleId,
@@ -76,19 +76,7 @@ export function countFilterMatches(
   index: FilterTargetIndex,
   rules: readonly FilterRule[],
 ): { matchCounts: Map<string, number>; matchedTotal: number } {
-  const matchCounts = new Map<string, number>();
-  const matched = new Uint8Array(index.targets.length);
-  let matchedTotal = 0;
-  for (const rule of rules) {
-    const hits = index.targets.length > 0 ? matchingTargetIndices(index, rule) : [];
-    matchCounts.set(rule.id, hits.length);
-    for (const idx of hits) {
-      if (matched[idx] === 0) {
-        matched[idx] = 1;
-        matchedTotal++;
-      }
-    }
-  }
+  const { matchCounts, matchedTotal } = evaluateFilterRules(index, rules);
   return { matchCounts, matchedTotal };
 }
 
@@ -323,9 +311,12 @@ export function buildRuleEntries(
   precomputedCounts?: ReadonlyMap<string, number>,
   siteLabels?: ReadonlyMap<string, string>,
 ): FilterRuleEntry[] {
-  const byLotId = new Map<number, Lot>();
-  for (const lot of openLots) {
-    byLotId.set(lot.id, lot);
+  let byLotId: Map<number, Lot> | null = null;
+  if (rules.some(isPureLotIdRule)) {
+    byLotId = new Map<number, Lot>();
+    for (const lot of openLots) {
+      byLotId.set(lot.id, lot);
+    }
   }
   const index = precomputedCounts
     ? null
@@ -337,11 +328,14 @@ export function buildRuleEntries(
       count = compiled.valid && index ? matchingTargetIndices(index, rule).length : 0;
     }
     const lot =
-      isPureLotIdRule(rule) && rule.lotId != null ? (byLotId.get(rule.lotId) ?? null) : null;
+      byLotId && isPureLotIdRule(rule) && rule.lotId != null
+        ? (byLotId.get(rule.lotId) ?? null)
+        : null;
+    const props = ruleProps(rule);
     return {
       rule,
-      props: ruleProps(rule),
-      label: formatRuleLabel(rule),
+      props,
+      label: props.map(p => `${p.key}: ${p.value}`).join(' · '),
       count,
       valid: compiled.valid,
       lot,

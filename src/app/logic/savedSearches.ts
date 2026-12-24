@@ -3,6 +3,7 @@
 
 import { dequal } from 'dequal';
 
+import { evaluateFilterRules } from '../../shared/filters';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { groupCategories, groupFacets, type CategoryGroup } from './categories';
@@ -85,19 +86,36 @@ export function savedSearchStats(
   now: number,
   details?: ItemDetails,
 ): Map<string, SavedSearchStats> {
+  if (!searches.length) {
+    return new Map();
+  }
   const matchers = searches.map(s => ({
     s,
     since: s.lastViewedAt,
     matches: makeMatcher(normalizeView(s.view), now, details),
     stats: { total: 0, fresh: 0 },
   }));
+  const filterIndex = ex.filterOn && ex.filters.length ? ex.filterIndex : undefined;
+  const matchedLotIds = filterIndex
+    ? evaluateFilterRules(filterIndex, ex.filters).matchedLotIds
+    : null;
+  const noMatch = { rule: null } as const;
+
   for (const lot of lots) {
     if (endsAtMs(lot) <= now) {
       continue;
     }
-    const row = makeRow(lot, pickup, ex, details);
-    if (row.matched) {
-      continue;
+    let row: ReturnType<typeof makeRow>;
+    if (filterIndex && matchedLotIds && filterIndex.byLotId.has(lot.id)) {
+      if (matchedLotIds.has(lot.id)) {
+        continue;
+      }
+      row = makeRow(lot, pickup, ex, details, noMatch);
+    } else {
+      row = makeRow(lot, pickup, ex, details);
+      if (row.matched) {
+        continue;
+      }
     }
     for (const { since, matches, stats } of matchers) {
       if (matches(row)) {
