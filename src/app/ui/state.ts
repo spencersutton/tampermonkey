@@ -48,6 +48,7 @@ import {
 } from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
 import { getSetting, setSetting } from '../server/settings';
+import { toast } from '../server/toast';
 import { keepScrollAnchor } from './dom';
 
 // Navigation and lot actions
@@ -348,14 +349,48 @@ export function toggleHideBrand(brand: string): boolean {
 }
 
 /** Add a pure brand + model exclusion filter; returns true when added and false if already present. */
-export function addHideBrandModel(brand: string, model: string): boolean {
+export function addHideBrandModel(
+  brand: string,
+  model: string,
+  from?: EventTarget | null,
+): boolean {
   const cur = getSetting(KEYS.filters);
   const next = addBrandModelFilter(cur, brand, model);
   if (next.length === cur.length) {
     return false;
   }
-  setSetting(KEYS.filters, next);
+  keepScrollAnchor(from, () => setSetting(KEYS.filters, next));
   return true;
+}
+
+/**
+ * Add a pure brand + model exclusion filter, showing a toast on success, duplicate, or missing
+ * field. Returns `{ brand, model }` when a new filter was added, or null otherwise.
+ */
+export function hideBrandModel(
+  brand: Nullable<string>,
+  model: Nullable<string>,
+  from?: EventTarget | null,
+): { brand: string; model: string } | null {
+  const cleanBrand = brand?.trim() || null;
+  const cleanModel = model?.trim() || null;
+  if (!cleanBrand || !cleanModel) {
+    let missing = 'brand or model';
+    if (cleanBrand) {
+      missing = 'model';
+    } else if (cleanModel) {
+      missing = 'brand';
+    }
+    toast('bad', `Can’t filter brand + model: this lot has no ${missing}`);
+    return null;
+  }
+  const added = addHideBrandModel(cleanBrand, cleanModel, from);
+  if (added) {
+    toast('info', `Filtered ${cleanBrand} ${cleanModel}`);
+    return { brand: cleanBrand, model: cleanModel };
+  }
+  toast('info', `Already filtered: ${cleanBrand} ${cleanModel}`);
+  return null;
 }
 
 /**

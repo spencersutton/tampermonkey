@@ -11,7 +11,7 @@ import { categorySelection } from '../logic/categories';
 import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
-import { lotQuantities, lots } from '../server/catalog';
+import { cachedMetadata, lotBrands, lotModels, lotQuantities, lots } from '../server/catalog';
 import { siteConditions } from '../server/conditions';
 import { canWatch, toggleWatch, watchPending } from '../server/watch';
 import { LoginLink } from './Auth';
@@ -25,6 +25,7 @@ import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import {
   filteredOnly,
   filterFacets,
+  hideBrandModel,
   isLotHidden,
   modalActions,
   openLot,
@@ -177,9 +178,22 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
         <button
           type="button"
           class="icon-btn hide-btn"
-          title={hidden ? 'Unhide this lot' : 'Hide this lot'}
+          title={`${hidden ? 'Unhide this lot' : 'Hide this lot'} (Alt/Option+click to filter brand + model)`}
           aria-label={hidden ? 'Unhide this lot' : 'Hide this lot'}
-          onClick={() => toggleHide(lot)}
+          onClick={(e?: MouseEvent) => {
+            if (!e?.altKey) {
+              toggleHide(lot);
+              return;
+            }
+            const meta = cachedMetadata(lot.id);
+            const brand = meta
+              ? meta.brand
+              : ((lotBrands.peek().has(lot.id) ? lotBrands.peek().get(lot.id) : lot.brand) ?? null);
+            const model = meta
+              ? meta.model
+              : ((lotModels.peek().has(lot.id) ? lotModels.peek().get(lot.id) : lot.model) ?? null);
+            hideBrandModel(brand, model, e.currentTarget);
+          }}
         >
           <Icon name={hidden ? 'visibility' : 'visibilityOff'} />
         </button>

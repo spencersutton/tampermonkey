@@ -47,11 +47,11 @@ import {
 import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import { PastCloses } from './PastCloses';
 import {
-  addHideBrandModel,
   closed,
   filterFacets,
   filteredOnly,
   filteredRuleId,
+  hideBrandModel,
   highlight,
   isBrandHidden,
   isLotHidden,
@@ -240,29 +240,14 @@ function LotContent({
   };
 
   const handleHideBrandModel = () => {
-    const cleanBrand = brand?.trim() || null;
-    const cleanModel = model?.trim() || null;
-    if (!cleanBrand || !cleanModel) {
-      let missing = 'brand or model';
-      if (cleanBrand) {
-        missing = 'model';
-      } else if (cleanModel) {
-        missing = 'brand';
-      }
-      toast('bad', `Can’t filter brand + model: this lot has no ${missing}`);
-      return;
-    }
     batch(() => {
-      const added = addHideBrandModel(cleanBrand, cleanModel);
+      const added = hideBrandModel(brand, model);
       if (added) {
-        toast('info', `Filtered ${cleanBrand} ${cleanModel}`);
         if (onAfterHideBrandModel) {
-          onAfterHideBrandModel(cleanBrand, cleanModel);
+          onAfterHideBrandModel(added.brand, added.model);
         } else {
           advanceOrClose();
         }
-      } else {
-        toast('info', `Already filtered: ${cleanBrand} ${cleanModel}`);
       }
     });
   };

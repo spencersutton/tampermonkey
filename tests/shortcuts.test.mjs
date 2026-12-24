@@ -21,11 +21,12 @@ const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
   '/src/app/server/settings.ts',
 );
 const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
-const { lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+const { lots, lotBrands, lotModels } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
 const { closed, filteredOnly, modal, openId, rowOf } =
   await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
+const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
 const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
 const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotAttrs.tsx');
 const { toasts } = await vite.ssrLoadModule('/src/app/server/toast.ts');
@@ -1029,7 +1030,7 @@ test('Shift+H in LotModal creates a brand + model filter or shows an error when 
   const saves = [];
   setSaveHook(entries => saves.push(...entries));
   t.after(() => {
-    setSaveHook(null);
+    setSaveHook(() => {});
     applySetting(KEYS.filters, []);
     lots.value = new Map();
     toasts.value = [];
@@ -1150,4 +1151,88 @@ test('Shift+H in LotModal creates a brand + model filter or shows an error when 
     assert.equal(toasts.value.at(-1)?.kind, 'bad');
     assert.match(toasts.value.at(-1)?.text ?? '', new RegExp(`no ${expectedMissing}$`));
   }
+});
+
+test('Alt/Option+click on LotCard hide button creates a brand + model filter or shows an error', t => {
+  t.after(() => {
+    applySetting(KEYS.filters, []);
+    lots.value = new Map();
+    lotBrands.value = new Map();
+    lotModels.value = new Map();
+    toasts.value = [];
+  });
+
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const fullLot = rawLot({
+    id: 10,
+    title: 'Saw',
+    brand: 'Makita',
+    model: 'XSH03Z',
+    ends_at: future,
+  });
+  const cachedLot = rawLot({ id: 11, title: 'Driver', brand: null, model: null, ends_at: future });
+  const missingModel = rawLot({
+    id: 12,
+    title: 'Blade',
+    brand: 'Makita',
+    model: null,
+    ends_at: future,
+  });
+  lots.value = new Map([
+    [10, fullLot],
+    [11, cachedLot],
+    [12, missingModel],
+  ]);
+  lotBrands.value = new Map([[11, 'Milwaukee']]);
+  lotModels.value = new Map([[11, '2853-20']]);
+
+  const renderCard = row => {
+    const vnode = h(LotCard.type, { row });
+    vnode.__c = new Component(vnode.props);
+    vnode.__c.__h = [];
+    options.__r(vnode);
+    const tree = vnode.type(vnode.props);
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+    return tree;
+  };
+  const hideBtnOf = lot =>
+    nodes(renderCard(rowOf(lot))).find(
+      n => n.type === 'button' && n.props?.class?.includes('hide-btn'),
+    );
+
+  // Plain click still toggles the single-lot hide rule.
+  applySetting(KEYS.filters, []);
+  hideBtnOf(fullLot).props.onClick({ altKey: false });
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(r => r.lotId),
+    [10],
+  );
+
+  // Alt/Option+click creates a brand + model rule without toggling lotId.
+  applySetting(KEYS.filters, []);
+  toasts.value = [];
+  hideBtnOf(fullLot).props.onClick({ altKey: true });
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(({ brand, model }) => ({ brand, model })),
+    [{ brand: 'Makita', model: 'XSH03Z' }],
+  );
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
+
+  // Alt/Option+click uses cached brand/model when lot fields are null.
+  applySetting(KEYS.filters, []);
+  toasts.value = [];
+  hideBtnOf(cachedLot).props.onClick({ altKey: true });
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(({ brand, model }) => ({ brand, model })),
+    [{ brand: 'Milwaukee', model: '2853-20' }],
+  );
+
+  // Alt/Option+click shows an error toast when model or brand is missing.
+  applySetting(KEYS.filters, []);
+  toasts.value = [];
+  hideBtnOf(missingModel).props.onClick({ altKey: true });
+  assert.deepEqual(getSetting(KEYS.filters), []);
+  assert.equal(toasts.value.at(-1)?.kind, 'bad');
+  assert.match(toasts.value.at(-1)?.text ?? '', /no model$/);
 });
