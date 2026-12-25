@@ -480,21 +480,28 @@ test('brand and model names link to the catalog and a separate Google icon retai
   lotBrands.value = new Map(lotBrands.peek()).set(80, null);
   lotModels.value = new Map(lotModels.peek()).set(80, 'D/80 & XL');
   assert.deepEqual(identity(80), { brand: null, model: 'D/80 & XL' });
-  for (const [brand, model, query] of [
-    [null, 'D/80 & XL', 'D/80 & XL'],
-    ['Acme', null, 'Acme'],
-    ['Acme', 'D-80', 'Acme D-80'],
+  for (const [brand, model, title, query] of [
+    [null, 'D/80 & XL', undefined, 'D/80 & XL'],
+    ['Acme', null, undefined, 'Acme'],
+    ['Acme', 'D-80', 'Acme Widget (Qty 2)', 'Acme D-80'],
+    ['Acme', null, 'Acme Widget (Qty 2)', 'Acme Widget'],
+    [null, 'D-80', 'Acme Widget (Qty 2)', 'Acme Widget'],
+    [null, null, 'Acme Widget (Qty 2)', 'Acme Widget'],
   ]) {
-    const tree = brandModel({ brand, model });
+    const tree = brandModel({ brand, model, title });
     assert.equal(tree.props.class, 'brand-model-row');
     const [dl, googleSibling] = tree.props.children;
-    assert.equal(dl.type, 'dl');
+    if (brand || model) {
+      assert.equal(dl.type, 'dl');
+      assert.equal(
+        nodes(dl).find(node => node.props?.children?.props?.name === 'google'),
+        undefined,
+      );
+    } else {
+      assert.equal(Boolean(dl), false);
+    }
     assert.equal(googleSibling.type, 'a');
     assert.equal(googleSibling.props.class, 'brand-google');
-    assert.equal(
-      nodes(dl).find(node => node.props?.children?.props?.name === 'google'),
-      undefined,
-    );
     const links = nodes(tree).filter(node => node.type === 'a');
     const link = links.find(node => node.props.children?.props?.name === 'google');
     assert.equal(link.props.target, '_blank');

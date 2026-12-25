@@ -231,6 +231,7 @@ function ClosedLotModalContent({
               <BrandModelList
                 brand={lot.brand}
                 model={lot.model}
+                title={lot.title}
                 brandLink={brand => (
                   <button type="button" class="link-button" onClick={() => onFilterBrand(brand)}>
                     {brand}

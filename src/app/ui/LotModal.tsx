@@ -362,6 +362,7 @@ function LotContent({
           <BrandModel
             brand={brand}
             model={model}
+            title={lot.title}
             brandAction={b => {
               const filtered = isBrandHidden(b);
               return (

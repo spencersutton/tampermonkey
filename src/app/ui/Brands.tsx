@@ -18,7 +18,7 @@ import {
   storedView,
 } from './state';
 
-export function CardBrandModel({ id }: { id: number }) {
+export function CardBrandModel({ id, title }: { id: number; title?: string | null | undefined }) {
   const brand = lotBrands.value.get(id);
   const model = lotModels.value.get(id);
   if (!brand && !model) {
@@ -26,7 +26,11 @@ export function CardBrandModel({ id }: { id: number }) {
   }
   return (
     <div class="card-identity">
-      <BrandModel brand={brand ?? null} model={model ?? null} />
+      <BrandModel
+        brand={brand ?? null}
+        model={model ?? null}
+        {...(title != null ? { title } : {})}
+      />
     </div>
   );
 }
@@ -35,13 +39,15 @@ export function CardBrandModel({ id }: { id: number }) {
 export function BrandModel({
   brand,
   model,
+  title,
   brandAction,
 }: {
   brand: string | null;
   model: string | null;
+  title?: string | null | undefined;
   brandAction?: ((brand: string) => ComponentChildren) | undefined;
 }) {
-  if (!brand && !model) {
+  if (!brand && !model && !title?.trim()) {
     return null;
   }
   const sort = storedView.value.sort;
@@ -68,6 +74,7 @@ export function BrandModel({
     <BrandModelList
       brand={brand}
       model={model}
+      title={title}
       brandLink={b => catalogLink(b, brandSearchQuery(b))}
       modelLink={m => catalogLink(m, modelSearchQuery(brand, m))}
       brandAction={brandAction}
@@ -77,30 +84,32 @@ export function BrandModel({
 
 /**
  * Brand and model as a definition list, each rendered by the given link, with a link to search
- * Google for them (after the model, or the brand when there is no model).
+ * Google for brand + model (or the lot title when either is missing).
  */
 export function BrandModelList({
   brand,
   model,
+  title,
   brandLink,
   modelLink,
   brandAction,
 }: {
   brand: string | null;
   model: string | null;
+  title?: string | null | undefined;
   brandLink: (brand: string) => ComponentChildren;
   modelLink: (model: string) => ComponentChildren;
   brandAction?: ((brand: string) => ComponentChildren) | undefined;
 }) {
-  if (!brand && !model) {
+  const { query, href } = googleSearchUrl(brand, model, title);
+  if (!brand && !model && !query) {
     return null;
   }
-  const { query, href } = googleSearchUrl(brand, model);
   const key = brand ? identityKey(brand) : null;
   const score = key ? brandRatings.value.get(key) : undefined;
   const note = key ? brandNotes.value.get(key) : undefined;
   const label = score ? brandLabels[score] : 'Not rated';
-  const googleLink = (
+  const googleLink = query && (
     <a
       class="brand-google"
       href={href}
@@ -114,42 +123,44 @@ export function BrandModelList({
   );
   return (
     <div class="brand-model-row">
-      <dl class="brand-model">
-        {brand && (
-          <div>
-            <dt>Brand</dt>
-            <dd>
-              {brandLink(brand)}
-              {!/^(?:n\/?a|unknown|mixed)$/i.test(brand.trim()) && (
-                <>
-                  {' '}
-                  <a
-                    class="brand-rating"
-                    href={`/brands?${new URLSearchParams({ brand })}`}
-                    target="_blank"
-                    rel="noopener"
-                    aria-label={`Edit ${brand} · ${label} (opens in a new tab)`}
-                    data-score={score}
-                    title={
-                      note ??
-                      `Edit ${brand}. Brand reputation: ${label}. Subjective estimate, not a product review.`
-                    }
-                  >
-                    {score ? `${score}/5` : 'N/A'}
-                  </a>
-                </>
-              )}
-              {brandAction && <> {brandAction(brand)}</>}
-            </dd>
-          </div>
-        )}
-        {model && (
-          <div>
-            <dt>Model</dt>
-            <dd>{modelLink(model)}</dd>
-          </div>
-        )}
-      </dl>
+      {(brand || model) && (
+        <dl class="brand-model">
+          {brand && (
+            <div>
+              <dt>Brand</dt>
+              <dd>
+                {brandLink(brand)}
+                {!/^(?:n\/?a|unknown|mixed)$/i.test(brand.trim()) && (
+                  <>
+                    {' '}
+                    <a
+                      class="brand-rating"
+                      href={`/brands?${new URLSearchParams({ brand })}`}
+                      target="_blank"
+                      rel="noopener"
+                      aria-label={`Edit ${brand} · ${label} (opens in a new tab)`}
+                      data-score={score}
+                      title={
+                        note ??
+                        `Edit ${brand}. Brand reputation: ${label}. Subjective estimate, not a product review.`
+                      }
+                    >
+                      {score ? `${score}/5` : 'N/A'}
+                    </a>
+                  </>
+                )}
+                {brandAction && <> {brandAction(brand)}</>}
+              </dd>
+            </div>
+          )}
+          {model && (
+            <div>
+              <dt>Model</dt>
+              <dd>{modelLink(model)}</dd>
+            </div>
+          )}
+        </dl>
+      )}
       {googleLink}
     </div>
   );

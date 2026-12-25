@@ -232,7 +232,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
         <a class="card-title" href={href} title={title} onClick={open}>
           <Highlight text={title} />
         </a>
-        <CardBrandModel id={lot.id} />
+        <CardBrandModel id={lot.id} title={lot.title} />
         <div class="card-chips">
           <span class="card-category">
             <button
