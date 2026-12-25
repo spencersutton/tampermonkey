@@ -1026,7 +1026,7 @@ test('attrValueSuggestions returns sorted values from lots with the same item ty
   );
 });
 
-test('Shift+H in LotModal creates a brand + model filter or shows an error when either is null', t => {
+test('m in LotModal creates a brand + model filter or shows an error when either is null', t => {
   const saves = [];
   setSaveHook(entries => saves.push(...entries));
   t.after(() => {
@@ -1078,11 +1078,11 @@ test('Shift+H in LotModal creates a brand + model filter or shows an error when 
     return rendered.type(rendered.props);
   };
 
-  const pressShiftH = tree => {
+  const pressM = tree => {
     let prevented = false;
     tree.props.onKeyDown({
-      key: 'H',
-      shiftKey: true,
+      key: 'm',
+      shiftKey: false,
       ctrlKey: false,
       metaKey: false,
       altKey: false,
@@ -1106,7 +1106,7 @@ test('Shift+H in LotModal creates a brand + model filter or shows an error when 
     onClose: () => advanced.push('close'),
     onNext: () => advanced.push('next'),
   });
-  assert.equal(pressShiftH(fullTree), true);
+  assert.equal(pressM(fullTree), true);
   assert.deepEqual(
     getSetting(KEYS.filters).map(({ brand, model }) => ({ brand, model })),
     [{ brand: 'DeWalt', model: 'DCD771' }],
@@ -1114,8 +1114,8 @@ test('Shift+H in LotModal creates a brand + model filter or shows an error when 
   assert.deepEqual(advanced, ['next']);
   assert.equal(toasts.value.at(-1)?.kind, 'info');
 
-  // Pressing Shift+H again does not duplicate the filter or advance.
-  assert.equal(pressShiftH(fullTree), true);
+  // Pressing m again does not duplicate the filter or advance.
+  assert.equal(pressM(fullTree), true);
   assert.equal(getSetting(KEYS.filters).length, 1);
   assert.deepEqual(advanced, ['next']);
   assert.equal(toasts.value.at(-1)?.kind, 'info');
@@ -1128,7 +1128,7 @@ test('Shift+H in LotModal creates a brand + model filter or shows an error when 
     onClose: () => {},
     onAfterHideBrandModel: (brand, model) => afterBrandModel.push([brand, model]),
   });
-  assert.equal(pressShiftH(callbackTree), true);
+  assert.equal(pressM(callbackTree), true);
   assert.deepEqual(afterBrandModel, [['DeWalt', 'DCD771']]);
 
   // Shows error toast and adds no filter when model, brand, or both are null.
@@ -1145,7 +1145,7 @@ test('Shift+H in LotModal creates a brand + model filter or shows an error when 
       onClose: () => moved.push('close'),
       onNext: () => moved.push('next'),
     });
-    assert.equal(pressShiftH(tree), true);
+    assert.equal(pressM(tree), true);
     assert.deepEqual(getSetting(KEYS.filters), []);
     assert.deepEqual(moved, []);
     assert.equal(toasts.value.at(-1)?.kind, 'bad');

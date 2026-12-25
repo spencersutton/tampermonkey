@@ -256,10 +256,14 @@ function LotContent({
     if (e.key === 'w' && canWatch(lot)) {
       e.preventDefault();
       handleToggleWatch();
-    } else if (e.key === 'h' && !e.shiftKey) {
+    } else if (e.key === 'h' || (e.key === 'H' && e.shiftKey)) {
       e.preventDefault();
-      handleToggleHide();
-    } else if ((e.key === 'H' || e.key === 'h') && e.shiftKey) {
+      if (e.shiftKey && hidden) {
+        advanceOrClose();
+      } else {
+        handleToggleHide();
+      }
+    } else if (e.key === 'm' && !e.shiftKey) {
       e.preventDefault();
       handleHideBrandModel();
     } else if (e.key === 'f' && !e.shiftKey) {

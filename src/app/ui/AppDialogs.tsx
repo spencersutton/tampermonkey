@@ -294,7 +294,7 @@ export function AppDialogs() {
                 </dt>
                 <dd>Hide lot and advance / unhide lot</dd>
                 <dt>
-                  <kbd>Shift+H</kbd>
+                  <kbd>m</kbd>
                 </dt>
                 <dd>Filter brand + model and advance</dd>
                 <dt>
