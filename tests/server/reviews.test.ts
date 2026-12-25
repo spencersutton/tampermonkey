@@ -3,9 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import {
   buildReviewQuery,
   extractAmazonProductUrl,
+  extractHomeDepotProductUrl,
   matchTrustedRetailer,
-  pickAmazonFallback,
   pickBestReview,
+  pickFallbackProduct,
   ReviewFetcher,
 } from '../../src/server/reviews';
 import { normalizeReviewKey, reviewMapKey } from '../../src/shared/reviews';
@@ -233,18 +234,21 @@ describe('ReviewFetcher & ReviewStore', () => {
     expect(all[reviewMapKey('', 'ht1912')]?.rating).toBe(4.2);
     expect(all[reviewMapKey('heywork', 'ry-dc2605')]).toBeUndefined();
 
-    // On-demand lookup returns cached negative result + Amazon fallback URL without calling Serper again.
+    // On-demand lookup returns cached negative result + fallback URL without calling Serper again.
     const cachedMiss = await fetcher.lookup({ brand: 'Heywork', model: 'RY-DC2605' });
     expect(cachedMiss).toEqual({
       status: 'none',
       review: null,
-      amazonUrl: 'https://www.amazon.com/dp/B0H88DRCLV',
+      fallback: { source: 'amazon.com', url: 'https://www.amazon.com/dp/B0H88DRCLV' },
     });
     expect(queries.length).toBe(3);
 
-    // Amazon fallback URL is listed until a browser-captured review replaces it.
-    expect(await store.allAmazonFallbacks()).toEqual({
-      [reviewMapKey('heywork', 'ry-dc2605')]: 'https://www.amazon.com/dp/B0H88DRCLV',
+    // Fallback URL is listed until a browser-captured review replaces it.
+    expect(await store.allFallbacks()).toEqual({
+      [reviewMapKey('heywork', 'ry-dc2605')]: {
+        source: 'amazon.com',
+        url: 'https://www.amazon.com/dp/B0H88DRCLV',
+      },
     });
     await store.saveReview('heywork', 'ry-dc2605', {
       rating: 4.4,
@@ -253,7 +257,7 @@ describe('ReviewFetcher & ReviewStore', () => {
       url: 'https://www.amazon.com/dp/B0H88DRCLV',
       matchedTitle: 'Heywork RY-DC2605 Snow Shovel',
     });
-    expect(await store.allAmazonFallbacks()).toEqual({});
+    expect(await store.allFallbacks()).toEqual({});
     expect((await store.allReviews())[reviewMapKey('heywork', 'ry-dc2605')]?.rating).toBe(4.4);
 
     // On-demand lookup for unwatched lot (3) fetches once and caches.
@@ -266,25 +270,36 @@ describe('ReviewFetcher & ReviewStore', () => {
     expect(queries.length).toBe(4);
   });
 
-  test('extractAmazonProductUrl and pickAmazonFallback canonicalize matching Amazon ASIN links', () => {
+  test('pickFallbackProduct canonicalizes and prefers Home Depot over Amazon', () => {
     expect(
       extractAmazonProductUrl('https://www.amazon.com/Heywork-Snow-Shovel/dp/b0h88drclv?th=1'),
     ).toBe('https://www.amazon.com/dp/B0H88DRCLV');
     expect(extractAmazonProductUrl('https://www.amazon.de/dp/B0H88DRCLV')).toBeNull();
     expect(
-      pickAmazonFallback(
+      extractHomeDepotProductUrl(
+        'https://www.homedepot.com/p/Husky-Shelving-Unit-N2W772472W4B/333882209?foo=1',
+      ),
+    ).toBe('https://www.homedepot.com/p/Husky-Shelving-Unit-N2W772472W4B/333882209');
+    expect(
+      pickFallbackProduct(
         [
           {
             position: 1,
-            title: 'Heywork 20V Snow Shovel RY-DC2605',
-            link: 'https://www.amazon.com/Heywork-Snow-Shovel/dp/B0H88DRCLV',
+            title: 'Husky 4-Shelf Shelving Unit N2W772472W4B',
+            link: 'https://www.amazon.com/Husky-Shelving-Unit/dp/B0TEST1234',
+          },
+          {
+            position: 2,
+            title: 'Husky 4-Shelf Metal Industrial Duty Shelving Unit N2W772472W4B',
+            link: 'https://www.homedepot.com/p/Husky-Shelving-Unit-N2W772472W4B/333882209',
           },
         ],
-        { brand: 'Heywork', model: 'RY-DC2605', title: '20V Cordless Snow Shovel' },
+        { brand: 'Husky', model: 'N2W772472W4B', title: '4-Shelf Metal Shelving Unit' },
       ),
     ).toEqual({
-      url: 'https://www.amazon.com/dp/B0H88DRCLV',
-      matchedTitle: 'Heywork 20V Snow Shovel RY-DC2605',
+      source: 'homedepot.com',
+      url: 'https://www.homedepot.com/p/Husky-Shelving-Unit-N2W772472W4B/333882209',
+      matchedTitle: 'Husky 4-Shelf Metal Industrial Duty Shelving Unit N2W772472W4B',
     });
   });
 });

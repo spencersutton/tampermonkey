@@ -10,16 +10,21 @@ export interface ItemReview {
   fetchedAt: number; // epoch ms
 }
 
+export interface ReviewFallback {
+  source: string;
+  url: string;
+}
+
 export interface ReviewLookupResult {
   status: 'found' | 'none' | 'ineligible' | 'unconfigured';
   review: ItemReview | null;
-  amazonUrl?: string | null | undefined;
+  fallback?: ReviewFallback | null | undefined;
 }
 
 export interface ReviewsReply {
   enabled: boolean;
   reviews: Record<string, ItemReview>;
-  amazonUrls?: Record<string, string> | undefined;
+  fallbacks?: Record<string, ReviewFallback> | undefined;
 }
 
 export const MISSING_BRAND_KEYS: ReadonlySet<string> = new Set([

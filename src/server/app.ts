@@ -424,7 +424,7 @@ export function createApp(deps: Deps) {
     json({
       enabled: Boolean(deps.reviewFetcher),
       reviews: await store.allReviews(),
-      amazonUrls: await store.allAmazonFallbacks(),
+      fallbacks: await store.allFallbacks(),
     }),
   );
   app.put('/api/reviews', async c => {
@@ -511,7 +511,7 @@ export function createApp(deps: Deps) {
         return json({
           status: cached.review ? 'found' : 'none',
           review: cached.review,
-          ...(cached.amazonUrl ? { amazonUrl: cached.amazonUrl } : {}),
+          ...(cached.fallback ? { fallback: cached.fallback } : {}),
         });
       }
     }

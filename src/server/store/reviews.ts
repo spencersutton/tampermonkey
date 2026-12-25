@@ -1,6 +1,11 @@
 // Cached retailer review scores keyed by normalized (brand, model), where brand is '' for
 // brandless items that still have a valid model number.
-import { type ItemReview, normalizeReviewKey, reviewMapKey } from '../../shared/reviews';
+import {
+  type ItemReview,
+  normalizeReviewKey,
+  type ReviewFallback,
+  reviewMapKey,
+} from '../../shared/reviews';
 import { ItemTypeStore } from './itemTypes';
 
 export interface PendingReviewItem {
@@ -37,8 +42,10 @@ function rowToReview(row: ReviewRow): ItemReview | null {
 export interface CachedReview {
   fetched: boolean;
   review: ItemReview | null;
-  amazonUrl: string | null;
+  fallback: ReviewFallback | null;
 }
+
+const FALLBACK_SOURCES = new Set(['homedepot.com', 'amazon.com']);
 
 export class ReviewStore extends ItemTypeStore {
   /** Cached review lookup for normalized `(brand, model)`. */
@@ -51,14 +58,17 @@ export class ReviewStore extends ItemTypeStore {
       [brand, model],
     );
     if (!row) {
-      return { fetched: false, review: null, amazonUrl: null };
+      return { fetched: false, review: null, fallback: null };
     }
     const review = rowToReview(row);
-    const amazonUrl = review === null && row.source === 'amazon.com' && row.url ? row.url : null;
-    return { fetched: true, review, amazonUrl };
+    const fallback =
+      review === null && row.source && FALLBACK_SOURCES.has(row.source) && row.url
+        ? { source: row.source, url: row.url }
+        : null;
+    return { fetched: true, review, fallback };
   }
 
-  /** Save a found review, an Amazon fallback URL (`rating = null`), or a negative cache (`null`). */
+  /** Save a found review, a browser-fallback URL (`rating = null`), or a negative cache (`null`). */
   async saveReview(
     brand: string,
     model: string,
@@ -67,7 +77,7 @@ export class ReviewStore extends ItemTypeStore {
       | {
           rating: null;
           reviewCount: null;
-          source: 'amazon.com';
+          source: 'amazon.com' | 'homedepot.com';
           url: string;
           matchedTitle: string | null;
         }
@@ -116,16 +126,16 @@ export class ReviewStore extends ItemTypeStore {
     return out;
   }
 
-  /** All unrated Amazon fallback URLs discovered by Serper, keyed by `reviewMapKey(brand, model)`. */
-  async allAmazonFallbacks(): Promise<Record<string, string>> {
-    const rows = await this.all<{ brand: string; model: string; url: string }>(
-      `SELECT brand, model, url
+  /** All unrated browser-fallback URLs discovered by Serper, keyed by `reviewMapKey(brand, model)`. */
+  async allFallbacks(): Promise<Record<string, ReviewFallback>> {
+    const rows = await this.all<{ brand: string; model: string; source: string; url: string }>(
+      `SELECT brand, model, source, url
        FROM item_reviews
-       WHERE rating IS NULL AND source = 'amazon.com' AND url IS NOT NULL`,
+       WHERE rating IS NULL AND source IN ('homedepot.com', 'amazon.com') AND url IS NOT NULL`,
     );
-    const out: Record<string, string> = {};
+    const out: Record<string, ReviewFallback> = {};
     for (const row of rows) {
-      out[reviewMapKey(row.brand, row.model)] = row.url;
+      out[reviewMapKey(row.brand, row.model)] = { source: row.source, url: row.url };
     }
     return out;
   }
