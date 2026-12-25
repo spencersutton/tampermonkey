@@ -197,6 +197,31 @@ test('the card hide item type button adds a pure itemType rule by default and us
   ]);
 });
 
+test('LotCard omits the add-category and edit item-type buttons while keeping them in ItemTypeActions by default', async () => {
+  const { ItemTypeActions } = await vite.ssrLoadModule('/src/app/ui/ItemType.tsx');
+  const cardTyped = nodes(renderCard(fixtures[1])).find(n => n.type === ItemTypeActions);
+  assert.equal(cardTyped.props.editable, false);
+  const cardTypedTree = cardTyped.type(cardTyped.props);
+  const cardTypedButtons = nodes(cardTypedTree).filter(n => n.type === 'button');
+  assert.deepEqual(
+    cardTypedButtons.map(b => b.props.class),
+    ['item-type', 'icon-btn item-type-hide'],
+  );
+
+  const untypedLot = fixture(4, 'tools', 'Tools', null);
+  lots.value = new Map([...lots.value, [untypedLot.id, untypedLot]]);
+  const cardUntyped = nodes(renderCard(untypedLot)).find(n => n.type === ItemTypeActions);
+  assert.equal(cardUntyped.type(cardUntyped.props), null);
+
+  const modalTypedButtons = nodes(ItemTypeActions({ lot: fixtures[1] })).filter(
+    n => n.type === 'button',
+  );
+  assert.equal(
+    modalTypedButtons.filter(b => b.props.class === 'icon-btn item-type-edit').length,
+    2,
+  );
+});
+
 test('title regex filters match only lot titles, not item types', () => {
   applySetting(KEYS.filters, [{ id: 't1', title: 'drill' }]);
   applySetting(KEYS.filterOn, true);

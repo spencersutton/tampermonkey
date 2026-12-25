@@ -247,7 +247,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
               {category.label}
             </button>
           </span>
-          <ItemTypeActions lot={lot} />
+          <ItemTypeActions lot={lot} editable={false} />
           <CardReviewBadge id={lot.id} />
         </div>
         <div class="card-summary">

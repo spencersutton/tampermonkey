@@ -23,11 +23,16 @@ import {
 export function ItemTypeActions({
   lot,
   onHide,
+  editable = true,
 }: {
   lot: Lot;
   onHide?: ((temporary: boolean) => void) | undefined;
+  editable?: boolean | undefined;
 }) {
   const type = lot.itemType;
+  if (!type && !editable) {
+    return null;
+  }
   const hidden = Boolean(type && isItemTypeHidden(type));
   let hideTitle = '';
   if (type) {
@@ -76,28 +81,32 @@ export function ItemTypeActions({
           >
             <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={14} />
           </button>
-          <button
-            type="button"
-            class="icon-btn item-type-edit"
-            title={`Make a category of this item type${onHide ? ' (c)' : ''}`}
-            aria-keyshortcuts={onHide ? 'c' : undefined}
-            aria-label="Make a category of this item type"
-            onClick={() => modalActions.addType(lot)}
-          >
-            <Icon name="add" size={14} />
-          </button>
+          {editable && (
+            <button
+              type="button"
+              class="icon-btn item-type-edit"
+              title={`Make a category of this item type${onHide ? ' (c)' : ''}`}
+              aria-keyshortcuts={onHide ? 'c' : undefined}
+              aria-label="Make a category of this item type"
+              onClick={() => modalActions.addType(lot)}
+            >
+              <Icon name="add" size={14} />
+            </button>
+          )}
         </>
       )}
-      <button
-        type="button"
-        class="icon-btn item-type-edit"
-        title={lot.itemType ? 'Change item type' : 'Set item type'}
-        aria-label={lot.itemType ? 'Change item type' : 'Set item type'}
-        onClick={() => modalActions.editType(lot)}
-      >
-        <Icon name="edit" size={14} />
-        {!lot.itemType && <span>Set item type</span>}
-      </button>
+      {editable && (
+        <button
+          type="button"
+          class="icon-btn item-type-edit"
+          title={lot.itemType ? 'Change item type' : 'Set item type'}
+          aria-label={lot.itemType ? 'Change item type' : 'Set item type'}
+          onClick={() => modalActions.editType(lot)}
+        >
+          <Icon name="edit" size={14} />
+          {!lot.itemType && <span>Set item type</span>}
+        </button>
+      )}
     </div>
   );
 }
