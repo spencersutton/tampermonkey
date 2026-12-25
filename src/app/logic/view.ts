@@ -9,6 +9,7 @@ import {
 } from '../../shared/filters';
 import { endsAtMs, isLotOpen, SOFT_CLOSE_GRACE_MS } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
+import { reviewKeyForItem } from '../../shared/reviews';
 import { buildVocabulary, correctQuery } from '../../shared/search';
 import { collator } from '../../shared/sortKey';
 import { siteCategoryLabels } from './categoryTree';
@@ -189,7 +190,32 @@ export function computeView(
   }
 
   let compare: Compare;
-  if (view.sort === 'brand-model-asc' || view.sort === 'item-type-asc') {
+  if (view.sort === 'review-desc') {
+    const reviews = details?.reviews;
+    const sortReview = memoize((lot: Lot) => {
+      if (!reviews) {
+        return null;
+      }
+      const { brand, model } = itemIdentity(lot, details);
+      const key = reviewKeyForItem(brand, model);
+      return key ? (reviews.get(key) ?? null) : null;
+    });
+
+    compare = (a, b) => {
+      const left = sortReview(a.lot);
+      const right = sortReview(b.lot);
+      if (!left && !right) {
+        return 0;
+      }
+      if (!left) {
+        return 1;
+      }
+      if (!right) {
+        return -1;
+      }
+      return right.rating - left.rating || (right.reviewCount ?? -1) - (left.reviewCount ?? -1);
+    };
+  } else if (view.sort === 'brand-model-asc' || view.sort === 'item-type-asc') {
     const tidy = (s: Nullable<string>) => (s ?? '').trim().replace(/\s+/g, ' ');
     const compareOpt = (a: string, b: string) => +!a - +!b || collator.compare(a, b);
     if (view.sort === 'brand-model-asc') {

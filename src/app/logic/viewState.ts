@@ -47,6 +47,7 @@ export const SORTS = {
     label: 'Retail price: high to low',
     compare: (a, b) => b.lot.estimated_retail_price - a.lot.estimated_retail_price,
   },
+  'review-desc': { label: 'Review score: high to low', compare: () => 0 },
   random: { label: 'Random', compare: (a, b) => randomKey(a.lot.id) - randomKey(b.lot.id) },
 } satisfies Record<string, { label: string; compare: Compare }>;
 type SortId = keyof typeof SORTS;
