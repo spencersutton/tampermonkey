@@ -238,6 +238,65 @@ test('item-type corrections immediately reorder the grid when sorting by item ty
   );
 });
 
+test('review-desc sort orders by rating, then review count, with unreviewed lots last by end time', async () => {
+  const { reviewMapKey } = await vite.ssrLoadModule('/src/shared/reviews.ts');
+  const { setReviews } = await vite.ssrLoadModule('/src/app/server/reviews.ts');
+  const items = [
+    lot(70, {
+      brand: 'DeWalt',
+      model: 'DCH172B',
+      ends_at: new Date(now + 5 * 3_600_000).toISOString(),
+    }),
+    lot(71, {
+      brand: 'Milwaukee',
+      model: '49-66-7025',
+      ends_at: new Date(now + 4 * 3_600_000).toISOString(),
+    }),
+    lot(72, {
+      brand: 'Unbranded',
+      model: 'HT1912',
+      ends_at: new Date(now + 3 * 3_600_000).toISOString(),
+    }),
+    lot(73, {
+      brand: 'RYOBI',
+      model: 'P21011K',
+      ends_at: new Date(now + 2 * 3_600_000).toISOString(),
+    }),
+    lot(74, {
+      brand: 'NoReview',
+      model: 'XYZ',
+      ends_at: new Date(now + 1 * 3_600_000).toISOString(),
+    }),
+  ];
+  const rev = (rating, reviewCount) => ({
+    rating,
+    reviewCount,
+    source: 'homedepot.com',
+    url: 'https://www.homedepot.com/p/x/1',
+    matchedTitle: 'Test',
+    fetchedAt: now,
+  });
+  setReviews({
+    enabled: true,
+    reviews: {
+      [reviewMapKey('dewalt', 'dch172b')]: rev(4.5, 100),
+      [reviewMapKey('milwaukee', '49-66-7025')]: rev(4.5, 500),
+      [reviewMapKey('', 'ht1912')]: rev(4.8, 12),
+    },
+  });
+  lots.value = new Map(items.map(item => [item.id, item]));
+  setView({ ...DEFAULT_VIEW, sort: 'review-desc' });
+  assert.deepEqual(
+    gridView.value.rows.map(row => row.lot.id),
+    [72, 71, 70, 74, 73],
+  );
+  assert.equal(
+    normalizeView(savedFilters({ ...DEFAULT_VIEW, sort: 'review-desc' })).sort,
+    'review-desc',
+  );
+  assert.equal(navFromUrl('?sort=review-desc').view.sort, 'review-desc');
+});
+
 test('identity correction survives stale polls without leaking to another model', async t => {
   const items = [lot(30), lot(31, { title: 'Another listing' }), lot(32, { model: 'D-200' })];
   lots.value = new Map(items.map(item => [item.id, item]));

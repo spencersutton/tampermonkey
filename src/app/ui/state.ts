@@ -47,6 +47,7 @@ import {
   rev,
 } from '../server/catalog';
 import { clock, EVERY_30_SECONDS } from '../server/reactive';
+import { itemReviews } from '../server/reviews';
 import { getSetting, setSetting } from '../server/settings';
 import { toast } from '../server/toast';
 import { keepScrollAnchor } from './dom';
@@ -469,13 +470,18 @@ export const gridView = computed(() => {
   void rev.value; // subscribe to in-place lot updates (live prices, bids, watchlist)
   const map = lots.value;
   const liveOpen = openLots.value.map(l => map.get(l.id) ?? l);
+  const view = storedView.value;
+  const details =
+    view.sort === 'review-desc'
+      ? { ...searchDetails.value, reviews: itemReviews.value }
+      : searchDetails.value;
   return computeView(
     liveOpen,
-    storedView.value,
+    view,
     pickupName.value,
     exclusionRules.value,
     clock(EVERY_30_SECONDS),
-    searchDetails.value,
+    details,
     filteredOnly.value,
     filteredRuleId.value,
     includeExcluded.value,
