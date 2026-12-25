@@ -22,10 +22,11 @@
 // The Store is built up in layers under ./store/, each adding one area to the
 // one before: db (query helpers, meta, write queues) → sessions → settings →
 // items (item identity and type annotation) → lots (the open catalog) →
-// closed → details → brandManager → itemTypes (item types and manual attributes) → Store.
+// closed → details → brandManager → itemTypes (item types and manual attributes) →
+// reviews → Store.
 import { SQL } from 'bun';
 
-import { ItemTypeStore } from './store/itemTypes';
+import { ReviewStore } from './store/reviews';
 import { SCHEMA_STATEMENTS, wonLostTableSql } from './store/schema';
 import { CREATE_VIEWS_SQL } from './views';
 
@@ -35,6 +36,7 @@ export type { Detail } from './store/details';
 export type { Item } from './store/items';
 export type { ManualAttrResult } from './store/itemTypes';
 export type { CatalogChanges, LotPatch } from './store/lots';
+export type { PendingReviewItem } from './store/reviews';
 
 export const DEFAULT_DB_URL = 'postgres://localhost:5432/tlx';
 export { BrandInputError, parseBrandEdit } from './store/brandManager';
@@ -46,7 +48,7 @@ export interface StoreOptions {
   schema?: string;
 }
 
-export class Store extends ItemTypeStore {
+export class Store extends ReviewStore {
   private truncateSql: string | null = null;
 
   private constructor(sql: SQL, scratchSchema = 'scratch') {

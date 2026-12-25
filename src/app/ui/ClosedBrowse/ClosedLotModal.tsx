@@ -30,6 +30,7 @@ import {
   type LotPosition,
 } from '../LotDialog';
 import { LotInfoEditor } from '../LotInfoEditor';
+import { ItemReviewBadge } from '../ReviewScore';
 import { formatClosedDate } from './text';
 
 interface Props {
@@ -244,6 +245,12 @@ function ClosedLotModalContent({
                     {model}
                   </button>
                 )}
+              />
+              <ItemReviewBadge
+                lotId={lot.id}
+                brand={lot.brand}
+                model={lot.model}
+                title={lot.title}
               />
 
               <div class="card-meta">

@@ -228,7 +228,7 @@ committing.
   `lots` or `seq` writer through it (without nesting serialized calls).
 - `Store` (`src/server/store.ts`) is a chain of layer classes in
   `src/server/store/` (`db` → `sessions` → `settings` → `items` → `lots` →
-  `closed` → `details` → `brandManager` → `itemTypes` → `Store`); add methods to the layer
+  `closed` → `details` → `brandManager` → `itemTypes` → `reviews` → `Store`); add methods to the layer
   owning their tables, keep shared members `protected`, and keep SQL builders
   and row mappers as module functions. Callers import only from `./store`.
   `keySql()` in `store/schema.ts` is the SQL brand/model normalisation
@@ -323,6 +323,14 @@ committing.
   `Labeller.labelAll()` holds partial batches (`< BATCH`) for `BATCH_WINDOW`
   (15m) unless `{ flush: true }` is passed; `BrandRater` (`src/server/brandrater.ts`)
   uses the same 15m batching for `unratedBrands()` on open lots.
+- Item review scores (`item_reviews` table, `ReviewFetcher` in
+  `src/server/reviews.ts`, configured via `--serper-key` / `SERPER_API_KEY`)
+  query Serper.dev `/search` for items with a non-generic model number
+  (brandless items use `brand = ''` + title keywords), accept only allowlisted
+  major retailers and tool/industrial distributors (excluding brand-owned sites
+  and Amazon), and run only on demand when opening lot details or in the
+  background for watchlisted/bid-on open lots. Misses are cached as
+  `rating IS NULL` to avoid repeat queries.
 - `filters.lot_id` references `lots(id)` with `ON DELETE CASCADE` and only
   applies to open lots (`replaceAll` deletes closing lots from `filters` and
   bumps `filtersRev`). Clients sync their whole `filters` list, which may still

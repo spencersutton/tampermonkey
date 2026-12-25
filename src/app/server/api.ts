@@ -5,6 +5,7 @@ import type { BrandRating } from '../../shared/brandRatings';
 import type { BrandDirectory, BrandEdit, BrandLot, BrandRateResult } from '../../shared/brands';
 import type { ClosedBrowseResult, ClosedLotDetailReply } from '../../shared/closed';
 import type { LotMetadata } from '../../shared/lot';
+import type { ReviewLookupResult, ReviewsReply } from '../../shared/reviews';
 import type { SettingPatch } from '../../shared/settingPatch';
 import type { ClosedSection } from '../logic/history';
 import type { ClosedLot, LotDetail, PastCloseDetail } from '../types';
@@ -115,6 +116,18 @@ export const fetchCatalog = (since: number) =>
   callServer<CatalogReply>('GET', `/api/catalog?since=${since}`);
 
 export const fetchBrandRatings = () => callServer<BrandRating[]>('GET', '/api/brand-ratings');
+export const fetchReviews = () => callServer<ReviewsReply>('GET', '/api/reviews');
+export const lookupReview = (
+  payload: {
+    lotId?: number | undefined;
+    brand?: string | null | undefined;
+    model?: string | null | undefined;
+    title?: string | null | undefined;
+    force?: boolean | undefined;
+  },
+  signal?: AbortSignal,
+) =>
+  callServer<ReviewLookupResult>('POST', '/api/reviews/lookup', payload, {}, API_TIMEOUT, signal);
 
 export const fetchBrands = () => callServer<BrandDirectory>('GET', '/api/brands');
 export const fetchBrandLots = (query: { brandId: number } | { source: string }, page: number) => {

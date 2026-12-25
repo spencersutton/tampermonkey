@@ -116,6 +116,18 @@ export const SCHEMA_STATEMENTS = [
     lower(btrim(value))
   ) WHERE brand IS NOT NULL AND model IS NOT NULL`,
   'CREATE UNIQUE INDEX IF NOT EXISTS manual_attrs_title_uidx ON manual_attrs (title, lower(btrim(name)), lower(btrim(value))) WHERE title IS NOT NULL',
+  `CREATE TABLE IF NOT EXISTS item_reviews (
+    brand TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL,
+    rating DOUBLE PRECISION,
+    review_count INTEGER,
+    source TEXT,
+    url TEXT,
+    matched_title TEXT,
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (brand, model),
+    CHECK (btrim(model) <> '')
+  )`,
 ];
 
 // lots: holds both open catalog lots (is_open = TRUE) and closed lots

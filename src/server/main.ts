@@ -19,6 +19,7 @@ import { History } from './history';
 import { DEFAULT_MODEL, DEFAULT_URL, Labeller } from './itemtypes';
 import { log, setVerbose } from './log';
 import { relayHandler, type RelayData } from './relay';
+import { ReviewFetcher } from './reviews';
 import { SiteSession } from './session';
 import { SiteApi } from './site';
 import { DEFAULT_DB_URL, Store } from './store';
@@ -41,6 +42,7 @@ pulls, synced settings and login to the site.
   --llm-key KEY               API key for naming each lot's item type (or set TLX_LLM_KEY); without one, lots get no item types
   --llm-url URL               OpenAI-compatible API base URL (or TLX_LLM_URL; default ${DEFAULT_URL})
   --llm-model MODEL           model for item types (or TLX_LLM_MODEL; default ${DEFAULT_MODEL})
+  --serper-key KEY            Serper.dev API key for item review scores (or set SERPER_API_KEY)
   --tls-cert FILE             serve HTTPS with this certificate (PEM)
   --tls-key FILE              private key for --tls-cert
   --allow-host NAME           extra Host name to accept when there's no password (repeatable)
@@ -65,6 +67,7 @@ async function main() {
       'llm-key': { type: 'string' },
       'llm-url': { type: 'string' },
       'llm-model': { type: 'string' },
+      'serper-key': { type: 'string' },
       'tls-cert': { type: 'string' },
       'tls-key': { type: 'string' },
       'allow-host': { type: 'string', multiple: true, default: [] },
@@ -117,15 +120,24 @@ async function main() {
     brandRater = new BrandRater(store, llmKey, llmUrl, llmModel);
     loops.push(labeller.runForever(shutdown.signal), brandRater.runForever(shutdown.signal));
   }
+  const serperKey = args['serper-key'] ?? env('SERPER_API_KEY');
+  let reviewFetcher: ReviewFetcher | null = null;
+  if (serperKey) {
+    reviewFetcher = new ReviewFetcher(store, serperKey);
+    loops.push(reviewFetcher.runForever(shutdown.signal));
+    reviewFetcher.wake();
+  }
   catalog.afterPull = () => {
     details.wake();
     labeller?.wake();
     brandRater?.wake();
+    reviewFetcher?.wake();
   };
   details.afterFetch = () => {
     history.wake();
     labeller?.wake();
     brandRater?.wake();
+    reviewFetcher?.wake();
   };
   const tokenTimer = setInterval(
     () => void session.token().catch((e: unknown) => log.error('site token refresh failed', e)),
@@ -138,6 +150,7 @@ async function main() {
     catalog,
     history,
     brandRater,
+    reviewFetcher,
     password,
     allowHosts: args['allow-host'],
     tls: Boolean(args['tls-cert']),

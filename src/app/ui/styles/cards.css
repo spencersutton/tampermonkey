@@ -424,6 +424,25 @@
   color: var(--primary);
 }
 
+.card-review {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.card-review:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 .card-summary {
   container-type: inline-size;
   display: flex;

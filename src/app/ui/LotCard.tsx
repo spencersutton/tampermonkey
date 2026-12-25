@@ -22,6 +22,7 @@ import { Highlight } from './Highlight';
 import { Icon } from './icons';
 import { ItemTypeActions } from './ItemType';
 import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
+import { CardReviewBadge } from './ReviewScore';
 import {
   filteredOnly,
   filterFacets,
@@ -247,6 +248,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
             </button>
           </span>
           <ItemTypeActions lot={lot} />
+          <CardReviewBadge id={lot.id} />
         </div>
         <div class="card-summary">
           <div class="card-price">

@@ -239,6 +239,33 @@
   color: inherit;
 }
 
+.review-score {
+  margin: 4px 0 6px;
+  font-size: 13px;
+}
+
+.review-score a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.review-score a:hover {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.review-stars {
+  color: #d49a00;
+}
+
+.review-count,
+.review-source {
+  color: var(--muted);
+}
+
 .auction-summary {
   margin-top: 14px;
   padding: 14px;

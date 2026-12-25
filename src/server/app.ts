@@ -18,6 +18,7 @@ import { isValidFilterRule } from '../shared/filters';
 import { cleanType, MAX_TYPE_LENGTH } from '../shared/itemtype';
 import { KEYS } from '../shared/keys';
 import { endsAtMs, parseLotDescription, softCloseEndsAt, type RawLotDetail } from '../shared/lot';
+import { normalizeReviewKey } from '../shared/reviews';
 import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 // The HTTP side: serves the web app and everything it talks to. The app can't
 // talk to the site directly: the site's API sends no CORS headers and its
@@ -56,6 +57,7 @@ import { HISTORY_LIMIT, type History } from './history';
 import { field, isRecord, prop } from './json';
 import { log } from './log';
 import { connectUpstream, relayData, type RelayData } from './relay';
+import type { ReviewFetcher } from './reviews';
 import type { SiteSession } from './session';
 import { VERSION, WS_URL } from './site';
 import { BrandInputError, type LotPatch, parseBrandEdit, type Store } from './store';
@@ -161,6 +163,7 @@ export interface Deps {
   catalog: Catalog;
   history: History;
   brandRater?: BrandRater | null;
+  reviewFetcher?: ReviewFetcher | null;
   password: string | null;
   allowHosts?: string[];
   tls?: boolean;
@@ -417,6 +420,54 @@ export function createApp(deps: Deps) {
     });
   });
   app.get('/api/brand-ratings', async () => json(await store.brandRatings()));
+  app.get('/api/reviews', async () =>
+    json({ enabled: Boolean(deps.reviewFetcher), reviews: await store.allReviews() }),
+  );
+  app.post('/api/reviews/lookup', async c => {
+    const body = await readJson(c.req.raw);
+    const force = body['force'] === true;
+    let target: { brand: string | null; model: string | null; title?: string | null };
+    const rawLotId = body['lotId'];
+    if (rawLotId !== undefined) {
+      if (
+        typeof rawLotId !== 'number' ||
+        !Number.isInteger(rawLotId) ||
+        rawLotId <= 0 ||
+        rawLotId > MAX_ID
+      ) {
+        throw new BadRequest('Expected a positive integer lotId');
+      }
+      const found = await store.lotReviewTarget(rawLotId);
+      if (!found) {
+        return error(404, 'No such lot');
+      }
+      target = found;
+    } else {
+      const brand = typeof body['brand'] === 'string' ? body['brand'] : null;
+      const model = typeof body['model'] === 'string' ? body['model'] : null;
+      const title = typeof body['title'] === 'string' ? body['title'] : null;
+      target = { brand, model, title };
+    }
+    const norm = normalizeReviewKey(target.brand, target.model);
+    if (!norm) {
+      return json({ status: 'ineligible', review: null });
+    }
+    if (!force) {
+      const cached = await store.reviewFor(norm.brand, norm.model);
+      if (cached.fetched) {
+        return json({ status: cached.review ? 'found' : 'none', review: cached.review });
+      }
+    }
+    if (!deps.reviewFetcher) {
+      return json({ status: 'unconfigured', review: null });
+    }
+    try {
+      return json(await deps.reviewFetcher.lookup(target, { force }));
+    } catch (e) {
+      log.warn(`review lookup failed: ${String(e)}`);
+      return error(502, `Review lookup failed: ${String(e)}`);
+    }
+  });
   app.get('/api/brands', async () =>
     json({ ...(await store.brandDirectory()), canAutoRate: Boolean(deps.brandRater) }),
   );
@@ -936,6 +987,9 @@ export function createApp(deps: Deps) {
       const watchMatch = WATCHLIST_PATH.exec(path);
       if (watchMatch) {
         await store.patchLot(Number(watchMatch[1]), { is_watchlisted: method === 'POST' });
+        if (method === 'POST') {
+          deps.reviewFetcher?.wake();
+        }
         return data;
       }
       const bidMatch = method === 'POST' ? BID_PATH.exec(path) : null;
@@ -990,6 +1044,7 @@ export function createApp(deps: Deps) {
             patch.status = 'live';
           }
           await store.patchLot(Number(bidMatch[1]), patch);
+          deps.reviewFetcher?.wake();
         }
       }
     } catch (e) {

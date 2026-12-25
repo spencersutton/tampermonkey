@@ -46,6 +46,7 @@ import {
 } from './LotDialog';
 import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
 import { PastCloses } from './PastCloses';
+import { ItemReviewBadge } from './ReviewScore';
 import {
   closed,
   filterFacets,
@@ -377,6 +378,7 @@ function LotContent({
               );
             }}
           />
+          <ItemReviewBadge lotId={lot.id} brand={brand} model={model} title={lot.title} />
           <div class="card-meta">
             <LocationText row={row} />
             <span title={conditions.get(lot.condition.value)?.description}>

@@ -6,9 +6,10 @@ import { render, type ComponentType } from 'preact';
 import './app/ui/app.css';
 import { isClosedBrowsePath } from './app/logic/closedBrowse';
 import { isFiltersPagePath } from './app/logic/filtersModal';
-import { fetchBrandRatings } from './app/server/api';
+import { fetchBrandRatings, fetchReviews } from './app/server/api';
 import { appUnlocked, me, startAuth } from './app/server/auth';
 import { error, lots, setBrandRatings } from './app/server/catalog';
+import { setReviews } from './app/server/reviews';
 import { setSetting } from './app/server/settings';
 import { settingsLoaded, settingsReady, startCatalog } from './app/server/source';
 import { App } from './app/ui/App';
@@ -38,6 +39,13 @@ void appUnlocked
   .then(setBrandRatings)
   .catch(reason => {
     console.warn('Could not load brand ratings', reason);
+  });
+
+void appUnlocked
+  .then(fetchReviews)
+  .then(setReviews)
+  .catch(reason => {
+    console.warn('Could not load item reviews', reason);
   });
 
 if (isBrandsPage) {
