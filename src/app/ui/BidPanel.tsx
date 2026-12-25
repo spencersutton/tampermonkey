@@ -10,12 +10,14 @@ import {
   overRetail,
   quickBidAmount,
 } from '../logic/bid';
+import { filtersPageHref } from '../logic/filtersModal';
 import type { Row } from '../logic/rows';
 import { parseNum } from '../logic/util';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
 import { clock } from '../server/reactive';
 import { LoginLink } from './Auth';
+import { openHandler } from './dom';
 import { modalActions } from './state';
 
 /** Bid controls in the popup: next-increment bid and a custom max bid. */
@@ -35,6 +37,21 @@ export function BidPanel({ row }: { row: Row }) {
           <span class="muted">
             <LoginLink>Log in</LoginLink> to bid here.
           </span>
+        </div>
+      );
+    }
+    if (row.matched && row.matchedRule) {
+      const ruleId = row.matchedRule.id;
+      return (
+        <div class="bid-panel">
+          <a
+            class="btn bid-blocker bid-blocker-link"
+            href={filtersPageHref({ ruleId })}
+            title={blocker}
+            onClick={openHandler(() => modalActions.openFilters({ ruleId }))}
+          >
+            <span>{blocker}</span>
+          </a>
         </div>
       );
     }

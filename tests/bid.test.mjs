@@ -121,16 +121,19 @@ test('a catalog update alerts only for lots that went from winning to outbid', (
   );
 });
 
-test('BidPanel renders filtered-lot blockers in a truncatable container with a full tooltip', async () => {
+test('BidPanel renders filtered-lot blockers as a clickable link to the matching filter', async () => {
   const { BidPanel } = await vite.ssrLoadModule('/src/app/ui/BidPanel.tsx');
   const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
   const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
+  const { modal } = await vite.ssrLoadModule('/src/app/ui/state.ts');
   const prevMe = me.value;
+  const prevModal = modal.value;
   me.value = {
     version: '1',
     app: { locked: false, password: false },
     site: { loggedIn: true, email: null, name: null },
   };
+  modal.value = null;
   try {
     const lot = rawLot({
       id: 42,
@@ -144,25 +147,64 @@ test('BidPanel renders filtered-lot blockers in a truncatable container with a f
       removeFiltered: false,
       customCategories: [],
     };
-    const props = { row: makeRow(lot, 'Raleigh', ex) };
-    const vnode = h(BidPanel, props);
-    vnode.__c = new Component(props);
-    vnode.__c.__h = [];
-    options.__r(vnode);
-    const tree = vnode.type(props);
-    options.diffed(vnode);
-    options.unmount?.(vnode);
+    const render = row => {
+      const props = { row };
+      const vnode = h(BidPanel, props);
+      vnode.__c = new Component(props);
+      vnode.__c.__h = [];
+      options.__r(vnode);
+      const tree = vnode.type(props);
+      options.diffed(vnode);
+      options.unmount?.(vnode);
+      return tree.props.children;
+    };
 
-    const blocker = tree.props.children;
+    const blocker = render(makeRow(lot, 'Raleigh', ex));
     const expected = 'Bidding is disabled for filtered lots (title: /very|long|filter|pattern/)';
-    assert.equal(blocker.type, 'span');
-    assert.equal(blocker.props.class, 'btn bid-blocker');
-    assert.equal(blocker.props['aria-disabled'], 'true');
+    assert.equal(blocker.type, 'a');
+    assert.equal(blocker.props.class, 'btn bid-blocker bid-blocker-link');
+    assert.equal(blocker.props.href, '/filters?rule=r1');
     assert.equal(blocker.props.title, expected);
     assert.equal(blocker.props.children.type, 'span');
     assert.equal(blocker.props.children.props.children, expected);
+
+    let prevented = false;
+    blocker.props.onClick({
+      defaultPrevented: false,
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      preventDefault() {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.deepEqual(modal.value, { kind: 'filters', ruleId: 'r1' });
+
+    // Non-filter blockers (such as closed lots) remain non-clickable spans.
+    const closedLot = rawLot({
+      id: 43,
+      title: 'Closed item',
+      status: 'closed',
+      ends_at: new Date(Date.now() - 60_000).toISOString(),
+    });
+    const closedBlocker = render(
+      makeRow(closedLot, 'Raleigh', {
+        filters: [],
+        filterOn: true,
+        removeFiltered: false,
+        customCategories: [],
+      }),
+    );
+    assert.equal(closedBlocker.type, 'span');
+    assert.equal(closedBlocker.props.class, 'btn bid-blocker');
+    assert.equal(closedBlocker.props['aria-disabled'], 'true');
+    assert.equal(closedBlocker.props.title, 'This lot has closed');
   } finally {
     me.value = prevMe;
+    modal.value = prevModal;
   }
 });
 

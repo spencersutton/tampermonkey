@@ -6,12 +6,15 @@ import { costBreakdown, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { endsAtMs } from '../../shared/lot';
 import { bidBlocker, minMaxBid, overRetail, quickBidAmount } from '../logic/bid';
+import { filtersPageHref } from '../logic/filtersModal';
 import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
 import { bidPending, submitBid, type BidRequest } from '../server/bid';
 import { clock } from '../server/reactive';
 import { Dialog } from './Dialog';
+import { openHandler } from './dom';
 import { TimeLeft } from './LotInfo';
+import { modalActions } from './state';
 
 interface Props {
   req: BidRequest;
@@ -93,7 +96,23 @@ export function BidConfirm({ req, row, pickup, onClose }: Props) {
               {format.money(row.transferFee)} (included in the total).
             </p>
           )}
-          {blocker && <p class="error">{blocker}</p>}
+          {blocker && (
+            <p class="error">
+              {row.matched && row.matchedRule ? (
+                <a
+                  class="bid-blocker-error-link"
+                  href={filtersPageHref({ ruleId: row.matchedRule.id })}
+                  onClick={openHandler(() =>
+                    modalActions.openFilters({ ruleId: row.matchedRule!.id }),
+                  )}
+                >
+                  {blocker}
+                </a>
+              ) : (
+                blocker
+              )}
+            </p>
+          )}
           {!blocker && over && <p class="error">{over}: bidding more isn’t allowed.</p>}
           {!blocker && stale && (
             <p class="confirm-warn">

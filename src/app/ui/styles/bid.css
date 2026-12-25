@@ -18,6 +18,23 @@
   text-overflow: ellipsis;
 }
 
+.bid-blocker-link {
+  background: var(--line);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.bid-blocker-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+  filter: none;
+}
+
+.bid-blocker-error-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .bid-row {
   display: flex;
   flex-wrap: wrap;
