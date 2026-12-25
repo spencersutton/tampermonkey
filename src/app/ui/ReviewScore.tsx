@@ -3,7 +3,13 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { formatReviewCount, formatReviewSource, reviewKeyForItem } from '../../shared/reviews';
 import { lotBrands, lotModels } from '../server/catalog';
-import { ensureLotReview, getReview, reviewsEnabled } from '../server/reviews';
+import {
+  ensureLotReview,
+  getAmazonUrl,
+  getReview,
+  reviewsEnabled,
+  taggedAmazonUrl,
+} from '../server/reviews';
 import { Icon } from './icons';
 
 /** Modal review score line: fetches on demand when details are opened for an item with a model. */
@@ -20,11 +26,12 @@ export function ItemReviewBadge({
 }) {
   const key = reviewKeyForItem(brand, model);
   const review = getReview(brand, model);
+  const amazonUrl = getAmazonUrl(brand, model);
   const enabled = reviewsEnabled.value;
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!key || review || !enabled) {
+    if (!key || review || (!enabled && !amazonUrl)) {
       setLoading(false);
       return;
     }
@@ -40,7 +47,7 @@ export function ItemReviewBadge({
         }
       });
     return () => ac.abort();
-  }, [lotId, key, enabled, Boolean(review)]);
+  }, [lotId, key, enabled, Boolean(review), amazonUrl]);
 
   if (review) {
     const sourceLabel = formatReviewSource(review.source);
@@ -68,6 +75,21 @@ export function ItemReviewBadge({
   }
   if (loading) {
     return <div class="review-score muted small">Checking reviews…</div>;
+  }
+  if (amazonUrl) {
+    return (
+      <div class="review-score">
+        <a
+          href={taggedAmazonUrl(amazonUrl, brand, model)}
+          target="_blank"
+          rel="noopener"
+          title="Open on Amazon (with the TLX Amazon userscript installed, opening captures the review score automatically)"
+        >
+          <span class="review-source">Check reviews on Amazon</span>
+          <Icon name="open" size={13} />
+        </a>
+      </div>
+    );
   }
   return null;
 }

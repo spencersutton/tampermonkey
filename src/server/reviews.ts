@@ -368,6 +368,61 @@ export function pickBestReview(
   };
 }
 
+const AMAZON_PRODUCT_ASIN = /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:[/?#]|$)/i;
+
+/** Canonicalize an `amazon.com` product URL to `https://www.amazon.com/dp/<ASIN>`, or null. */
+export function extractAmazonProductUrl(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== 'amazon.com' && !host.endsWith('.amazon.com')) {
+    return null;
+  }
+  const m = AMAZON_PRODUCT_ASIN.exec(parsed.pathname);
+  return m ? `https://www.amazon.com/dp/${m[1]!.toUpperCase()}` : null;
+}
+
+/** Pick the best matching `amazon.com/dp/<ASIN>` fallback URL from Serper organic results. */
+export function pickAmazonFallback(
+  organic: readonly SerperOrganicItem[],
+  target: ReviewTarget,
+): { url: string; matchedTitle: string | null } | null {
+  const norm = normalizeReviewKey(target.brand, target.model);
+  if (!norm) {
+    return null;
+  }
+  for (const entry of organic) {
+    if (typeof entry.link !== 'string' || !entry.link) {
+      continue;
+    }
+    const url = extractAmazonProductUrl(entry.link);
+    if (!url) {
+      continue;
+    }
+    if (!matchesItem(entry, norm.model, norm.brand, target.title)) {
+      continue;
+    }
+    return {
+      url,
+      matchedTitle:
+        typeof entry.title === 'string' && entry.title.trim() ? entry.title.trim() : null,
+    };
+  }
+  return null;
+}
+
+/** Validate a URL submitted by the browser-assisted fallback (`amazon.com` or trusted retailer). */
+export function matchAllowedReviewSource(url: string): string | null {
+  if (extractAmazonProductUrl(url)) {
+    return 'amazon.com';
+  }
+  return matchTrustedRetailer(url)?.host ?? null;
+}
+
 export type ReviewFetcherStore = Pick<
   Store,
   'reviewFor' | 'saveReview' | 'pendingWatchedReviews' | 'lotReviewTarget'
@@ -445,6 +500,7 @@ export class ReviewFetcher {
         return {
           status: cached.review ? 'found' : 'none',
           review: cached.review,
+          ...(cached.amazonUrl ? { amazonUrl: cached.amazonUrl } : {}),
         };
       }
     }
@@ -505,10 +561,35 @@ export class ReviewFetcher {
       model: rawModel,
       title,
     });
-    const saved = await this.store.saveReview(normBrand, normModel, picked);
+    if (picked) {
+      const saved = await this.store.saveReview(normBrand, normModel, picked);
+      return {
+        status: saved ? 'found' : 'none',
+        review: saved,
+      };
+    }
+    const amazon = pickAmazonFallback(organic, {
+      brand: rawBrand,
+      model: rawModel,
+      title,
+    });
+    await this.store.saveReview(
+      normBrand,
+      normModel,
+      amazon
+        ? {
+            rating: null,
+            reviewCount: null,
+            source: 'amazon.com',
+            url: amazon.url,
+            matchedTitle: amazon.matchedTitle,
+          }
+        : null,
+    );
     return {
-      status: saved ? 'found' : 'none',
-      review: saved,
+      status: 'none',
+      review: null,
+      ...(amazon ? { amazonUrl: amazon.url } : {}),
     };
   }
 }

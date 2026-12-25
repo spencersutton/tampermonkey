@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   buildReviewQuery,
+  extractAmazonProductUrl,
   matchTrustedRetailer,
+  pickAmazonFallback,
   pickBestReview,
   ReviewFetcher,
 } from '../../src/server/reviews';
@@ -231,10 +233,28 @@ describe('ReviewFetcher & ReviewStore', () => {
     expect(all[reviewMapKey('', 'ht1912')]?.rating).toBe(4.2);
     expect(all[reviewMapKey('heywork', 'ry-dc2605')]).toBeUndefined();
 
-    // On-demand lookup returns cached negative result without calling Serper again.
+    // On-demand lookup returns cached negative result + Amazon fallback URL without calling Serper again.
     const cachedMiss = await fetcher.lookup({ brand: 'Heywork', model: 'RY-DC2605' });
-    expect(cachedMiss).toEqual({ status: 'none', review: null });
+    expect(cachedMiss).toEqual({
+      status: 'none',
+      review: null,
+      amazonUrl: 'https://www.amazon.com/dp/B0H88DRCLV',
+    });
     expect(queries.length).toBe(3);
+
+    // Amazon fallback URL is listed until a browser-captured review replaces it.
+    expect(await store.allAmazonFallbacks()).toEqual({
+      [reviewMapKey('heywork', 'ry-dc2605')]: 'https://www.amazon.com/dp/B0H88DRCLV',
+    });
+    await store.saveReview('heywork', 'ry-dc2605', {
+      rating: 4.4,
+      reviewCount: 82,
+      source: 'amazon.com',
+      url: 'https://www.amazon.com/dp/B0H88DRCLV',
+      matchedTitle: 'Heywork RY-DC2605 Snow Shovel',
+    });
+    expect(await store.allAmazonFallbacks()).toEqual({});
+    expect((await store.allReviews())[reviewMapKey('heywork', 'ry-dc2605')]?.rating).toBe(4.4);
 
     // On-demand lookup for unwatched lot (3) fetches once and caches.
     const [r1, r2] = await Promise.all([
@@ -244,5 +264,27 @@ describe('ReviewFetcher & ReviewStore', () => {
     expect(r1.status).toBe('none');
     expect(r2.status).toBe('none');
     expect(queries.length).toBe(4);
+  });
+
+  test('extractAmazonProductUrl and pickAmazonFallback canonicalize matching Amazon ASIN links', () => {
+    expect(
+      extractAmazonProductUrl('https://www.amazon.com/Heywork-Snow-Shovel/dp/b0h88drclv?th=1'),
+    ).toBe('https://www.amazon.com/dp/B0H88DRCLV');
+    expect(extractAmazonProductUrl('https://www.amazon.de/dp/B0H88DRCLV')).toBeNull();
+    expect(
+      pickAmazonFallback(
+        [
+          {
+            position: 1,
+            title: 'Heywork 20V Snow Shovel RY-DC2605',
+            link: 'https://www.amazon.com/Heywork-Snow-Shovel/dp/B0H88DRCLV',
+          },
+        ],
+        { brand: 'Heywork', model: 'RY-DC2605', title: '20V Cordless Snow Shovel' },
+      ),
+    ).toEqual({
+      url: 'https://www.amazon.com/dp/B0H88DRCLV',
+      matchedTitle: 'Heywork 20V Snow Shovel RY-DC2605',
+    });
   });
 });

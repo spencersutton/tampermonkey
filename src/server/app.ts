@@ -57,7 +57,7 @@ import { HISTORY_LIMIT, type History } from './history';
 import { field, isRecord, prop } from './json';
 import { log } from './log';
 import { connectUpstream, relayData, type RelayData } from './relay';
-import type { ReviewFetcher } from './reviews';
+import { extractAmazonProductUrl, matchAllowedReviewSource, type ReviewFetcher } from './reviews';
 import type { SiteSession } from './session';
 import { VERSION, WS_URL } from './site';
 import { BrandInputError, type LotPatch, parseBrandEdit, type Store } from './store';
@@ -421,8 +421,61 @@ export function createApp(deps: Deps) {
   });
   app.get('/api/brand-ratings', async () => json(await store.brandRatings()));
   app.get('/api/reviews', async () =>
-    json({ enabled: Boolean(deps.reviewFetcher), reviews: await store.allReviews() }),
+    json({
+      enabled: Boolean(deps.reviewFetcher),
+      reviews: await store.allReviews(),
+      amazonUrls: await store.allAmazonFallbacks(),
+    }),
   );
+  app.put('/api/reviews', async c => {
+    const body = await readJson(c.req.raw);
+    const brand = typeof body['brand'] === 'string' ? body['brand'] : null;
+    const model = typeof body['model'] === 'string' ? body['model'] : null;
+    const norm = normalizeReviewKey(brand, model);
+    if (!norm) {
+      throw new BadRequest('Expected a valid model number');
+    }
+    const rawRating = body['rating'];
+    if (
+      typeof rawRating !== 'number' ||
+      !Number.isFinite(rawRating) ||
+      rawRating < 1 ||
+      rawRating > 5
+    ) {
+      throw new BadRequest('Rating must be a number between 1 and 5');
+    }
+    const rawCount = body['reviewCount'];
+    let reviewCount: number | null = null;
+    if (rawCount !== undefined && rawCount !== null) {
+      if (typeof rawCount !== 'number' || !Number.isFinite(rawCount) || rawCount < 0) {
+        throw new BadRequest('reviewCount must be a non-negative integer');
+      }
+      reviewCount = Math.round(rawCount);
+    }
+    const rawUrl = body['url'];
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+      throw new BadRequest('Expected a product url');
+    }
+    const source = matchAllowedReviewSource(rawUrl.trim());
+    if (!source) {
+      throw new BadRequest('URL must be from Amazon or an allowed retailer');
+    }
+    const canonicalUrl =
+      source === 'amazon.com'
+        ? (extractAmazonProductUrl(rawUrl.trim()) ?? rawUrl.trim())
+        : rawUrl.trim();
+    const rawTitle = body['matchedTitle'];
+    const matchedTitle =
+      typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim().slice(0, 300) : null;
+    const saved = await store.saveReview(norm.brand, norm.model, {
+      rating: Math.round(rawRating * 10) / 10,
+      reviewCount,
+      source,
+      url: canonicalUrl,
+      matchedTitle,
+    });
+    return json({ review: saved });
+  });
   app.post('/api/reviews/lookup', async c => {
     const body = await readJson(c.req.raw);
     const force = body['force'] === true;
@@ -455,7 +508,11 @@ export function createApp(deps: Deps) {
     if (!force) {
       const cached = await store.reviewFor(norm.brand, norm.model);
       if (cached.fetched) {
-        return json({ status: cached.review ? 'found' : 'none', review: cached.review });
+        return json({
+          status: cached.review ? 'found' : 'none',
+          review: cached.review,
+          ...(cached.amazonUrl ? { amazonUrl: cached.amazonUrl } : {}),
+        });
       }
     }
     if (!deps.reviewFetcher) {

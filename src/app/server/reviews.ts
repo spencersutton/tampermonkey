@@ -1,22 +1,65 @@
-// Client-side cache of item review scores (loaded from /api/reviews and populated on demand when
-// lot details are opened).
-import { signal } from '@preact/signals';
+// Client-side cache of item review scores (loaded from /api/reviews, populated on demand when
+// lot details are opened, and optionally augmented via the browser-assisted Amazon userscript).
+import { batch, signal } from '@preact/signals';
 
-import { type ItemReview, reviewKeyForItem, type ReviewsReply } from '../../shared/reviews';
-import { lookupReview } from './api';
+import {
+  type ItemReview,
+  normalizeReviewKey,
+  reviewKeyForItem,
+  type ReviewsReply,
+} from '../../shared/reviews';
+import { lookupReview, saveReviewScore } from './api';
+
+export interface AmazonBridgeResult {
+  rating: number;
+  reviewCount: number | null;
+  title: string | null;
+  url: string;
+}
+
+export interface AmazonReviewBridge {
+  version: number;
+  fetchReview: (url: string) => Promise<AmazonBridgeResult | null>;
+}
+
+function amazonBridge(): AmazonReviewBridge | null {
+  if (typeof globalThis === 'undefined' || !('tlxAmazonBridge' in globalThis)) {
+    return null;
+  }
+  const bridge: unknown = Reflect.get(globalThis, 'tlxAmazonBridge');
+  if (
+    bridge &&
+    typeof bridge === 'object' &&
+    'fetchReview' in bridge &&
+    typeof (bridge as { fetchReview?: unknown }).fetchReview === 'function'
+  ) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return bridge as AmazonReviewBridge;
+  }
+  return null;
+}
 
 export const itemReviews = signal(new Map<string, ItemReview>());
+export const amazonUrls = signal(new Map<string, string>());
 export const reviewsEnabled = signal(false);
 
 const triedKeys = new Set<string>();
+const triedAmazonKeys = new Set<string>();
 
 export function setReviews(reply: ReviewsReply) {
-  reviewsEnabled.value = reply.enabled;
-  const next = new Map<string, ItemReview>();
-  for (const [key, review] of Object.entries(reply.reviews)) {
-    next.set(key, review);
-  }
-  itemReviews.value = next;
+  batch(() => {
+    reviewsEnabled.value = reply.enabled;
+    const next = new Map<string, ItemReview>();
+    for (const [key, review] of Object.entries(reply.reviews)) {
+      next.set(key, review);
+    }
+    itemReviews.value = next;
+    const nextAmazon = new Map<string, string>();
+    for (const [key, url] of Object.entries(reply.amazonUrls ?? {})) {
+      nextAmazon.set(key, url);
+    }
+    amazonUrls.value = nextAmazon;
+  });
 }
 
 export function getReview(
@@ -27,9 +70,90 @@ export function getReview(
   return key ? (itemReviews.value.get(key) ?? null) : null;
 }
 
+export function getAmazonUrl(
+  brand: string | null | undefined,
+  model: string | null | undefined,
+): string | null {
+  const key = reviewKeyForItem(brand, model);
+  return key ? (amazonUrls.value.get(key) ?? null) : null;
+}
+
+/**
+ * Attach normalized brand/model hash params so the passive Amazon userscript knows which item to
+ * save.
+ */
+export function taggedAmazonUrl(
+  url: string,
+  brand: string | null | undefined,
+  model: string | null | undefined,
+): string {
+  const norm = normalizeReviewKey(brand, model);
+  if (!norm) {
+    return url;
+  }
+  const params = new URLSearchParams({ tlx_b: norm.brand, tlx_m: norm.model });
+  return `${url.split('#')[0]}#${params.toString()}`;
+}
+
+function recordReview(key: string, review: ItemReview) {
+  batch(() => {
+    const next = new Map(itemReviews.peek());
+    next.set(key, review);
+    itemReviews.value = next;
+    if (amazonUrls.peek().has(key)) {
+      const nextAmazon = new Map(amazonUrls.peek());
+      nextAmazon.delete(key);
+      amazonUrls.value = nextAmazon;
+    }
+  });
+}
+
+function recordAmazonUrl(key: string, url: string) {
+  if (amazonUrls.peek().get(key) === url) {
+    return;
+  }
+  const next = new Map(amazonUrls.peek());
+  next.set(key, url);
+  amazonUrls.value = next;
+}
+
+async function tryAmazonBridge(
+  key: string,
+  brand: string | null,
+  model: string,
+  amazonUrl: string,
+  signal?: AbortSignal,
+): Promise<ItemReview | null> {
+  if (triedAmazonKeys.has(key)) {
+    return null;
+  }
+  const bridge = amazonBridge();
+  if (!bridge) {
+    return null;
+  }
+  triedAmazonKeys.add(key);
+  const fetched = await bridge.fetchReview(amazonUrl);
+  if (!fetched || signal?.aborted) {
+    return null;
+  }
+  const { review } = await saveReviewScore(
+    {
+      brand,
+      model,
+      rating: fetched.rating,
+      reviewCount: fetched.reviewCount,
+      url: fetched.url || amazonUrl,
+      matchedTitle: fetched.title,
+    },
+    signal,
+  );
+  recordReview(key, review);
+  return review;
+}
+
 /**
  * Look up a lot's review score on demand (only when the item has a valid model number, isn't
- * already cached, and Serper lookup is enabled on the server).
+ * already cached, and Serper lookup or the browser-assisted Amazon bridge is available).
  */
 export async function ensureLotReview(
   target: {
@@ -41,26 +165,31 @@ export async function ensureLotReview(
   signal?: AbortSignal,
 ): Promise<ItemReview | null> {
   const key = reviewKeyForItem(target.brand, target.model);
-  if (!key) {
+  if (!key || !target.model) {
     return null;
   }
   const cached = itemReviews.peek().get(key);
   if (cached) {
     return cached;
   }
-  if (triedKeys.has(key) || !reviewsEnabled.peek()) {
-    return null;
+  let fallbackUrl = amazonUrls.peek().get(key) ?? null;
+  if (!fallbackUrl && !triedKeys.has(key) && reviewsEnabled.peek()) {
+    const res = await lookupReview(target, signal);
+    if (res.status === 'found' && res.review) {
+      triedKeys.add(key);
+      recordReview(key, res.review);
+      return res.review;
+    }
+    if (res.status === 'none' || res.status === 'ineligible' || res.status === 'unconfigured') {
+      triedKeys.add(key);
+    }
+    if (res.amazonUrl) {
+      fallbackUrl = res.amazonUrl;
+      recordAmazonUrl(key, fallbackUrl);
+    }
   }
-  const res = await lookupReview(target, signal);
-  if (res.status === 'found' && res.review) {
-    triedKeys.add(key);
-    const next = new Map(itemReviews.peek());
-    next.set(key, res.review);
-    itemReviews.value = next;
-    return res.review;
-  }
-  if (res.status === 'none' || res.status === 'ineligible' || res.status === 'unconfigured') {
-    triedKeys.add(key);
+  if (fallbackUrl && !signal?.aborted) {
+    return await tryAmazonBridge(key, target.brand, target.model, fallbackUrl, signal);
   }
   return null;
 }
