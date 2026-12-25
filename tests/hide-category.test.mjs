@@ -199,7 +199,17 @@ test('the card hide item type button adds a pure itemType rule by default and us
 
 test('LotCard omits the add-category and edit item-type buttons while keeping them in ItemTypeActions by default', async () => {
   const { ItemTypeActions } = await vite.ssrLoadModule('/src/app/ui/ItemType.tsx');
-  const cardTyped = nodes(renderCard(fixtures[1])).find(n => n.type === ItemTypeActions);
+  const { CardReviewBadge } = await vite.ssrLoadModule('/src/app/ui/ReviewScore.tsx');
+  const cardTree = renderCard(fixtures[1]);
+  const chips = nodes(cardTree).find(n => n.props?.class === 'card-chips');
+  assert.ok(nodes(chips).some(n => n.type === ItemTypeActions));
+  assert.equal(
+    nodes(chips).some(n => n.type === CardReviewBadge),
+    false,
+    'review badge renders on its own line outside .card-chips',
+  );
+  assert.ok(nodes(cardTree).some(n => n.type === CardReviewBadge));
+  const cardTyped = nodes(cardTree).find(n => n.type === ItemTypeActions);
   assert.equal(cardTyped.props.editable, false);
   const cardTypedTree = cardTyped.type(cardTyped.props);
   const cardTypedButtons = nodes(cardTypedTree).filter(n => n.type === 'button');

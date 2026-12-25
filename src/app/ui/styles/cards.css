@@ -351,7 +351,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Category, item type and tags in one wrapping row. */
+/* Category and item type in one wrapping row. */
 .card-chips {
   display: flex;
   flex-wrap: wrap;
@@ -432,6 +432,7 @@
 .card-review {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 2px;
   padding: 1px 7px;
   border: 1px solid var(--line);
