@@ -243,20 +243,25 @@
 }
 
 /* Brand and model on one line, labelled for screen readers only. */
-.card-identity .brand-model {
-  display: flex;
+.card-identity .brand-model-row {
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 6px;
   margin: 0;
+}
+
+.card-identity .brand-google {
+  padding: 0;
+  color: var(--muted);
+}
+
+.card-identity .brand-google:hover {
+  background: none;
+  color: var(--primary);
 }
 
 .card-identity .brand-model > div:not(:last-child) {
   flex-shrink: 0;
   max-width: calc(50% + 18px);
-}
-
-.card-identity .brand-rating > span {
-  display: none;
 }
 
 .card-identity .brand-model > div {

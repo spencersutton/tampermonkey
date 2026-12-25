@@ -421,18 +421,18 @@ test('brand reputation uses exact normalized names and distinguishes unknown fro
     ['Generic', 1],
   ]) {
     assert.equal(badge(brand).props['data-score'], score);
-    assert.ok(text(badge(brand)).startsWith(`${score}/5`));
+    assert.equal(text(badge(brand)), `${score}/5`);
   }
-  assert.equal(text(badge('Apple Accessories')), 'N/A · Not rated');
+  assert.equal(text(badge('Apple Accessories')), 'N/A');
   setBrandRatings([
     { name: '  RYOBI ', rating: 2, notes: 'Home Depot house brand' },
     { name: 'Unrated Note', rating: null, notes: 'Needs research' },
   ]);
-  assert.equal(text(badge('Ryobi')), '2/5 · Marketplace white-label');
+  assert.equal(text(badge('Ryobi')), '2/5');
   assert.equal(badge('Ryobi').props.title, 'Home Depot house brand');
-  assert.equal(text(badge('Unrated Note')), 'N/A · Not rated');
+  assert.equal(text(badge('Unrated Note')), 'N/A');
   assert.equal(badge('Unrated Note').props.title, 'Needs research');
-  assert.equal(text(badge('DeWalt')), 'N/A · Not rated');
+  assert.equal(text(badge('DeWalt')), 'N/A');
   assert.equal(
     badge('DeWalt').props.title,
     'Edit DeWalt. Brand reputation: Not rated. Subjective estimate, not a product review.',
@@ -486,6 +486,15 @@ test('brand and model names link to the catalog and a separate Google icon retai
     ['Acme', 'D-80', 'Acme D-80'],
   ]) {
     const tree = brandModel({ brand, model });
+    assert.equal(tree.props.class, 'brand-model-row');
+    const [dl, googleSibling] = tree.props.children;
+    assert.equal(dl.type, 'dl');
+    assert.equal(googleSibling.type, 'a');
+    assert.equal(googleSibling.props.class, 'brand-google');
+    assert.equal(
+      nodes(dl).find(node => node.props?.children?.props?.name === 'google'),
+      undefined,
+    );
     const links = nodes(tree).filter(node => node.type === 'a');
     const link = links.find(node => node.props.children?.props?.name === 'google');
     assert.equal(link.props.target, '_blank');

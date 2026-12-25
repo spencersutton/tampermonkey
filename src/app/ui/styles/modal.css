@@ -319,11 +319,32 @@
   font-weight: 700;
 }
 
-.brand-model {
+.brand-model-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 8px 0 6px;
+}
+
+.brand-model {
+  display: contents;
+  margin: 0;
+}
+
+.brand-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 4px;
+  border-radius: 50%;
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.brand-google:hover {
+  background: var(--hover);
 }
 
 .brand-model > div {

@@ -102,6 +102,7 @@ export function BrandModelList({
   const label = score ? brandLabels[score] : 'Not rated';
   const googleLink = (
     <a
+      class="brand-google"
       href={href}
       target="_blank"
       rel="noopener"
@@ -112,43 +113,44 @@ export function BrandModelList({
     </a>
   );
   return (
-    <dl class="brand-model">
-      {brand && (
-        <div>
-          <dt>Brand</dt>
-          <dd>
-            {brandLink(brand)}{' '}
-            {!/^(?:n\/?a|unknown|mixed)$/i.test(brand.trim()) && (
-              <a
-                class="brand-rating"
-                href={`/brands?${new URLSearchParams({ brand })}`}
-                target="_blank"
-                rel="noopener"
-                aria-label={`Edit ${brand} · ${label} (opens in a new tab)`}
-                data-score={score}
-                title={
-                  note ??
-                  `Edit ${brand}. Brand reputation: ${label}. Subjective estimate, not a product review.`
-                }
-              >
-                {score ? `${score}/5` : 'N/A'}
-                <span> · {label}</span>
-              </a>
-            )}{' '}
-            {brandAction?.(brand)}
-            {brandAction && !model && ' '}
-            {!model && googleLink}
-          </dd>
-        </div>
-      )}
-      {model && (
-        <div>
-          <dt>Model</dt>
-          <dd>
-            {modelLink(model)} {googleLink}
-          </dd>
-        </div>
-      )}
-    </dl>
+    <div class="brand-model-row">
+      <dl class="brand-model">
+        {brand && (
+          <div>
+            <dt>Brand</dt>
+            <dd>
+              {brandLink(brand)}
+              {!/^(?:n\/?a|unknown|mixed)$/i.test(brand.trim()) && (
+                <>
+                  {' '}
+                  <a
+                    class="brand-rating"
+                    href={`/brands?${new URLSearchParams({ brand })}`}
+                    target="_blank"
+                    rel="noopener"
+                    aria-label={`Edit ${brand} · ${label} (opens in a new tab)`}
+                    data-score={score}
+                    title={
+                      note ??
+                      `Edit ${brand}. Brand reputation: ${label}. Subjective estimate, not a product review.`
+                    }
+                  >
+                    {score ? `${score}/5` : 'N/A'}
+                  </a>
+                </>
+              )}
+              {brandAction && <> {brandAction(brand)}</>}
+            </dd>
+          </div>
+        )}
+        {model && (
+          <div>
+            <dt>Model</dt>
+            <dd>{modelLink(model)}</dd>
+          </div>
+        )}
+      </dl>
+      {googleLink}
+    </div>
   );
 }
