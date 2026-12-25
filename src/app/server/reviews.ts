@@ -11,10 +11,11 @@ import {
 import { lookupReview, saveReviewScore } from './api';
 
 export interface AmazonBridgeResult {
-  rating: number;
-  reviewCount: number | null;
-  title: string | null;
-  url: string;
+  rating?: number | undefined;
+  reviewCount?: number | null | undefined;
+  title?: string | null | undefined;
+  url?: string | undefined;
+  error?: string | undefined;
 }
 
 export interface AmazonReviewBridge {
@@ -154,34 +155,71 @@ async function tryAmazonBridge(
   }
   const bridge = amazonBridge();
   if (!bridge) {
+    console.warn(
+      '[TLX reviews] Amazon fallback available but Tampermonkey bridge not detected on page',
+      {
+        brand,
+        model,
+        amazonUrl,
+      },
+    );
     return null;
   }
   amazonBridgeReady.value = true;
   triedAmazonKeys.add(key);
   setKeyStatus(key, 'checking-amazon');
-  const fetched = await bridge.fetchReview(amazonUrl);
+  let fetched: AmazonBridgeResult | null;
+  try {
+    fetched = await bridge.fetchReview(amazonUrl);
+  } catch (e) {
+    console.warn('[TLX reviews] Amazon bridge threw an error', {
+      brand,
+      model,
+      amazonUrl,
+      reason: String(e),
+    });
+    setKeyStatus(key, 'amazon-failed');
+    return null;
+  }
   if (signal?.aborted) {
     setKeyStatus(key, 'idle');
     return null;
   }
-  if (!fetched) {
+  if (!fetched || typeof fetched.rating !== 'number') {
+    console.warn('[TLX reviews] Amazon lookup failed', {
+      brand,
+      model,
+      amazonUrl,
+      reason: fetched?.error ?? 'No rating returned from Amazon page',
+    });
     setKeyStatus(key, 'amazon-failed');
     return null;
   }
-  const { review } = await saveReviewScore(
-    {
+  try {
+    const { review } = await saveReviewScore(
+      {
+        brand,
+        model,
+        rating: fetched.rating,
+        reviewCount: fetched.reviewCount ?? null,
+        url: fetched.url || amazonUrl,
+        matchedTitle: fetched.title ?? null,
+      },
+      signal,
+    );
+    recordReview(key, review);
+    setKeyStatus(key, 'idle');
+    return review;
+  } catch (e) {
+    console.warn('[TLX reviews] Failed to save Amazon review to server', {
       brand,
       model,
-      rating: fetched.rating,
-      reviewCount: fetched.reviewCount,
-      url: fetched.url || amazonUrl,
-      matchedTitle: fetched.title,
-    },
-    signal,
-  );
-  recordReview(key, review);
-  setKeyStatus(key, 'idle');
-  return review;
+      amazonUrl,
+      reason: String(e),
+    });
+    setKeyStatus(key, 'amazon-failed');
+    return null;
+  }
 }
 
 /** Retry fetching an Amazon fallback URL through the browser userscript bridge. */
@@ -234,7 +272,29 @@ export async function ensureLotReview(
       if (res.amazonUrl) {
         fallbackUrl = res.amazonUrl;
         recordAmazonUrl(key, fallbackUrl);
+      } else if (res.status === 'none') {
+        console.warn('[TLX reviews] Lookup returned no review', {
+          brand: target.brand,
+          model: target.model,
+          reason:
+            'No matching rated major retailer, tool distributor, or Amazon product page found',
+        });
+      } else if (res.status === 'unconfigured') {
+        console.warn('[TLX reviews] Lookup skipped', {
+          brand: target.brand,
+          model: target.model,
+          reason: 'SERPER_API_KEY is not configured on the server',
+        });
       }
+    } catch (e) {
+      if (!signal?.aborted) {
+        console.warn('[TLX reviews] Server lookup request failed', {
+          brand: target.brand,
+          model: target.model,
+          reason: String(e),
+        });
+      }
+      throw e;
     } finally {
       if (reviewStatus.peek().get(key) === 'checking') {
         setKeyStatus(key, 'idle');

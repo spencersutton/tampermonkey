@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TLX Amazon Review Fallback
 // @namespace    https://github.com/spencersutton/tampermonkey
-// @version      1.0.0
+// @version      1.1.0
 // @description  Browser-assisted Amazon review score fallback for TLX (active bridge on TLX + passive capture on Amazon product pages)
 // @match        https://www.amazon.com/dp/*
 // @match        https://www.amazon.com/*/dp/*
@@ -55,7 +55,7 @@
       doc.querySelector('form[action*="/errors/validateCaptcha"]') ||
       /Robot Check|Enter the characters you see below/i.test(doc.title || '')
     ) {
-      return null;
+      return { error: 'Amazon returned a CAPTCHA / robot check page' };
     }
 
     const popover =
@@ -65,7 +65,12 @@
     const rating =
       parseRatingText(popover?.getAttribute?.('title')) ?? parseRatingText(popover?.textContent);
     if (rating === null) {
-      return null;
+      const pageTitle = doc.querySelector('#productTitle')?.textContent?.trim() || doc.title || '';
+      return {
+        error: popover
+          ? `Could not parse rating text (${popover.getAttribute?.('title') || popover.textContent?.trim()})`
+          : `No rating element found on Amazon page (title: "${pageTitle.slice(0, 80)}")`,
+      };
     }
 
     const countEl =
@@ -93,21 +98,33 @@
         timeout: 15000,
         onload(res) {
           if (res.status < 200 || res.status >= 300 || !res.responseText) {
-            resolve(null);
+            const error = `Amazon HTTP ${res.status}${res.responseText ? '' : ' (empty body)'}`;
+            console.warn('[TLX Amazon]', error, url);
+            resolve({ error });
             return;
           }
           try {
             const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
-            resolve(extractFromDoc(doc, res.finalUrl || url));
-          } catch {
-            resolve(null);
+            const parsed = extractFromDoc(doc, res.finalUrl || url);
+            if (parsed.error) {
+              console.warn('[TLX Amazon]', parsed.error, res.finalUrl || url);
+            }
+            resolve(parsed);
+          } catch (e) {
+            const error = `HTML parse error: ${String(e)}`;
+            console.warn('[TLX Amazon]', error, url);
+            resolve({ error });
           }
         },
-        onerror() {
-          resolve(null);
+        onerror(err) {
+          const error = `Network error fetching Amazon page (${err?.error || 'unknown'})`;
+          console.warn('[TLX Amazon]', error, url);
+          resolve({ error });
         },
         ontimeout() {
-          resolve(null);
+          const error = 'Timed out fetching Amazon page (15s)';
+          console.warn('[TLX Amazon]', error, url);
+          resolve({ error });
         },
       });
     });
@@ -147,10 +164,14 @@
     }
     const tlxOrigin = GM_getValue(ORIGIN_KEY, '');
     if (!tlxOrigin) {
+      console.warn(
+        '[TLX Amazon] No TLX origin saved yet; open TLX once with the userscript active',
+      );
       return;
     }
     const parsed = extractFromDoc(document, location.href);
-    if (!parsed) {
+    if (parsed.error) {
+      console.warn('[TLX Amazon] Passive capture skipped:', parsed.error, location.href);
       return;
     }
     GM_xmlhttpRequest({
@@ -174,10 +195,12 @@
             parsed.reviewCount != null ? ` (${parsed.reviewCount.toLocaleString('en-US')})` : '';
           showToast(`Saved ${parsed.rating.toFixed(1)}★${count} to TLX`, false);
         } else {
+          console.warn('[TLX Amazon] PUT /api/reviews failed:', res.status, res.responseText);
           showToast(`TLX save failed (${res.status})`, true);
         }
       },
-      onerror() {
+      onerror(err) {
+        console.warn('[TLX Amazon] Could not reach TLX server:', tlxOrigin, err);
         showToast('Could not reach TLX server', true);
       },
     });
