@@ -4,10 +4,13 @@ import { useEffect, useState } from 'preact/hooks';
 import { formatReviewCount, formatReviewSource, reviewKeyForItem } from '../../shared/reviews';
 import { lotBrands, lotModels } from '../server/catalog';
 import {
+  amazonBridgeReady,
   ensureLotReview,
   getAmazonUrl,
   getReview,
+  retryAmazonReview,
   reviewsEnabled,
+  reviewStatus,
   taggedAmazonUrl,
 } from '../server/reviews';
 import { Icon } from './icons';
@@ -28,6 +31,8 @@ export function ItemReviewBadge({
   const review = getReview(brand, model);
   const amazonUrl = getAmazonUrl(brand, model);
   const enabled = reviewsEnabled.value;
+  const bridgeReady = amazonBridgeReady.value;
+  const status = key ? (reviewStatus.value.get(key) ?? 'idle') : 'idle';
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -47,7 +52,7 @@ export function ItemReviewBadge({
         }
       });
     return () => ac.abort();
-  }, [lotId, key, enabled, Boolean(review), amazonUrl]);
+  }, [lotId, key, enabled, Boolean(review), amazonUrl, bridgeReady]);
 
   if (review) {
     const sourceLabel = formatReviewSource(review.source);
@@ -73,7 +78,10 @@ export function ItemReviewBadge({
       </div>
     );
   }
-  if (loading) {
+  if (status === 'checking-amazon') {
+    return <div class="review-score muted small">Checking Amazon reviews…</div>;
+  }
+  if (loading || status === 'checking') {
     return <div class="review-score muted small">Checking reviews…</div>;
   }
   if (amazonUrl) {
@@ -85,9 +93,27 @@ export function ItemReviewBadge({
           rel="noopener"
           title="Open on Amazon (with the TLX Amazon userscript installed, opening captures the review score automatically)"
         >
-          <span class="review-source">Check reviews on Amazon</span>
+          <span class="review-source">
+            {status === 'amazon-failed'
+              ? 'No Amazon rating read · Open on Amazon'
+              : 'Check reviews on Amazon'}
+          </span>
           <Icon name="open" size={13} />
         </a>
+        {bridgeReady && (
+          <>
+            {' · '}
+            <button
+              type="button"
+              class="btn-text small"
+              onClick={() => {
+                void retryAmazonReview({ brand, model }, amazonUrl);
+              }}
+            >
+              Retry
+            </button>
+          </>
+        )}
       </div>
     );
   }

@@ -42,9 +42,33 @@ function amazonBridge(): AmazonReviewBridge | null {
 export const itemReviews = signal(new Map<string, ItemReview>());
 export const amazonUrls = signal(new Map<string, string>());
 export const reviewsEnabled = signal(false);
+export const amazonBridgeReady = signal(Boolean(amazonBridge()));
+
+if (typeof globalThis !== 'undefined' && typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('tlx-amazon-bridge-ready', () => {
+    amazonBridgeReady.value = Boolean(amazonBridge());
+  });
+}
 
 const triedKeys = new Set<string>();
 const triedAmazonKeys = new Set<string>();
+
+export type ReviewStatus = 'idle' | 'checking' | 'checking-amazon' | 'amazon-failed';
+export const reviewStatus = signal(new Map<string, ReviewStatus>());
+
+function setKeyStatus(key: string, status: ReviewStatus) {
+  const cur = reviewStatus.peek();
+  if (cur.get(key) === status) {
+    return;
+  }
+  const next = new Map(cur);
+  if (status === 'idle') {
+    next.delete(key);
+  } else {
+    next.set(key, status);
+  }
+  reviewStatus.value = next;
+}
 
 export function setReviews(reply: ReviewsReply) {
   batch(() => {
@@ -123,17 +147,25 @@ async function tryAmazonBridge(
   model: string,
   amazonUrl: string,
   signal?: AbortSignal,
+  force = false,
 ): Promise<ItemReview | null> {
-  if (triedAmazonKeys.has(key)) {
+  if (!force && triedAmazonKeys.has(key)) {
     return null;
   }
   const bridge = amazonBridge();
   if (!bridge) {
     return null;
   }
+  amazonBridgeReady.value = true;
   triedAmazonKeys.add(key);
+  setKeyStatus(key, 'checking-amazon');
   const fetched = await bridge.fetchReview(amazonUrl);
-  if (!fetched || signal?.aborted) {
+  if (signal?.aborted) {
+    setKeyStatus(key, 'idle');
+    return null;
+  }
+  if (!fetched) {
+    setKeyStatus(key, 'amazon-failed');
     return null;
   }
   const { review } = await saveReviewScore(
@@ -148,7 +180,21 @@ async function tryAmazonBridge(
     signal,
   );
   recordReview(key, review);
+  setKeyStatus(key, 'idle');
   return review;
+}
+
+/** Retry fetching an Amazon fallback URL through the browser userscript bridge. */
+export async function retryAmazonReview(
+  target: { brand: string | null; model: string | null },
+  amazonUrl: string,
+  signal?: AbortSignal,
+): Promise<ItemReview | null> {
+  const key = reviewKeyForItem(target.brand, target.model);
+  if (!key || !target.model) {
+    return null;
+  }
+  return await tryAmazonBridge(key, target.brand, target.model, amazonUrl, signal, true);
 }
 
 /**
@@ -174,18 +220,25 @@ export async function ensureLotReview(
   }
   let fallbackUrl = amazonUrls.peek().get(key) ?? null;
   if (!fallbackUrl && !triedKeys.has(key) && reviewsEnabled.peek()) {
-    const res = await lookupReview(target, signal);
-    if (res.status === 'found' && res.review) {
-      triedKeys.add(key);
-      recordReview(key, res.review);
-      return res.review;
-    }
-    if (res.status === 'none' || res.status === 'ineligible' || res.status === 'unconfigured') {
-      triedKeys.add(key);
-    }
-    if (res.amazonUrl) {
-      fallbackUrl = res.amazonUrl;
-      recordAmazonUrl(key, fallbackUrl);
+    setKeyStatus(key, 'checking');
+    try {
+      const res = await lookupReview(target, signal);
+      if (res.status === 'found' && res.review) {
+        triedKeys.add(key);
+        recordReview(key, res.review);
+        return res.review;
+      }
+      if (res.status === 'none' || res.status === 'ineligible' || res.status === 'unconfigured') {
+        triedKeys.add(key);
+      }
+      if (res.amazonUrl) {
+        fallbackUrl = res.amazonUrl;
+        recordAmazonUrl(key, fallbackUrl);
+      }
+    } finally {
+      if (reviewStatus.peek().get(key) === 'checking') {
+        setKeyStatus(key, 'idle');
+      }
     }
   }
   if (fallbackUrl && !signal?.aborted) {
