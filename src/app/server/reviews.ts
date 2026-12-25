@@ -3,14 +3,16 @@
 import { batch, signal } from '@preact/signals';
 
 import {
+  formatReviewSource,
   type ItemReview,
   normalizeReviewKey,
+  type ReviewFallback,
   reviewKeyForItem,
   type ReviewsReply,
 } from '../../shared/reviews';
 import { lookupReview, saveReviewScore } from './api';
 
-export interface AmazonBridgeResult {
+export interface BrowserBridgeResult {
   rating?: number | undefined;
   reviewCount?: number | null | undefined;
   title?: string | null | undefined;
@@ -18,12 +20,12 @@ export interface AmazonBridgeResult {
   error?: string | undefined;
 }
 
-export interface AmazonReviewBridge {
+export interface BrowserReviewBridge {
   version: number;
-  fetchReview: (url: string) => Promise<AmazonBridgeResult | null>;
+  fetchReview: (url: string) => Promise<BrowserBridgeResult | null>;
 }
 
-function amazonBridge(): AmazonReviewBridge | null {
+function browserBridge(): BrowserReviewBridge | null {
   if (typeof globalThis === 'undefined' || !('tlxAmazonBridge' in globalThis)) {
     return null;
   }
@@ -35,26 +37,26 @@ function amazonBridge(): AmazonReviewBridge | null {
     typeof (bridge as { fetchReview?: unknown }).fetchReview === 'function'
   ) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return bridge as AmazonReviewBridge;
+    return bridge as BrowserReviewBridge;
   }
   return null;
 }
 
 export const itemReviews = signal(new Map<string, ItemReview>());
-export const amazonUrls = signal(new Map<string, string>());
+export const fallbackReviews = signal(new Map<string, ReviewFallback>());
 export const reviewsEnabled = signal(false);
-export const amazonBridgeReady = signal(Boolean(amazonBridge()));
+export const reviewBridgeReady = signal(Boolean(browserBridge()));
 
 if (typeof globalThis !== 'undefined' && typeof globalThis.addEventListener === 'function') {
   globalThis.addEventListener('tlx-amazon-bridge-ready', () => {
-    amazonBridgeReady.value = Boolean(amazonBridge());
+    reviewBridgeReady.value = Boolean(browserBridge());
   });
 }
 
 const triedKeys = new Set<string>();
-const triedAmazonKeys = new Set<string>();
+const triedFallbackKeys = new Set<string>();
 
-export type ReviewStatus = 'idle' | 'checking' | 'checking-amazon' | 'amazon-failed';
+export type ReviewStatus = 'idle' | 'checking' | 'checking-fallback' | 'fallback-failed';
 export const reviewStatus = signal(new Map<string, ReviewStatus>());
 
 function setKeyStatus(key: string, status: ReviewStatus) {
@@ -79,11 +81,11 @@ export function setReviews(reply: ReviewsReply) {
       next.set(key, review);
     }
     itemReviews.value = next;
-    const nextAmazon = new Map<string, string>();
-    for (const [key, url] of Object.entries(reply.amazonUrls ?? {})) {
-      nextAmazon.set(key, url);
+    const nextFallbacks = new Map<string, ReviewFallback>();
+    for (const [key, fb] of Object.entries(reply.fallbacks ?? {})) {
+      nextFallbacks.set(key, fb);
     }
-    amazonUrls.value = nextAmazon;
+    fallbackReviews.value = nextFallbacks;
   });
 }
 
@@ -95,19 +97,16 @@ export function getReview(
   return key ? (itemReviews.value.get(key) ?? null) : null;
 }
 
-export function getAmazonUrl(
+export function getFallback(
   brand: string | null | undefined,
   model: string | null | undefined,
-): string | null {
+): ReviewFallback | null {
   const key = reviewKeyForItem(brand, model);
-  return key ? (amazonUrls.value.get(key) ?? null) : null;
+  return key ? (fallbackReviews.value.get(key) ?? null) : null;
 }
 
-/**
- * Attach normalized brand/model hash params so the passive Amazon userscript knows which item to
- * save.
- */
-export function taggedAmazonUrl(
+/** Attach normalized brand/model hash params so the passive userscript knows which item to save. */
+export function taggedFallbackUrl(
   url: string,
   brand: string | null | undefined,
   model: string | null | undefined,
@@ -125,60 +124,58 @@ function recordReview(key: string, review: ItemReview) {
     const next = new Map(itemReviews.peek());
     next.set(key, review);
     itemReviews.value = next;
-    if (amazonUrls.peek().has(key)) {
-      const nextAmazon = new Map(amazonUrls.peek());
-      nextAmazon.delete(key);
-      amazonUrls.value = nextAmazon;
+    if (fallbackReviews.peek().has(key)) {
+      const nextFallbacks = new Map(fallbackReviews.peek());
+      nextFallbacks.delete(key);
+      fallbackReviews.value = nextFallbacks;
     }
   });
 }
 
-function recordAmazonUrl(key: string, url: string) {
-  if (amazonUrls.peek().get(key) === url) {
+function recordFallback(key: string, fallback: ReviewFallback) {
+  const cur = fallbackReviews.peek().get(key);
+  if (cur && cur.source === fallback.source && cur.url === fallback.url) {
     return;
   }
-  const next = new Map(amazonUrls.peek());
-  next.set(key, url);
-  amazonUrls.value = next;
+  const next = new Map(fallbackReviews.peek());
+  next.set(key, fallback);
+  fallbackReviews.value = next;
 }
 
-async function tryAmazonBridge(
+async function tryBrowserBridge(
   key: string,
   brand: string | null,
   model: string,
-  amazonUrl: string,
+  fallback: ReviewFallback,
   signal?: AbortSignal,
   force = false,
 ): Promise<ItemReview | null> {
-  if (!force && triedAmazonKeys.has(key)) {
+  if (!force && triedFallbackKeys.has(key)) {
     return null;
   }
-  const bridge = amazonBridge();
+  const sourceLabel = formatReviewSource(fallback.source);
+  const bridge = browserBridge();
   if (!bridge) {
     console.warn(
-      '[TLX reviews] Amazon fallback available but Tampermonkey bridge not detected on page',
-      {
-        brand,
-        model,
-        amazonUrl,
-      },
+      `[TLX reviews] ${sourceLabel} fallback available but Tampermonkey bridge not detected on page`,
+      { brand, model, url: fallback.url },
     );
     return null;
   }
-  amazonBridgeReady.value = true;
-  triedAmazonKeys.add(key);
-  setKeyStatus(key, 'checking-amazon');
-  let fetched: AmazonBridgeResult | null;
+  reviewBridgeReady.value = true;
+  triedFallbackKeys.add(key);
+  setKeyStatus(key, 'checking-fallback');
+  let fetched: BrowserBridgeResult | null;
   try {
-    fetched = await bridge.fetchReview(amazonUrl);
+    fetched = await bridge.fetchReview(fallback.url);
   } catch (e) {
-    console.warn('[TLX reviews] Amazon bridge threw an error', {
+    console.warn(`[TLX reviews] ${sourceLabel} bridge threw an error`, {
       brand,
       model,
-      amazonUrl,
+      url: fallback.url,
       reason: String(e),
     });
-    setKeyStatus(key, 'amazon-failed');
+    setKeyStatus(key, 'fallback-failed');
     return null;
   }
   if (signal?.aborted) {
@@ -186,13 +183,13 @@ async function tryAmazonBridge(
     return null;
   }
   if (!fetched || typeof fetched.rating !== 'number') {
-    console.warn('[TLX reviews] Amazon lookup failed', {
+    console.warn(`[TLX reviews] ${sourceLabel} lookup failed`, {
       brand,
       model,
-      amazonUrl,
-      reason: fetched?.error ?? 'No rating returned from Amazon page',
+      url: fallback.url,
+      reason: fetched?.error ?? `No rating returned from ${sourceLabel} page`,
     });
-    setKeyStatus(key, 'amazon-failed');
+    setKeyStatus(key, 'fallback-failed');
     return null;
   }
   try {
@@ -202,7 +199,7 @@ async function tryAmazonBridge(
         model,
         rating: fetched.rating,
         reviewCount: fetched.reviewCount ?? null,
-        url: fetched.url || amazonUrl,
+        url: fetched.url || fallback.url,
         matchedTitle: fetched.title ?? null,
       },
       signal,
@@ -211,33 +208,33 @@ async function tryAmazonBridge(
     setKeyStatus(key, 'idle');
     return review;
   } catch (e) {
-    console.warn('[TLX reviews] Failed to save Amazon review to server', {
+    console.warn(`[TLX reviews] Failed to save ${sourceLabel} review to server`, {
       brand,
       model,
-      amazonUrl,
+      url: fallback.url,
       reason: String(e),
     });
-    setKeyStatus(key, 'amazon-failed');
+    setKeyStatus(key, 'fallback-failed');
     return null;
   }
 }
 
-/** Retry fetching an Amazon fallback URL through the browser userscript bridge. */
-export async function retryAmazonReview(
+/** Retry fetching a Home Depot / Amazon fallback URL through the browser userscript bridge. */
+export async function retryFallbackReview(
   target: { brand: string | null; model: string | null },
-  amazonUrl: string,
+  fallback: ReviewFallback,
   signal?: AbortSignal,
 ): Promise<ItemReview | null> {
   const key = reviewKeyForItem(target.brand, target.model);
   if (!key || !target.model) {
     return null;
   }
-  return await tryAmazonBridge(key, target.brand, target.model, amazonUrl, signal, true);
+  return await tryBrowserBridge(key, target.brand, target.model, fallback, signal, true);
 }
 
 /**
  * Look up a lot's review score on demand (only when the item has a valid model number, isn't
- * already cached, and Serper lookup or the browser-assisted Amazon bridge is available).
+ * already cached, and Serper lookup or the browser-assisted fallback bridge is available).
  */
 export async function ensureLotReview(
   target: {
@@ -256,8 +253,8 @@ export async function ensureLotReview(
   if (cached) {
     return cached;
   }
-  let fallbackUrl = amazonUrls.peek().get(key) ?? null;
-  if (!fallbackUrl && !triedKeys.has(key) && reviewsEnabled.peek()) {
+  let fallback = fallbackReviews.peek().get(key) ?? null;
+  if (!fallback && !triedKeys.has(key) && reviewsEnabled.peek()) {
     setKeyStatus(key, 'checking');
     try {
       const res = await lookupReview(target, signal);
@@ -269,15 +266,15 @@ export async function ensureLotReview(
       if (res.status === 'none' || res.status === 'ineligible' || res.status === 'unconfigured') {
         triedKeys.add(key);
       }
-      if (res.amazonUrl) {
-        fallbackUrl = res.amazonUrl;
-        recordAmazonUrl(key, fallbackUrl);
+      if (res.fallback) {
+        fallback = res.fallback;
+        recordFallback(key, fallback);
       } else if (res.status === 'none') {
         console.warn('[TLX reviews] Lookup returned no review', {
           brand: target.brand,
           model: target.model,
           reason:
-            'No matching rated major retailer, tool distributor, or Amazon product page found',
+            'No matching rated major retailer, tool distributor, Home Depot, or Amazon product page found',
         });
       } else if (res.status === 'unconfigured') {
         console.warn('[TLX reviews] Lookup skipped', {
@@ -301,8 +298,8 @@ export async function ensureLotReview(
       }
     }
   }
-  if (fallbackUrl && !signal?.aborted) {
-    return await tryAmazonBridge(key, target.brand, target.model, fallbackUrl, signal);
+  if (fallback && !signal?.aborted) {
+    return await tryBrowserBridge(key, target.brand, target.model, fallback, signal);
   }
   return null;
 }

@@ -1,11 +1,12 @@
 // ==UserScript==
-// @name         TLX Amazon Review Fallback
+// @name         TLX Review Fallback (Home Depot & Amazon)
 // @namespace    https://github.com/spencersutton/tampermonkey
-// @version      1.1.0
-// @description  Browser-assisted Amazon review score fallback for TLX (active bridge on TLX + passive capture on Amazon product pages)
+// @version      1.2.0
+// @description  Browser-assisted Home Depot & Amazon review score fallback for TLX (active bridge on TLX + passive capture on product pages)
 // @match        https://www.amazon.com/dp/*
 // @match        https://www.amazon.com/*/dp/*
 // @match        https://www.amazon.com/gp/product/*
+// @match        https://www.homedepot.com/p/*
 // @match        http://127.0.0.1:8765/*
 // @match        http://localhost:8765/*
 // @match        http://localhost:5173/*
@@ -15,6 +16,7 @@
 // @grant        GM_setValue
 // @grant        unsafeWindow
 // @connect      www.amazon.com
+// @connect      www.homedepot.com
 // @connect      *
 // @run-at       document-idle
 // ==/UserScript==
@@ -49,7 +51,100 @@
     return Number.isFinite(n) && n >= 0 ? n : null;
   }
 
-  function extractFromDoc(doc, url) {
+  function findJsonLdProduct(node) {
+    if (!node || typeof node !== 'object') {
+      return null;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const hit = findJsonLdProduct(item);
+        if (hit) {
+          return hit;
+        }
+      }
+      return null;
+    }
+    if (node.aggregateRating && typeof node.aggregateRating === 'object') {
+      return node;
+    }
+    if (Array.isArray(node['@graph'])) {
+      return findJsonLdProduct(node['@graph']);
+    }
+    return null;
+  }
+
+  function extractJsonLdRating(doc, url) {
+    const scripts = doc.querySelectorAll('script[type="application/ld+json"]');
+    for (const script of scripts) {
+      const text = script.textContent?.trim();
+      if (!text) {
+        continue;
+      }
+      try {
+        const product = findJsonLdProduct(JSON.parse(text));
+        if (!product?.aggregateRating) {
+          continue;
+        }
+        const rawRating = Number(product.aggregateRating.ratingValue);
+        if (!Number.isFinite(rawRating) || rawRating < 1 || rawRating > 5) {
+          continue;
+        }
+        const rawCount = Number(
+          product.aggregateRating.reviewCount ?? product.aggregateRating.ratingCount,
+        );
+        const reviewCount =
+          Number.isFinite(rawCount) && rawCount >= 0 ? Math.round(rawCount) : null;
+        const title =
+          typeof product.name === 'string' && product.name.trim() ? product.name.trim() : null;
+        return {
+          rating: Math.round(rawRating * 10) / 10,
+          reviewCount,
+          title,
+          url: url.split(/[?#]/)[0],
+        };
+      } catch {
+        // Ignore malformed JSON-LD blocks.
+      }
+    }
+    return null;
+  }
+
+  function extractHomeDepotFromDoc(doc, url, rawHtml) {
+    if (/Access Denied/i.test(doc.title || '')) {
+      return { error: 'Home Depot returned Access Denied (Akamai bot check)' };
+    }
+    const ld = extractJsonLdRating(doc, url);
+    if (ld) {
+      return ld;
+    }
+    // Fallback: embedded Apollo / hydration JSON in the HTML.
+    if (rawHtml) {
+      const rm = /"averageRating"\s*:\s*([1-5](?:\.\d+)?)/.exec(rawHtml);
+      if (rm) {
+        const rating = Math.round(Number(rm[1]) * 10) / 10;
+        const cm = /"totalReviews"\s*:\s*(\d+)/.exec(rawHtml);
+        const reviewCount = cm ? Number.parseInt(cm[1], 10) : null;
+        const title = doc.querySelector('h1')?.textContent?.trim() || doc.title || null;
+        return { rating, reviewCount, title, url: url.split(/[?#]/)[0] };
+      }
+    }
+    // Fallback: live DOM rating aria-label when opened in a browser tab.
+    const ratedEl = doc.querySelector('[aria-label*="out of 5"]');
+    const rating = parseRatingText(ratedEl?.getAttribute?.('aria-label'));
+    if (rating !== null) {
+      const countEl =
+        doc.querySelector('[data-testid="ratings-and-reviews"] span') ||
+        doc.querySelector('[href*="#ratings-and-reviews"]');
+      const reviewCount = parseCountText(countEl?.textContent);
+      const title = doc.querySelector('h1')?.textContent?.trim() || doc.title || null;
+      return { rating, reviewCount, title, url: url.split(/[?#]/)[0] };
+    }
+    return {
+      error: `No rating found on Home Depot page (title: "${(doc.title || '').slice(0, 80)}")`,
+    };
+  }
+
+  function extractAmazonFromDoc(doc, url) {
     // Reject Amazon bot-check / CAPTCHA pages.
     if (
       doc.querySelector('form[action*="/errors/validateCaptcha"]') ||
@@ -86,7 +181,20 @@
     return { rating, reviewCount, title, url: canonicalUrl };
   }
 
-  function fetchAmazonReview(url) {
+  function extractFromDoc(doc, url, rawHtml) {
+    let host = '';
+    try {
+      host = new URL(url).hostname.toLowerCase();
+    } catch {
+      host = '';
+    }
+    if (host.endsWith('homedepot.com')) {
+      return extractHomeDepotFromDoc(doc, url, rawHtml);
+    }
+    return extractAmazonFromDoc(doc, url);
+  }
+
+  function fetchRetailerReview(url) {
     return new Promise(resolve => {
       GM_xmlhttpRequest({
         method: 'GET',
@@ -98,32 +206,32 @@
         timeout: 15000,
         onload(res) {
           if (res.status < 200 || res.status >= 300 || !res.responseText) {
-            const error = `Amazon HTTP ${res.status}${res.responseText ? '' : ' (empty body)'}`;
-            console.warn('[TLX Amazon]', error, url);
+            const error = `HTTP ${res.status}${res.responseText ? '' : ' (empty body)'}`;
+            console.warn('[TLX Reviews]', error, url);
             resolve({ error });
             return;
           }
           try {
             const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
-            const parsed = extractFromDoc(doc, res.finalUrl || url);
+            const parsed = extractFromDoc(doc, res.finalUrl || url, res.responseText);
             if (parsed.error) {
-              console.warn('[TLX Amazon]', parsed.error, res.finalUrl || url);
+              console.warn('[TLX Reviews]', parsed.error, res.finalUrl || url);
             }
             resolve(parsed);
           } catch (e) {
             const error = `HTML parse error: ${String(e)}`;
-            console.warn('[TLX Amazon]', error, url);
+            console.warn('[TLX Reviews]', error, url);
             resolve({ error });
           }
         },
         onerror(err) {
-          const error = `Network error fetching Amazon page (${err?.error || 'unknown'})`;
-          console.warn('[TLX Amazon]', error, url);
+          const error = `Network error fetching page (${err?.error || 'unknown'})`;
+          console.warn('[TLX Reviews]', error, url);
           resolve({ error });
         },
         ontimeout() {
-          const error = 'Timed out fetching Amazon page (15s)';
-          console.warn('[TLX Amazon]', error, url);
+          const error = 'Timed out fetching product page (15s)';
+          console.warn('[TLX Reviews]', error, url);
           resolve({ error });
         },
       });
@@ -150,8 +258,8 @@
     setTimeout(() => el.remove(), 3500);
   }
 
-  // 1) Passive capture on Amazon product pages opened from TLX (#tlx_b=...&tlx_m=...).
-  if (location.hostname === 'www.amazon.com') {
+  // 1) Passive capture on Amazon & Home Depot product pages opened from TLX (#tlx_b=...&tlx_m=...).
+  if (location.hostname === 'www.amazon.com' || location.hostname === 'www.homedepot.com') {
     const hash = location.hash.replace(/^#/, '');
     if (!hash.includes('tlx_m=')) {
       return;
@@ -165,13 +273,13 @@
     const tlxOrigin = GM_getValue(ORIGIN_KEY, '');
     if (!tlxOrigin) {
       console.warn(
-        '[TLX Amazon] No TLX origin saved yet; open TLX once with the userscript active',
+        '[TLX Reviews] No TLX origin saved yet; open TLX once with the userscript active',
       );
       return;
     }
-    const parsed = extractFromDoc(document, location.href);
+    const parsed = extractFromDoc(document, location.href, document.documentElement.innerHTML);
     if (parsed.error) {
-      console.warn('[TLX Amazon] Passive capture skipped:', parsed.error, location.href);
+      console.warn('[TLX Reviews] Passive capture skipped:', parsed.error, location.href);
       return;
     }
     GM_xmlhttpRequest({
@@ -195,12 +303,12 @@
             parsed.reviewCount != null ? ` (${parsed.reviewCount.toLocaleString('en-US')})` : '';
           showToast(`Saved ${parsed.rating.toFixed(1)}★${count} to TLX`, false);
         } else {
-          console.warn('[TLX Amazon] PUT /api/reviews failed:', res.status, res.responseText);
+          console.warn('[TLX Reviews] PUT /api/reviews failed:', res.status, res.responseText);
           showToast(`TLX save failed (${res.status})`, true);
         }
       },
       onerror(err) {
-        console.warn('[TLX Amazon] Could not reach TLX server:', tlxOrigin, err);
+        console.warn('[TLX Reviews] Could not reach TLX server:', tlxOrigin, err);
         showToast('Could not reach TLX server', true);
       },
     });
@@ -210,8 +318,8 @@
   // 2) Active bridge on TLX app pages.
   GM_setValue(ORIGIN_KEY, location.origin);
   unsafeWindow.tlxAmazonBridge = {
-    version: 1,
-    fetchReview: fetchAmazonReview,
+    version: 2,
+    fetchReview: fetchRetailerReview,
   };
   unsafeWindow.dispatchEvent(new CustomEvent('tlx-amazon-bridge-ready'));
 })();
