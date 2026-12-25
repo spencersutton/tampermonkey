@@ -330,7 +330,9 @@ committing.
   major retailers and tool/industrial distributors (excluding brand-owned sites
   and Amazon), and run only on demand when opening lot details or in the
   background for watchlisted/bid-on open lots. Misses are cached as
-  `rating IS NULL` to avoid repeat queries.
+  `rating IS NULL` (preserving any matching `amazon.com/dp/<ASIN>` URL as a
+  browser-assisted fallback for `web/public/tlx-amazon-reviews.user.js` +
+  `PUT /api/reviews`).
 - `filters.lot_id` references `lots(id)` with `ON DELETE CASCADE` and only
   applies to open lots (`replaceAll` deletes closing lots from `filters` and
   bumps `filtersRev`). Clients sync their whole `filters` list, which may still

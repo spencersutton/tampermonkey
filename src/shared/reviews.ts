@@ -13,11 +13,13 @@ export interface ItemReview {
 export interface ReviewLookupResult {
   status: 'found' | 'none' | 'ineligible' | 'unconfigured';
   review: ItemReview | null;
+  amazonUrl?: string | null | undefined;
 }
 
 export interface ReviewsReply {
   enabled: boolean;
   reviews: Record<string, ItemReview>;
+  amazonUrls?: Record<string, string> | undefined;
 }
 
 export const MISSING_BRAND_KEYS: ReadonlySet<string> = new Set([
@@ -84,6 +86,7 @@ export function reviewKeyForItem(
 }
 
 const SOURCE_LABELS: Readonly<Record<string, string>> = {
+  'amazon.com': 'Amazon',
   'homedepot.com': 'Home Depot',
   'lowes.com': 'Lowe’s',
   'walmart.com': 'Walmart',

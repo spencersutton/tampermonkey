@@ -34,12 +34,15 @@ function rowToReview(row: ReviewRow): ItemReview | null {
   };
 }
 
+export interface CachedReview {
+  fetched: boolean;
+  review: ItemReview | null;
+  amazonUrl: string | null;
+}
+
 export class ReviewStore extends ItemTypeStore {
   /** Cached review lookup for normalized `(brand, model)`. */
-  async reviewFor(
-    brand: string,
-    model: string,
-  ): Promise<{ fetched: boolean; review: ItemReview | null }> {
+  async reviewFor(brand: string, model: string): Promise<CachedReview> {
     const row = await this.get<ReviewRow>(
       `SELECT brand, model, rating, review_count, source, url, matched_title,
               EXTRACT(EPOCH FROM fetched_at) * 1000 AS fetched_at_ms
@@ -48,16 +51,27 @@ export class ReviewStore extends ItemTypeStore {
       [brand, model],
     );
     if (!row) {
-      return { fetched: false, review: null };
+      return { fetched: false, review: null, amazonUrl: null };
     }
-    return { fetched: true, review: rowToReview(row) };
+    const review = rowToReview(row);
+    const amazonUrl = review === null && row.source === 'amazon.com' && row.url ? row.url : null;
+    return { fetched: true, review, amazonUrl };
   }
 
-  /** Save a found review or negative cache (`review = null`) for normalized `(brand, model)`. */
+  /** Save a found review, an Amazon fallback URL (`rating = null`), or a negative cache (`null`). */
   async saveReview(
     brand: string,
     model: string,
-    review: Omit<ItemReview, 'fetchedAt'> | null,
+    review:
+      | Omit<ItemReview, 'fetchedAt'>
+      | {
+          rating: null;
+          reviewCount: null;
+          source: 'amazon.com';
+          url: string;
+          matchedTitle: string | null;
+        }
+      | null,
   ): Promise<ItemReview | null> {
     const row = await this.get<ReviewRow>(
       `INSERT INTO item_reviews (brand, model, rating, review_count, source, url, matched_title, fetched_at)
@@ -98,6 +112,20 @@ export class ReviewStore extends ItemTypeStore {
       if (review) {
         out[reviewMapKey(row.brand, row.model)] = review;
       }
+    }
+    return out;
+  }
+
+  /** All unrated Amazon fallback URLs discovered by Serper, keyed by `reviewMapKey(brand, model)`. */
+  async allAmazonFallbacks(): Promise<Record<string, string>> {
+    const rows = await this.all<{ brand: string; model: string; url: string }>(
+      `SELECT brand, model, url
+       FROM item_reviews
+       WHERE rating IS NULL AND source = 'amazon.com' AND url IS NOT NULL`,
+    );
+    const out: Record<string, string> = {};
+    for (const row of rows) {
+      out[reviewMapKey(row.brand, row.model)] = row.url;
     }
     return out;
   }

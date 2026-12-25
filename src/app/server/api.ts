@@ -5,7 +5,7 @@ import type { BrandRating } from '../../shared/brandRatings';
 import type { BrandDirectory, BrandEdit, BrandLot, BrandRateResult } from '../../shared/brands';
 import type { ClosedBrowseResult, ClosedLotDetailReply } from '../../shared/closed';
 import type { LotMetadata } from '../../shared/lot';
-import type { ReviewLookupResult, ReviewsReply } from '../../shared/reviews';
+import type { ItemReview, ReviewLookupResult, ReviewsReply } from '../../shared/reviews';
 import type { SettingPatch } from '../../shared/settingPatch';
 import type { ClosedSection } from '../logic/history';
 import type { ClosedLot, LotDetail, PastCloseDetail } from '../types';
@@ -117,6 +117,17 @@ export const fetchCatalog = (since: number) =>
 
 export const fetchBrandRatings = () => callServer<BrandRating[]>('GET', '/api/brand-ratings');
 export const fetchReviews = () => callServer<ReviewsReply>('GET', '/api/reviews');
+export const saveReviewScore = (
+  payload: {
+    brand: string | null;
+    model: string;
+    rating: number;
+    reviewCount: number | null;
+    url: string;
+    matchedTitle?: string | null | undefined;
+  },
+  signal?: AbortSignal,
+) => callServer<{ review: ItemReview }>('PUT', '/api/reviews', payload, {}, API_TIMEOUT, signal);
 export const lookupReview = (
   payload: {
     lotId?: number | undefined;
