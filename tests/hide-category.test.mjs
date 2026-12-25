@@ -197,6 +197,27 @@ test('the card hide item type button adds a pure itemType rule by default and us
   ]);
 });
 
+test('elidedCategoryLabels and fitCategoryLabel drop leading levels only when the path would wrap', async () => {
+  const { elidedCategoryLabels, fitCategoryLabel } = await vite.ssrLoadModule(
+    '/src/app/logic/categoryTree.ts',
+  );
+  assert.deepEqual(elidedCategoryLabels('Tools'), ['Tools']);
+  assert.deepEqual(elidedCategoryLabels('Home › Tools › Power Tools › Drills'), [
+    'Home › Tools › Power Tools › Drills',
+    '… › Tools › Power Tools › Drills',
+    '… › Power Tools › Drills',
+    '… › Drills',
+  ]);
+  const measure = text => text.length * 10;
+  const full = 'Home › Tools › Power Tools › Drills';
+  assert.equal(fitCategoryLabel(full, 400, measure), full);
+  assert.equal(fitCategoryLabel(full, 330, measure), '… › Tools › Power Tools › Drills');
+  assert.equal(fitCategoryLabel(full, 250, measure), '… › Power Tools › Drills');
+  assert.equal(fitCategoryLabel(full, 120, measure), '… › Drills');
+  assert.equal(fitCategoryLabel(full, 20, measure), '… › Drills');
+  assert.equal(fitCategoryLabel('Tools', 20, measure), 'Tools');
+});
+
 test('LotCard omits the add-category and edit item-type buttons while keeping them in ItemTypeActions by default', async () => {
   const { ItemTypeActions } = await vite.ssrLoadModule('/src/app/ui/ItemType.tsx');
   const { CardReviewBadge } = await vite.ssrLoadModule('/src/app/ui/ReviewScore.tsx');

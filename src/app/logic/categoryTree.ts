@@ -11,6 +11,40 @@ const CUSTOM_PREFIX = 'custom:';
 /** Separator used when formatting a category's ancestor path as a single label. */
 export const CATEGORY_PATH_SEP = ' › ';
 
+/**
+ * Candidate display labels for a category path from full down to eliding top levels: e.g. "A › B ›
+ * C" -> ["A › B › C", "… › B › C", "… › C"].
+ */
+export function elidedCategoryLabels(label: string): string[] {
+  const parts = label.split(CATEGORY_PATH_SEP);
+  if (parts.length <= 1) {
+    return [label];
+  }
+  const candidates = [label];
+  for (let i = 1; i < parts.length; i++) {
+    candidates.push(`…${CATEGORY_PATH_SEP}${parts.slice(i).join(CATEGORY_PATH_SEP)}`);
+  }
+  return candidates;
+}
+
+/**
+ * Pick the least-elided category label that fits within `maxWidth`, falling back to the leaf-only
+ * elided form if even that exceeds `maxWidth`.
+ */
+export function fitCategoryLabel(
+  label: string,
+  maxWidth: number,
+  measure: (text: string) => number,
+): string {
+  const candidates = elidedCategoryLabels(label);
+  for (const candidate of candidates) {
+    if (measure(candidate) <= maxWidth) {
+      return candidate;
+    }
+  }
+  return candidates.at(-1) ?? label;
+}
+
 /** Generate a short unique id for a new custom category. */
 export function newCategoryId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);

@@ -8,6 +8,7 @@ import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { bidBlocker, hasBidOn, isLeading, overRetail, quickBidAmount } from '../logic/bid';
 import { categorySelection } from '../logic/categories';
+import { CATEGORY_PATH_SEP, fitCategoryLabel } from '../logic/categoryTree';
 import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
@@ -75,6 +76,61 @@ function addConditionFilter(value: number) {
   }
 }
 
+/**
+ * Elides leading levels of a nested category path ("A › B › C" -> "… › B › C") when showing them
+ * would cause the card's category button to wrap onto multiple lines.
+ */
+function useElidedCategory(label: string) {
+  const [shown, setShown] = useState({ forLabel: label, text: label });
+  const multi = label.includes(CATEGORY_PATH_SEP);
+
+  const ref = useCallback(
+    (btn: HTMLButtonElement | null) => {
+      if (!multi || !btn) {
+        return;
+      }
+      const container = btn.closest('.card-chips') ?? btn.parentElement;
+      if (!container) {
+        return;
+      }
+      const update = () => {
+        const maxWidth = container.getBoundingClientRect().width;
+        if (maxWidth <= 0) {
+          return;
+        }
+        const textNode = btn.firstChild;
+        if (!textNode || textNode.nodeType !== 3) {
+          return;
+        }
+        const range = btn.ownerDocument.createRange();
+        const prevWhiteSpace = btn.style.whiteSpace;
+        btn.style.whiteSpace = 'nowrap';
+        const next = fitCategoryLabel(label, maxWidth, candidate => {
+          textNode.nodeValue = candidate;
+          range.selectNodeContents(textNode);
+          return range.getBoundingClientRect().width;
+        });
+        btn.style.whiteSpace = prevWhiteSpace;
+        textNode.nodeValue = next;
+        setShown(prev =>
+          prev.forLabel === label && prev.text === next ? prev : { forLabel: label, text: next },
+        );
+      };
+      update();
+      if (typeof ResizeObserver === 'undefined') {
+        return;
+      }
+      const ro = new ResizeObserver(update);
+      ro.observe(container);
+      return () => ro.disconnect();
+    },
+    [label, multi],
+  );
+
+  const text = multi && shown.forLabel === label ? shown.text : label;
+  return { ref, text };
+}
+
 interface Props {
   row: Row;
   isNew?: boolean;
@@ -89,6 +145,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
   const hidden = isLotHidden(lot.id);
   const [imgIdx, setImgIdx] = useState(0);
   const [placeholder, setPlaceholder] = useState<number | null>(deferred ? 0 : null);
+  const categoryDisplay = useElidedCategory(category.label);
   const observe = useCallback(
     (element: HTMLElement | null) =>
       observeLot(element, entry => {
@@ -236,6 +293,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
         <div class="card-chips">
           <span class="card-category">
             <button
+              ref={categoryDisplay.ref}
               type="button"
               class="btn-text category-only"
               title={`Show only ${category.label}`}
@@ -244,7 +302,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
                 setView({ categories: categorySelection(category.value, filterFacets.value) })
               }
             >
-              {category.label}
+              {categoryDisplay.text}
             </button>
           </span>
           <ItemTypeActions lot={lot} editable={false} />
