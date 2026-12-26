@@ -513,9 +513,12 @@ test('brand and model names link to the catalog and a separate Google icon retai
     const catalog = links.filter(node => !node.props.target);
     assert.deepEqual(catalog.map(text), [brand, model].filter(Boolean));
     assert.deepEqual(
-      catalog.map(node => new URLSearchParams(node.props.href.slice(1)).get('search')),
+      catalog.map(node => {
+        const params = new URLSearchParams(node.props.href.slice(1));
+        return params.get('brand') ?? params.get('search');
+      }),
       [
-        brand && `brand:"${brand}"`,
+        brand && brand.trim().toLowerCase().replace(/\s+/g, ' '),
         model && [brand && `brand:"${brand}"`, `model:"${model}"`].filter(Boolean).join(' '),
       ].filter(Boolean),
     );
@@ -529,8 +532,9 @@ test('brand and model names link to the catalog and a separate Google icon retai
   assert.equal(BrandModel({ brand: null, model: null }), null);
 });
 
-test('brand/model navigation clears filters and the popup, with quoted field-specific searches', async t => {
+test('brand navigation keeps other filters while model navigation clears them', async t => {
   const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
+  const { brandKey } = await vite.ssrLoadModule('/src/app/logic/lotDetails.ts');
   const { makeMatcher } = await vite.ssrLoadModule('/src/app/logic/predicates.ts');
   const { navFromUrl } = await vite.ssrLoadModule('/src/app/ui/history.ts');
   const { setView, storedView, searchDraft, openId, closed, filteredOnly, page, sidebarOpen } =
@@ -544,57 +548,105 @@ test('brand/model navigation clears filters and the popup, with quoted field-spe
   };
   t.after(() => {
     globalThis.window = previousWindow;
+    setView(DEFAULT_VIEW);
+    filteredOnly.value = false;
   });
   const brand = 'Black & "Decker" \\ Tools';
   const model = 'D\\80 "XL" kit';
-  for (const label of [brand, model]) {
-    setView({
-      ...DEFAULT_VIEW,
-      search: 'unrelated',
-      searchRegex: true,
-      categories: ['garden'],
-      priceMax: 1,
-      mine: 'watch',
-      newSince: Date.now(),
-      sort: 'total-desc',
-    });
-    openId.value = 90;
-    closed.value = 'won';
-    filteredOnly.value = true;
-    sidebarOpen.value = true;
-    page.value = 3;
-    const link = nodes(brandModel({ brand, model })).find(
-      node => node.type === 'a' && text(node) === label,
-    );
-    const nav = navFromUrl(link.props.href);
-    const before = storedView.value;
-    link.props.onClick({ button: 0, ctrlKey: true });
-    assert.equal(storedView.value, before, 'modified clicks use the catalog URL in a new tab');
-    let prevented = false;
-    link.props.onClick({
-      button: 0,
-      preventDefault: () => {
-        prevented = true;
-      },
-    });
-    assert.equal(prevented, true);
-    assert.deepEqual(storedView.value, {
-      ...DEFAULT_VIEW,
-      sort: 'total-desc',
-      search: nav.view.search,
-    });
-    assert.deepEqual(storedView.value, nav.view, 'normal clicks and new-tab URLs agree');
-    assert.equal(searchDraft.value, nav.view.search);
-    assert.equal(openId.value, null);
-    assert.equal(closed.value, null);
-    assert.equal(filteredOnly.value, false);
-    assert.equal(sidebarOpen.value, false);
-    assert.equal(page.value, 1);
-    const matches = makeMatcher(storedView.value, Date.now());
-    assert.equal(matches(rowOf({ ...lot(90), brand, model })), true);
-    assert.equal(matches(rowOf({ ...lot(91), brand, model: 'Different model' })), label === brand);
-    assert.equal(matches(rowOf({ ...lot(92), brand: 'Other brand', model })), false);
-  }
+  const baseView = {
+    ...DEFAULT_VIEW,
+    search: 'unrelated',
+    searchRegex: true,
+    categories: ['garden'],
+    priceMax: 1,
+    mine: 'watch',
+    newSince: Date.now(),
+    sort: 'total-desc',
+  };
+
+  // Brand link sets the brand facet and preserves all other filters.
+  setView(baseView);
+  openId.value = 90;
+  closed.value = 'won';
+  filteredOnly.value = true;
+  sidebarOpen.value = true;
+  page.value = 3;
+  const brandAnchor = nodes(brandModel({ brand, model })).find(
+    node => node.type === 'a' && text(node) === brand,
+  );
+  const brandNav = navFromUrl(brandAnchor.props.href);
+  const beforeBrand = storedView.value;
+  brandAnchor.props.onClick({ button: 0, ctrlKey: true });
+  assert.equal(storedView.value, beforeBrand, 'modified clicks use the catalog URL in a new tab');
+  let prevented = false;
+  brandAnchor.props.onClick({
+    button: 0,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  assert.equal(prevented, true);
+  assert.deepEqual(storedView.value, {
+    ...baseView,
+    brands: [brandKey(brand)],
+  });
+  assert.deepEqual(
+    { ...storedView.value, newSince: null },
+    brandNav.view,
+    'normal clicks and new-tab URLs agree',
+  );
+  assert.equal(searchDraft.value, 'unrelated');
+  assert.equal(openId.value, null);
+  assert.equal(closed.value, null);
+  assert.equal(filteredOnly.value, true);
+  assert.equal(sidebarOpen.value, false);
+  assert.equal(page.value, 1);
+  const brandMatches = makeMatcher(
+    { ...DEFAULT_VIEW, brands: storedView.value.brands },
+    Date.now(),
+  );
+  assert.equal(brandMatches(rowOf({ ...lot(90), brand, model })), true);
+  assert.equal(brandMatches(rowOf({ ...lot(91), brand, model: 'Different model' })), true);
+  assert.equal(brandMatches(rowOf({ ...lot(92), brand: 'Other brand', model })), false);
+
+  // Model link clears other filters and performs a quoted brand+model search.
+  setView(baseView);
+  openId.value = 90;
+  closed.value = 'won';
+  filteredOnly.value = true;
+  sidebarOpen.value = true;
+  page.value = 3;
+  const modelAnchor = nodes(brandModel({ brand, model })).find(
+    node => node.type === 'a' && text(node) === model,
+  );
+  const modelNav = navFromUrl(modelAnchor.props.href);
+  const beforeModel = storedView.value;
+  modelAnchor.props.onClick({ button: 0, ctrlKey: true });
+  assert.equal(storedView.value, beforeModel, 'modified clicks use the catalog URL in a new tab');
+  prevented = false;
+  modelAnchor.props.onClick({
+    button: 0,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  assert.equal(prevented, true);
+  assert.deepEqual(storedView.value, {
+    ...DEFAULT_VIEW,
+    sort: 'total-desc',
+    search: modelNav.view.search,
+  });
+  assert.deepEqual(storedView.value, modelNav.view, 'normal clicks and new-tab URLs agree');
+  assert.equal(searchDraft.value, modelNav.view.search);
+  assert.equal(openId.value, null);
+  assert.equal(closed.value, null);
+  assert.equal(filteredOnly.value, false);
+  assert.equal(sidebarOpen.value, false);
+  assert.equal(page.value, 1);
+  const modelMatches = makeMatcher(storedView.value, Date.now());
+  assert.equal(modelMatches(rowOf({ ...lot(90), brand, model })), true);
+  assert.equal(modelMatches(rowOf({ ...lot(91), brand, model: 'Different model' })), false);
+  assert.equal(modelMatches(rowOf({ ...lot(92), brand: 'Other brand', model })), false);
   assert.equal(scrolls, 2);
 });
 

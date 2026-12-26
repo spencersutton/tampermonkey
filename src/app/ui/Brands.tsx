@@ -3,7 +3,9 @@ import type { ComponentChildren } from 'preact';
 
 import { brandLabels } from '../../shared/brandRatings';
 import { identityKey } from '../../shared/identity';
-import { brandSearchQuery, googleSearchUrl, modelSearchQuery } from '../logic/brands';
+import { googleSearchUrl, modelSearchQuery } from '../logic/brands';
+import { navToUrl } from '../logic/history';
+import { brandKey } from '../logic/lotDetails';
 import { DEFAULT_VIEW } from '../logic/viewState';
 import { brandNotes, brandRatings, lotBrands, lotModels } from '../server/catalog';
 import { openHandler } from './dom';
@@ -35,7 +37,7 @@ export function CardBrandModel({ id, title }: { id: number; title?: string | nul
   );
 }
 
-/** Search the catalog by brand/model, with a separate link to Google. */
+/** Filter the catalog by brand or search by model, with a separate link to Google. */
 export function BrandModel({
   brand,
   model,
@@ -50,33 +52,67 @@ export function BrandModel({
   if (!brand && !model && !title?.trim()) {
     return null;
   }
-  const sort = storedView.value.sort;
-  const catalogLink = (text: string, search: string) => (
-    <a
-      href={`?${new URLSearchParams({ search, sort })}`}
-      title={`Search catalog for ${search}`}
-      onClick={openHandler(() => {
-        batch(() => {
-          setView({ ...DEFAULT_VIEW, sort, search });
-          openId.value = null;
-          filteredOnly.value = false;
-          filteredRuleId.value = null;
-          highlight.value = null;
-          sidebarOpen.value = false;
-        });
-        window.scrollTo(0, 0);
-      })}
-    >
-      {text}
-    </a>
-  );
+  const view = storedView.value;
+  const sort = view.sort;
+  const brandLink = (b: string) => {
+    const brands = [brandKey(b)];
+    const href = navToUrl(
+      {
+        view: { ...view, brands },
+        page: 1,
+        openId: null,
+        closed: null,
+        filteredOnly: filteredOnly.value,
+        filteredRuleId: filteredRuleId.value,
+      },
+      '',
+    );
+    return (
+      <a
+        href={href}
+        title={`Filter by brand: ${b}`}
+        onClick={openHandler(() => {
+          batch(() => {
+            setView({ brands });
+            openId.value = null;
+            sidebarOpen.value = false;
+          });
+          window.scrollTo(0, 0);
+        })}
+      >
+        {b}
+      </a>
+    );
+  };
+  const modelLink = (m: string) => {
+    const search = modelSearchQuery(brand, m);
+    return (
+      <a
+        href={`?${new URLSearchParams({ search, sort })}`}
+        title={`Search catalog for ${search}`}
+        onClick={openHandler(() => {
+          batch(() => {
+            setView({ ...DEFAULT_VIEW, sort, search });
+            openId.value = null;
+            filteredOnly.value = false;
+            filteredRuleId.value = null;
+            highlight.value = null;
+            sidebarOpen.value = false;
+          });
+          window.scrollTo(0, 0);
+        })}
+      >
+        {m}
+      </a>
+    );
+  };
   return (
     <BrandModelList
       brand={brand}
       model={model}
       title={title}
-      brandLink={b => catalogLink(b, brandSearchQuery(b))}
-      modelLink={m => catalogLink(m, modelSearchQuery(brand, m))}
+      brandLink={brandLink}
+      modelLink={modelLink}
       brandAction={brandAction}
     />
   );

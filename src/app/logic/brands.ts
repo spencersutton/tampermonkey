@@ -3,10 +3,6 @@ import { lotTitle } from '../../shared/format';
 const quotedTerm = (field: string, value: string) =>
   `${field}:"${value.replace(/["\\]/g, '\\$&')}"`;
 
-export function brandSearchQuery(brand: string): string {
-  return quotedTerm('brand', brand);
-}
-
 export function modelSearchQuery(brand: string | null, model: string): string {
   const parts = [brand ? quotedTerm('brand', brand) : '', quotedTerm('model', model)].filter(
     Boolean,
