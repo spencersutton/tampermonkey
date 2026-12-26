@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { AttrKey, extractAttrs } from '../../shared/attrs';
-import { attrValueSuggestions } from '../logic/lotDetails';
+import { KEYS } from '../../shared/keys';
+import { attrNameSuggestions, attrValueSuggestions } from '../logic/lotDetails';
 import { errorMessage } from '../logic/util';
+import { getSetting } from '../server/settings';
 import { addManualAttr, deleteManualAttr } from '../server/source';
 import { toast } from '../server/toast';
 import { Icon } from './icons';
-import { openLots, searchDetails, sidebarFacets } from './state';
+import { openLots, searchDetails } from './state';
 
 /** All attributes extracted from the lot title and description, regardless of dropdown facets. */
 export function LotAttrs({
@@ -146,10 +148,14 @@ export function LotAttrs({
     setAdding(false);
   };
 
-  const attrSuggestions = allowEdit && adding ? sidebarFacets.value.attrs.map(g => g.label) : [];
+  const customCategories = allowEdit && adding ? getSetting(KEYS.customCategories) : [];
+  const attrSuggestions =
+    allowEdit && adding
+      ? attrNameSuggestions(lot, openLots.value, searchDetails.value, customCategories)
+      : [];
   const valueSuggestions =
     allowEdit && adding
-      ? attrValueSuggestions(lot, attrName, openLots.value, searchDetails.value)
+      ? attrValueSuggestions(lot, attrName, openLots.value, searchDetails.value, customCategories)
       : [];
 
   return (
