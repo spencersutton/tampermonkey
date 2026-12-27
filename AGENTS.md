@@ -349,7 +349,11 @@ committing.
   from `extractDescriptionAttrs` into `manual_attrs` on the live remote DB.
   The `rate-brands` skill (`.agents/skills/rate-brands/`) rates unrated brands
   (1–5) and saves notes in the live `brands` table (defaulting to bid/watchlisted
-  unrated brands). Quick DB lookups: over Tailscale with
+  unrated brands). The `smart-home-attrs` skill
+  (`.agents/skills/smart-home-attrs/`) scans live open lots for smart home
+  devices and populates `Smart Home Enabled`, `Smart Home Ecosystem`, `Matter`,
+  `Local Control` (`Yes`/`No`), and `Local Control Method` (one row per method)
+  in `manual_attrs`. Quick DB lookups: over Tailscale with
   `psql "postgresql://opc@tlx.tail3c1108.ts.net:5432/tlx?sslmode=require"`
   (uses `~/.pgpass`), or via `ssh opc@158.101.111.186 "psql tlx ..."`
   (`lots.lot_number`, brand / model / description in `lot_details`, types in
