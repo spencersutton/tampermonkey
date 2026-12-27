@@ -12,7 +12,7 @@ dialog. Answer with the type, not a process.
 ## 1. Read the naming rules
 
 Read the `PROMPT` constant in `src/server/itemtypes.ts`. It is the source of
-truth for what an item type looks like (lowercase, singular, generic, no
+truth for what an item type looks like (lowercase, usually singular, generic, no
 brand/size/power source, part names for accessories, and so on). Follow it
 exactly; the goal is the name the LLM labeller _should_ have given.
 

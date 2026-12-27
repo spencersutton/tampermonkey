@@ -33,7 +33,7 @@ const PROMPT = `You name the kind of item in lot titles from a liquidation aucti
 For each numbered item (title, plus optional brand, model, or description snippet), reply with the same number and its item type: the plain, generic name a shopper would use for what the item is, so that every lot of the same kind gets exactly the same name. Trust the title and description over the site category, which can be coarse or wrong.
 
 Rules:
-- Lowercase, singular, usually 1 to 3 words: "pressure washer", "area rug", "garbage disposal", "ceiling fan", "mini fridge", "toilet seat".
+- Lowercase, usually 1 to 3 words, and singular ("pressure washer", "area rug", "garbage disposal", "ceiling fan", "mini fridge", "toilet seat") — except keep natural plurals for items always named or sold as pairs/plural ("scissors", "pliers", "shears", "gloves", "boots", "safety glasses", "headphones", "blinds", "string lights"; not "scissor", "plier", "glove", "boot").
 - Leave out brand, model, size, capacity, voltage, power source (cordless, electric, battery, gas), color, finish, material, style, quantity and pack count ("wall cabinet", not "plywood cabinet"; "lawn mower", not "electric lawn mower"). Keep a qualifier only when it makes a different kind of item ("mini fridge" is not a "refrigerator", "hammer drill" is not a "drill driver").
 - Use the usual store name, not slang or a variant: "string trimmer", not "weed wacker"; "battery", not "battery pack".
 - For parts and accessories, name the part, not what it fits, adding what it's for only when the part's name alone is vague: "surface cleaner", "drill bit set", "vacuum filter", "faucet cartridge", "band saw blade", "diamond blade".
