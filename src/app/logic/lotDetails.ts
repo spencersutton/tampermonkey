@@ -3,17 +3,8 @@
 
 import { attrValueComparator, extractAttrs, type Attrs } from '../../shared/attrs';
 import { identityKey } from '../../shared/identity';
-import type { CustomCategory } from '../../shared/keys';
 import type { ItemDetails, ItemIdentity } from '../../shared/names';
 import { prepareDoc, type PreparedDoc } from '../../shared/search';
-import { collator } from '../../shared/sortKey';
-import {
-  categoryIndex,
-  compiledCategories,
-  customCategoryValue,
-  isAncestorOrSelf,
-  pinnedAttrsForCategories,
-} from './categoryTree';
 
 export function itemIdentity(
   item: ItemIdentity & { id: number },
@@ -62,114 +53,26 @@ export function lotAttrs(lot: Lot, details?: ItemDetails): Attrs {
   return attrs;
 }
 
-function lotsInCategory(
-  lot: Lot,
-  lots: Iterable<Lot>,
-  customCategories: CustomCategory[],
-): { target: string; matching: Lot[] } {
-  const compiled = compiledCategories(customCategories);
-  const categoryValue = (l: Lot) => {
-    const idx = categoryIndex(l, compiled);
-    return idx >= 0 ? customCategoryValue(customCategories[idx]!) : l.category.value;
-  };
-  const target = categoryValue(lot);
-  if (!target) {
-    return { target: '', matching: [] };
-  }
-  const inScope = new Set([target]);
-  if (customCategories.length) {
-    const parentOf = (v: string) => compiled.byValue.get(v)?.parent;
-    for (const c of customCategories) {
-      const val = customCategoryValue(c);
-      if (isAncestorOrSelf(val, target, parentOf)) {
-        inScope.add(val);
-      }
-    }
-  }
-  const matching: Lot[] = [];
-  for (const other of lots) {
-    if (inScope.has(categoryValue(other))) {
-      matching.push(other);
-    }
-  }
-  return { target, matching };
-}
-
-function mostCommonSpelling(spellings: ReadonlyMap<string, number>): string {
-  let best = '';
-  let bestCount = -1;
-  for (const [spelling, count] of spellings) {
-    if (count > bestCount) {
-      best = spelling;
-      bestCount = count;
-    }
-  }
-  return best;
-}
-
 /**
- * Distinct existing attribute names across `lots` in `lot`'s category (including nested
- * subcategories and pinned attributes for that category), pinned first, then most common first.
- */
-export function attrNameSuggestions(
-  lot: Lot,
-  lots: Iterable<Lot>,
-  details?: ItemDetails,
-  customCategories: CustomCategory[] = [],
-): string[] {
-  const { target, matching } = lotsInCategory(lot, lots, customCategories);
-  if (!target) {
-    return [];
-  }
-  const counts = new Map<string, number>();
-  const spellings = new Map<string, Map<string, number>>();
-  for (const other of matching) {
-    const seen = new Set<string>();
-    for (const name of Object.keys(lotAttrs(other, details))) {
-      const key = name.toLowerCase();
-      if (!key || seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-      const map = spellings.getOrInsertComputed(key, () => new Map());
-      map.set(name, (map.get(name) ?? 0) + 1);
-    }
-  }
-  const pinned = pinnedAttrsForCategories([target], customCategories).toSet();
-  const keys = [...counts.keys(), ...pinned].toSet();
-  return Array.from(keys, key => {
-    const map = spellings.get(key);
-    const label = (map && mostCommonSpelling(map)) || key.replace(/\b[a-z]/g, c => c.toUpperCase());
-    return { label, count: counts.get(key) ?? 0, pinned: pinned.has(key) };
-  })
-    .toSorted(
-      (a, b) =>
-        Number(b.pinned) - Number(a.pinned) ||
-        b.count - a.count ||
-        collator.compare(a.label, b.label),
-    )
-    .map(entry => entry.label);
-}
-
-/**
- * Distinct existing values for `attrName` across `lots` in `lot`'s category (including nested
- * subcategories), sorted in natural attribute-value order.
+ * Distinct existing values for `attrName` across `lots` sharing `lot`'s item type, sorted in
+ * natural attribute-value order.
  */
 export function attrValueSuggestions(
   lot: Lot,
   attrName: string,
   lots: Iterable<Lot>,
   details?: ItemDetails,
-  customCategories: CustomCategory[] = [],
 ): string[] {
+  const typeKey = lot.itemType?.trim().toLowerCase();
   const nameKey = attrName.trim().toLowerCase();
-  if (!nameKey) {
+  if (!typeKey || !nameKey) {
     return [];
   }
-  const { matching } = lotsInCategory(lot, lots, customCategories);
   const byValue = new Map<string, Map<string, number>>();
-  for (const other of matching) {
+  for (const other of lots) {
+    if (other.itemType?.trim().toLowerCase() !== typeKey) {
+      continue;
+    }
     const attrs = lotAttrs(other, details);
     for (const [name, values] of Object.entries(attrs)) {
       if (name.toLowerCase() !== nameKey) {
@@ -184,7 +87,14 @@ export function attrValueSuggestions(
   }
   const result: string[] = [];
   for (const spellings of byValue.values()) {
-    const best = mostCommonSpelling(spellings);
+    let best = '';
+    let bestCount = -1;
+    for (const [spelling, count] of spellings) {
+      if (count > bestCount) {
+        best = spelling;
+        bestCount = count;
+      }
+    }
     if (best) {
       result.push(best);
     }

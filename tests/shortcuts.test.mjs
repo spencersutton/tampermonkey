@@ -30,9 +30,7 @@ const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
 const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
 const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotAttrs.tsx');
 const { toasts } = await vite.ssrLoadModule('/src/app/server/toast.ts');
-const { attrNameSuggestions, attrValueSuggestions } = await vite.ssrLoadModule(
-  '/src/app/logic/lotDetails.ts',
-);
+const { attrValueSuggestions } = await vite.ssrLoadModule('/src/app/logic/lotDetails.ts');
 
 const nodes = v => {
   if (!v || typeof v !== 'object') {
@@ -885,14 +883,11 @@ test('LotAttrs opens and focuses the add-attribute form on openAddRequest and re
   assert.equal(restoredAddBtn.focusCount, 1);
 });
 
-test('attrNameSuggestions and attrValueSuggestions pull from the lot category (site and custom) and feed LotAttrs datalists', async t => {
+test('attrValueSuggestions returns sorted values from lots with the same item type and feeds LotAttrs datalist', async t => {
   const future = new Date(Date.now() + 3_600_000).toISOString();
-  const tools = { value: 'tools', label: 'Tools' };
-  const kitchen = { value: 'kitchen', label: 'Kitchen' };
   const drill1 = rawLot({
     id: 1,
     title: 'Drill 1',
-    category: tools,
     itemType: 'Drill',
     ends_at: future,
     manualAttrs: { Voltage: ['20V'], Color: ['black'] },
@@ -900,68 +895,31 @@ test('attrNameSuggestions and attrValueSuggestions pull from the lot category (s
   const drill2 = rawLot({
     id: 2,
     title: 'Drill 2',
-    category: tools,
     itemType: 'drill',
     ends_at: future,
     description: 'Voltage: 12V. Power source: Battery. Color: Black.',
   });
-  const saw = rawLot({
+  const drill3 = rawLot({
     id: 3,
+    title: 'Drill 3',
+    itemType: 'Drill',
+    ends_at: future,
+    manualAttrs: { Voltage: ['18V'], Color: ['Black', 'Red'] },
+  });
+  const saw = rawLot({
+    id: 4,
     title: 'Saw',
-    category: tools,
     itemType: 'Saw',
     ends_at: future,
-    manualAttrs: { Voltage: ['60V'], Color: ['Black', 'Yellow'] },
+    manualAttrs: { Voltage: ['60V'], Color: ['Yellow'] },
   });
-  const grinder = rawLot({
-    id: 4,
-    title: 'Grinder',
-    category: tools,
-    itemType: 'Grinder',
-    ends_at: future,
-    manualAttrs: { Voltage: ['18V'], 'Disc Size': ['4.5 in'] },
-  });
-  const untypedTool = rawLot({
-    id: 5,
-    title: 'Tool Battery',
-    category: tools,
-    ends_at: future,
-    manualAttrs: { Voltage: ['40V'] },
-  });
-  const blender = rawLot({
-    id: 6,
-    title: 'Blender',
-    category: kitchen,
-    itemType: 'Blender',
-    ends_at: future,
-    manualAttrs: { Voltage: ['120V'], Color: ['Silver'], Capacity: ['64 oz'] },
-  });
+  const untyped = rawLot({ id: 5, title: 'Unknown', ends_at: future });
 
-  const all = [drill1, drill2, saw, grinder, untypedTool, blender];
-
-  // Without custom categories, suggestions pull from the entire site category across item types and untyped lots.
-  assert.deepEqual(attrValueSuggestions(drill1, 'voltage', all), [
-    '12V',
-    '18V',
-    '20V',
-    '40V',
-    '60V',
-  ]);
-  assert.deepEqual(attrValueSuggestions(drill1, 'Color', all), ['Black', 'Yellow']);
+  const all = [drill1, drill2, drill3, saw, untyped];
+  assert.deepEqual(attrValueSuggestions(drill1, 'voltage', all), ['12V', '18V', '20V']);
+  assert.deepEqual(attrValueSuggestions(drill1, 'Color', all), ['Black', 'Red']);
   assert.deepEqual(attrValueSuggestions(drill1, '  ', all), []);
-  assert.deepEqual(attrValueSuggestions(untypedTool, 'Voltage', all), [
-    '12V',
-    '18V',
-    '20V',
-    '40V',
-    '60V',
-  ]);
-  assert.deepEqual(attrNameSuggestions(drill1, all), [
-    'Voltage',
-    'Color',
-    'Disc Size',
-    'Power source',
-  ]);
+  assert.deepEqual(attrValueSuggestions(untyped, 'Voltage', all), []);
 
   // Also uses cached descriptions from details.
   const cachedDesc = new Map([[2, 'Voltage: 24V. Power source: Battery. Color: Black.']]);
@@ -969,50 +927,9 @@ test('attrNameSuggestions and attrValueSuggestions pull from the lot category (s
     '18V',
     '20V',
     '24V',
-    '40V',
-    '60V',
   ]);
 
-  // With custom categories, suggestions scope to the lot's custom category and its nested subcategories
-  // (excluding sibling categories and parent-only lots).
-  const customCategories = [
-    {
-      id: 'power',
-      name: 'Power Tools',
-      parent: 'tools',
-      types: ['Drill', 'Saw'],
-      pinnedAttrs: ['chuck size'],
-    },
-    { id: 'grinders', name: 'Grinders', parent: 'custom:power', types: ['Grinder'] },
-    { id: 'other', name: 'Other Tools', parent: 'tools', types: ['drill'] },
-  ];
-  // drill1 is in custom:power (which includes child custom:grinders), not custom:other or site-only untypedTool.
-  assert.deepEqual(attrValueSuggestions(drill1, 'Voltage', all, undefined, customCategories), [
-    '18V',
-    '20V',
-    '60V',
-  ]);
-  // grinder is in leaf custom:grinders, so it does not pull from parent custom:power.
-  assert.deepEqual(attrValueSuggestions(grinder, 'Voltage', all, undefined, customCategories), [
-    '18V',
-  ]);
-  // untypedTool is in site category 'tools', which includes all custom subcategories nested under 'tools'.
-  assert.deepEqual(attrValueSuggestions(untypedTool, 'Voltage', all, undefined, customCategories), [
-    '12V',
-    '18V',
-    '20V',
-    '40V',
-    '60V',
-  ]);
-  // Pinned attributes on the custom category appear first in name suggestions even if no lot has them yet.
-  assert.deepEqual(attrNameSuggestions(drill1, all, undefined, customCategories), [
-    'Chuck Size',
-    'Voltage',
-    'Color',
-    'Disc Size',
-  ]);
-
-  // LotAttrs renders matching name and value suggestions from the lot's category in its datalists.
+  // LotAttrs renders matching value suggestions in #lot-attr-values when an attribute name is entered.
   class FakeNode {
     childNodes = [];
     parentNode = null;
@@ -1079,7 +996,6 @@ test('attrNameSuggestions and attrValueSuggestions pull from the lot category (s
     }
   });
 
-  applySetting(KEYS.customCategories, customCategories);
   lots.value = new Map(all.map(l => [l.id, l]));
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
   mount(h(LotAttrs, { lot: drill1, allowEdit: true, openAddRequest: 0, onSelect() {} }), root);
@@ -1092,17 +1008,7 @@ test('attrNameSuggestions and attrValueSuggestions pull from the lot category (s
   const valueInput = root.find(
     n => n.tagName === 'INPUT' && n.attrs.get('aria-label') === 'Attribute value',
   );
-  assert.equal(nameInput.attrs.get('list'), 'lot-attr-names');
   assert.equal(valueInput.attrs.get('list'), 'lot-attr-values');
-
-  const namesList = root.find(
-    n => n.tagName === 'DATALIST' && n.attrs.get('id') === 'lot-attr-names',
-  );
-  assert.ok(namesList);
-  assert.deepEqual(
-    namesList.childNodes.map(o => o.value ?? o.attrs.get('value')),
-    ['Chuck Size', 'Voltage', 'Color', 'Disc Size'],
-  );
 
   nameInput.listeners.get('input').call(nameInput, {
     type: 'input',
@@ -1116,7 +1022,7 @@ test('attrNameSuggestions and attrValueSuggestions pull from the lot category (s
   assert.ok(datalist);
   assert.deepEqual(
     datalist.childNodes.map(o => o.value ?? o.attrs.get('value')),
-    ['18V', '20V', '60V'],
+    ['12V', '18V', '20V'],
   );
 });
 
