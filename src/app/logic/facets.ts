@@ -9,7 +9,7 @@ import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { collator } from '../../shared/sortKey';
 import { categoriesByValue, categoryOf } from './categoryTree';
-import { brandKey, brandOf, brandRatingOf, lotAttrs } from './lotDetails';
+import { brandKey, brandOf, brandRatingOf, lotAttrs, modelKey, modelOf } from './lotDetails';
 import type { Dim } from './predicates';
 import type { Row } from './rows';
 import type { ViewState } from './viewState';
@@ -35,6 +35,7 @@ export interface FacetCounts {
   location: Map<string, number>;
   type: Map<string, number>;
   brand: Map<string, number>;
+  model: Map<string, number>;
   brandRating: Map<number, number>;
   price: number[]; // per PRICE_BUCKETS entry
   attr: Map<string, Map<string, { label: string; count: number }>>; // group key -> AttrKey -> count
@@ -50,6 +51,7 @@ export const emptyCounts = (): FacetCounts => ({
   location: new Map(),
   type: new Map(),
   brand: new Map(),
+  model: new Map(),
   brandRating: new Map(),
   price: PRICE_BUCKETS.map(() => 0),
   attr: new Map(),
@@ -105,6 +107,12 @@ export function tallyRow(counts: FacetCounts, row: Row, only: Dim | null, detail
       bump(counts.brand, brandKey(brand));
     }
   }
+  if (only == null || only === 'model') {
+    const model = modelOf(lot, details);
+    if (model) {
+      bump(counts.model, modelKey(model));
+    }
+  }
   if (only == null || only === 'price') {
     PRICE_BUCKETS.forEach((b, i) => {
       if (inBucket(lot.current_price, b)) {
@@ -148,6 +156,7 @@ export interface Facets {
   locations: Facet<string>[];
   types: Facet<string>[]; // item types, most lots first
   brands: Facet<string>[]; // by brandKey, labelled with the most common spelling; most lots first
+  models: Facet<string>[]; // by modelKey, labelled with the most common spelling; most lots first
   attrs: AttrFacetGroup[]; // contextual item attributes relevant to the current results
   totalAttrs: number; // total distinct attribute groups available in the current results
   prices: Facet<number>[]; // index into PRICE_BUCKETS
@@ -189,6 +198,14 @@ function tallyBrands(brands: (string | null)[]): Facet<string>[] {
   return tallySpellings(
     brands.filter((b): b is string => Boolean(b)).map(b => b.trim().replace(/\s+/g, ' ')),
     brandKey,
+  );
+}
+
+/** Models among lots, labelled with each model's most common spelling. */
+function tallyModels(models: (string | null)[]): Facet<string>[] {
+  return tallySpellings(
+    models.filter((m): m is string => Boolean(m)).map(m => m.trim().replace(/\s+/g, ' ')),
+    modelKey,
   );
 }
 
@@ -254,6 +271,7 @@ export function computeFacets(
       open.map(l => (l.itemType ? { value: l.itemType, label: l.itemType } : null)),
     ).toSorted(byCountThenLabel),
     brands: tallyBrands(open.map(l => brandOf(l, details))),
+    models: tallyModels(open.map(l => modelOf(l, details))),
     brandRatings: ([5, 4, 3, 2, 1, 0] as const).map(value => ({
       value,
       label: value ? `${value}/5 · ${brandLabels[value]}` : 'Not rated',
@@ -424,6 +442,7 @@ export function contextualFacets(
     view.categories.length ||
     view.types.length ||
     view.brands.length ||
+    view.models.length ||
     view.brandRatings.length ||
     view.attrs.length,
   );
@@ -478,6 +497,7 @@ export function contextualFacets(
       .toReversed(),
     types: present(all.types, counts.type, view.types),
     brands: present(all.brands, counts.brand, view.brands),
+    models: present(all.models, counts.model, view.models),
     brandRatings: recount(all.brandRatings, counts.brandRating),
     attrs,
     totalAttrs: groupKeys.size,

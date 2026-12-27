@@ -59,6 +59,7 @@ export function suggestName(v: ViewState, facets: Facets): string {
     ...catLabels,
     ...v.types,
     ...v.brands.map(b => facets.brands.find(f => f.value === b)?.label ?? b),
+    ...v.models.map(m => facets.models.find(f => f.value === m)?.label ?? m),
     ...v.brandRatings.map(score => (score ? `Brand ${score}/5` : 'Unrated brand')),
     v.locations.join('/'),
     v.priceMax != null && `≤ $${v.priceMax}`,

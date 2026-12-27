@@ -278,6 +278,57 @@ test('type and brand filters combine with categories and survive URLs and saved 
   // Views saved before these filters existed still load.
   assert.deepEqual(normalizeView({ search: 'x', types: 'bad' }).types, []);
   assert.deepEqual(normalizeView({ search: 'x' }).brands, []);
+  assert.deepEqual(normalizeView({ search: 'x' }).models, []);
+});
+
+test('model facet normalizes spellings, counts disjunctively, and survives chips, URLs and saved searches', () => {
+  const items = [
+    lot('Drill A', { brand: 'DeWalt', model: 'DCD771' }),
+    lot('Drill B', { brand: 'DeWalt', model: ' dcd771 ' }),
+    lot('Drill C', { brand: 'DeWalt', model: 'DCD791' }),
+    lot('Saw D', { brand: 'Ryobi', model: 'Old' }),
+  ];
+  const details = {
+    brands: new Map(),
+    models: new Map([[items[3].id, '  P507  ']]),
+  };
+  const view = normalizeView({ brands: ['dewalt'], models: ['dcd771'] });
+  const result = computeView(items, view, 'Raleigh', ex, now, details);
+  assert.deepEqual(titles(result).toSorted(), ['Drill A', 'Drill B']);
+
+  const all = computeFacets(items, now, [], details);
+  assert.deepEqual(
+    all.models.map(f => [f.value, f.label, f.count]),
+    [
+      ['dcd771', 'DCD771', 2],
+      ['dcd791', 'DCD791', 1],
+      ['p507', 'P507', 1],
+    ],
+  );
+
+  const facets = contextualFacets(all, result.facetCounts, view);
+  assert.deepEqual(
+    facets.models.map(f => [f.value, f.label, f.count]),
+    [
+      ['dcd771', 'DCD771', 2],
+      ['dcd791', 'DCD791', 1],
+    ],
+  );
+
+  const chip = chipsFor(view, facets).find(c => c.key === 'model:dcd771');
+  assert.equal(chip?.label, 'Model: DCD771');
+  assert.deepEqual(chip?.remove, { models: [] });
+
+  assert.deepEqual(savedFilters(view).models, ['dcd771']);
+  const url = navToUrl({
+    view,
+    page: 1,
+    openId: null,
+    closed: null,
+    filteredOnly: false,
+  });
+  assert.equal(url, '/?brand=dewalt&model=dcd771');
+  assert.deepEqual(navFromUrl(url.slice(1)).view.models, ['dcd771']);
 });
 
 test('typeahead suggests matching item types, brands, categories and top lots', () => {

@@ -102,6 +102,7 @@ export interface ViewState {
   types: string[]; // item types (lowercase)
   excludedTypes: string[]; // item types to exclude (lowercase)
   brands: string[]; // brand keys (see brandKey)
+  models: string[]; // model keys (see modelKey)
   brandRatings: number[];
   attrs: string[]; // attribute keys (e.g. "hose length:50 ft", lowercase)
   conditions: number[];
@@ -134,6 +135,7 @@ export const DEFAULT_VIEW: ViewState = {
   types: [],
   excludedTypes: [],
   brands: [],
+  models: [],
   brandRatings: [],
   attrs: [],
   conditions: [],
@@ -165,6 +167,7 @@ export function normalizeView(v: unknown): ViewState {
     ...view,
     types: strings(view.types),
     brands: strings(view.brands),
+    models: strings(view.models),
     brandRatings: Array.isArray(view.brandRatings)
       ? view.brandRatings
           .filter(score => Number.isInteger(score) && score >= 0 && score <= 5)
@@ -204,6 +207,7 @@ export const activeFilterCount = (v: ViewState) =>
     v.types.length,
     v.excludedTypes.length,
     v.brands.length,
+    v.models.length,
     v.brandRatings.length,
     v.attrs.length,
     v.conditions.length,

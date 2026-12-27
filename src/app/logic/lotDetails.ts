@@ -26,6 +26,15 @@ export function brandOf(lot: Lot, details?: ItemDetails): string | null {
 /** Brand facet key: case and spacing ignored, so "DEWALT" and "DeWalt " are one brand. */
 export const brandKey = identityKey;
 
+/** The lot's model, from the newest detail cache when there is one. */
+export function modelOf(lot: Lot, details?: ItemDetails): string | null {
+  const model = itemIdentity(lot, details).model?.trim();
+  return model || null;
+}
+
+/** Model facet key: case and spacing ignored, so "DCD771" and "dcd771 " are one model. */
+export const modelKey = identityKey;
+
 export function brandRatingOf(lot: Lot, details?: ItemDetails) {
   const brand = brandOf(lot, details);
   return brand ? (details?.brandRatings?.get(brandKey(brand)) ?? 0) : 0;

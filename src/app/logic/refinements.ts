@@ -209,6 +209,13 @@ export function chipsFor(v: ViewState, facets: Facets): Chip[] {
       remove: { brands: without(v.brands, b) },
     });
   }
+  for (const m of v.models) {
+    chips.push({
+      key: `model:${m}`,
+      label: `Model: ${labelOf(facets.models, m)}`,
+      remove: { models: without(v.models, m) },
+    });
+  }
   for (const rating of v.brandRatings) {
     chips.push({
       key: `brandRating:${rating}`,

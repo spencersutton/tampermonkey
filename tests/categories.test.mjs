@@ -640,6 +640,91 @@ test('Refinements reveals extra attributes in batches ordered by value count and
   lots.value = new Map();
 });
 
+test('Refinements renders Model selector next to Brand and toggles model filters', () => {
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const makeLot = (id, brand, model) => ({
+    id,
+    title: `${brand} ${model}`,
+    brand,
+    model,
+    itemType: 'drill',
+    ends_at: future,
+    current_price: 10,
+    next_min_increment: 1,
+    bid_count: 0,
+    estimated_retail_price: 50,
+    category: { value: 'tools', label: 'Tools' },
+    condition: { value: 1, display_name: 'New' },
+    location: { name: 'Austin' },
+    is_watchlisted: false,
+    has_bid: false,
+    manualAttrs: { Voltage: [id % 2 ? '20V' : '18V'] },
+  });
+  const walk = node => {
+    if (!node || typeof node !== 'object') {
+      return [];
+    }
+    if (Array.isArray(node)) {
+      return node.flatMap(walk);
+    }
+    if (typeof node.type === 'function') {
+      if (node.type.name === 'AttrMenu') {
+        return [node];
+      }
+      return walk(node.type(node.props));
+    }
+    return [node, ...walk(node.props?.children)];
+  };
+  const renderRefinements = () => {
+    const vnode = { type: Refinements, props: {} };
+    vnode.__c = new Component(vnode.props);
+    options.__r(vnode);
+    const tree = Refinements();
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+    return walk(tree);
+  };
+
+  storage.clear();
+  extraAttrLimit.value = 0;
+  applySetting(KEYS.filters, []);
+  applySetting(KEYS.customCategories, []);
+  lots.value = new Map(
+    [
+      makeLot(1, 'DeWalt', 'DCD771'),
+      makeLot(2, 'DeWalt', 'DCD791'),
+      makeLot(3, 'Ryobi', 'P215'),
+    ].map(l => [l.id, l]),
+  );
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, types: ['drill'] });
+
+  let list = renderRefinements();
+  let menus = list.filter(n => typeof n.type === 'function' && n.type.name === 'AttrMenu');
+  assert.deepEqual(
+    menus.map(m => m.props.label),
+    ['Brand', 'Model', 'Voltage'],
+  );
+  assert.equal(menus[1].props.findName, 'models');
+  assert.deepEqual(
+    menus[1].props.facets.map(f => f.label),
+    ['DCD771', 'DCD791', 'P215'],
+  );
+
+  // Toggling a model updates view.models and keeps Model visible even with 1 matching row.
+  menus[1].props.onToggle('dcd771');
+  assert.deepEqual(storedView.value.models, ['dcd771']);
+  list = renderRefinements();
+  menus = list.filter(n => typeof n.type === 'function' && n.type.name === 'AttrMenu');
+  const modelMenu = menus.find(m => m.props.label === 'Model');
+  assert.ok(modelMenu);
+  assert.deepEqual(modelMenu.props.selected, ['dcd771']);
+
+  modelMenu.props.onClear();
+  assert.deepEqual(storedView.value.models, []);
+
+  lots.value = new Map();
+});
+
 test('syncCategoryCollapse expands focused categories, collapses unfocused ones, and respects a collapsed Category menu', () => {
   const groups = groupCategories(
     facetsFor(

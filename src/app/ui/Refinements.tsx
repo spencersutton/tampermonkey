@@ -1,6 +1,6 @@
 // Above the grid, as on a shop's results page: the spelling correction used
 // for a search that matched nothing, a category breadcrumb for navigating up
-// the hierarchy, removable chips per active filter, brand and contextual
+// the hierarchy, removable chips per active filter, brand, model and contextual
 // attribute dropdowns, and the item types among the results.
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -33,6 +33,7 @@ import {
 
 const MAX_TYPE_PILLS = 10;
 const FIND_AFTER = 8;
+const MAX_MENU_ITEMS = 100;
 
 /** A dropdown of checkboxes; `findName` (plural noun) adds a find box once the list grows long. */
 function AttrMenu({
@@ -52,6 +53,7 @@ function AttrMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [showAll, setShowAll] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) {
@@ -76,16 +78,23 @@ function AttrMenu({
   }, [open]);
 
   const findable = findName != null && facets.length > FIND_AFTER;
-  const q = query.trim().toLowerCase();
+  const q = open ? query.trim().toLowerCase() : '';
   // With a find box, selected values stay on top so they're easy to untick.
-  const shown = findable
-    ? [
-        ...facets.filter(f => selected.includes(f.value)),
-        ...facets.filter(
-          f => !selected.includes(f.value) && (!q || f.label.toLowerCase().includes(q)),
-        ),
-      ]
-    : facets;
+  let picked: Facet<string>[] = [];
+  let rest: Facet<string>[] = [];
+  if (open) {
+    if (findable) {
+      picked = facets.filter(f => selected.includes(f.value));
+      rest = facets.filter(
+        f => !selected.includes(f.value) && (!q || f.label.toLowerCase().includes(q)),
+      );
+    } else {
+      rest = facets;
+    }
+  }
+  const limit = showAll || !findable ? rest.length : Math.max(0, MAX_MENU_ITEMS - picked.length);
+  const shown = open ? [...picked, ...rest.slice(0, limit)] : [];
+  const hiddenCount = open ? rest.length - Math.min(rest.length, limit) : 0;
   return (
     <div class={`attr-menu ${selected.length ? 'on' : ''}`} ref={root}>
       <button
@@ -126,7 +135,12 @@ function AttrMenu({
               </label>
             );
           })}
-          {q && shown.length === selected.length && (
+          {hiddenCount > 0 && (
+            <button type="button" class="btn-text" onClick={() => setShowAll(true)}>
+              Show {format.num(hiddenCount)} more
+            </button>
+          )}
+          {q && rest.length === 0 && (
             <p class="muted small">
               No {findName} match “{query.trim()}”.
             </p>
@@ -261,12 +275,13 @@ export function Refinements() {
   const types = view.types.length ? [] : facets.types.slice(0, MAX_TYPE_PILLS);
   const showTypes = result.rows.length > 0 && types.length > 1;
   const showBrands = view.brands.length > 0 || (result.rows.length > 0 && facets.brands.length > 1);
+  const showModels = view.models.length > 0 || (result.rows.length > 0 && facets.models.length > 1);
   const attrFacets = visibleAttrFacets.value;
   const totalExtraAttrs = Math.max(0, facets.totalAttrs - facets.attrs.length);
   const shownExtraAttrs = Math.max(0, attrFacets.length - facets.attrs.length);
   const remainingAttrs = Math.max(0, totalExtraAttrs - shownExtraAttrs);
   const nextBatch = Math.min(ATTR_BATCH_SIZE, remainingAttrs);
-  const showAttrs = showBrands || facets.totalAttrs > 0;
+  const showAttrs = showBrands || showModels || facets.totalAttrs > 0;
   let moreAttrsLabel = '';
   if (remainingAttrs > 0) {
     if (attrFacets.length === 0) {
@@ -352,7 +367,7 @@ export function Refinements() {
         </div>
       )}
       {showAttrs && (
-        <div class="attr-menus" aria-label="Filter by brand or attribute">
+        <div class="attr-menus" aria-label="Filter by brand, model, or attribute">
           {showBrands && (
             <AttrMenu
               label="Brand"
@@ -367,6 +382,22 @@ export function Refinements() {
                 })
               }
               onClear={() => setView({ brands: [] })}
+            />
+          )}
+          {showModels && (
+            <AttrMenu
+              label="Model"
+              facets={facets.models}
+              selected={view.models}
+              findName="models"
+              onToggle={m =>
+                setView({
+                  models: view.models.includes(m)
+                    ? view.models.filter(x => x !== m)
+                    : [...view.models, m],
+                })
+              }
+              onClear={() => setView({ models: [] })}
             />
           )}
           {attrFacets.map(group => {

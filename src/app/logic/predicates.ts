@@ -14,6 +14,8 @@ import {
   itemDescription,
   itemIdentity,
   lotAttrs,
+  modelKey,
+  modelOf,
 } from './lotDetails';
 import type { Row } from './rows';
 import { ENDING, MINE, NEW_WINDOW, type ViewState } from './viewState';
@@ -28,6 +30,7 @@ export type Dim =
   | 'location'
   | 'type'
   | 'brand'
+  | 'model'
   | 'brandRating'
   | 'price'
   | `attr:${string}`;
@@ -119,6 +122,16 @@ export function makePredicates(v: ViewState, now: number, details?: ItemDetails)
       r => {
         const b = brandOf(r.lot, details);
         return b != null && brands.has(brandKey(b));
+      },
+    ]);
+  }
+  if (v.models.length) {
+    const models = v.models.toSet();
+    dims.push([
+      'model',
+      r => {
+        const m = modelOf(r.lot, details);
+        return m != null && models.has(modelKey(m));
       },
     ]);
   }
