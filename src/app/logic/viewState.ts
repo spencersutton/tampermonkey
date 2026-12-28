@@ -43,6 +43,23 @@ export const SORTS = {
       (a.retailPct ?? Infinity) - (b.retailPct ?? Infinity) ||
       b.lot.estimated_retail_price - a.lot.estimated_retail_price,
   },
+  'retail-savings-desc': {
+    label: 'Best deal ($ off retail)',
+    compare: (a, b) => {
+      if (a.retailSavings == null && b.retailSavings == null) {
+        return 0;
+      }
+      if (a.retailSavings == null) {
+        return 1;
+      }
+      if (b.retailSavings == null) {
+        return -1;
+      }
+      return (
+        b.retailSavings - a.retailSavings || (a.retailPct ?? Infinity) - (b.retailPct ?? Infinity)
+      );
+    },
+  },
   'retail-desc': {
     label: 'Retail price: high to low',
     compare: (a, b) => b.lot.estimated_retail_price - a.lot.estimated_retail_price,
