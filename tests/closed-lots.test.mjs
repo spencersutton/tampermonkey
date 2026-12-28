@@ -10,8 +10,12 @@ const { fetchClosed } = await vite.ssrLoadModule('/src/app/server/api.ts');
 const { loadDetail, lots: catalogLots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { openHandler } = await vite.ssrLoadModule('/src/app/ui/dom.ts');
 const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
-const { SORTS } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
-const { preTaxCost, totalCost, costBreakdown, maxBidForTotal } =
+const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
+const { DEFAULT_VIEW, normalizeView, SORTS } = await vite.ssrLoadModule(
+  '/src/app/logic/viewState.ts',
+);
+const { navFromUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');
+const { preTaxCost, retailWithTax, totalCost, costBreakdown, maxBidForTotal } =
   await vite.ssrLoadModule('/src/shared/cost.ts');
 
 test('closed lots are deduplicated and reported as pages arrive', async t => {
@@ -169,6 +173,73 @@ test('best deal (% of retail) includes buyers premium, lot fee, and applicable t
   // Pickup-only elsewhere: transfer fee doesn't apply -> (20 * 1.15 + 1) / 100 = 0.24
   assert.equal(pickupOnly.retailPct, 0.24);
   assert.ok(SORTS['retail-pct-asc'].compare(local, transfer) < 0);
+});
+
+test('best deal ($ off retail) sorts by absolute savings below retail with tax', () => {
+  const now = Date.parse('2026-06-01T12:00:00Z');
+  const ex = {
+    filters: [],
+    filterOn: false,
+    removeFiltered: false,
+    customCategories: [],
+  };
+  const makeLot = (id, overrides) =>
+    rawDetail({
+      id,
+      ends_at: new Date(now + id * 60_000).toISOString(),
+      location: { id: 1, name: 'Raleigh' },
+      is_transferable: true,
+      transfer_fee: 8,
+      ...overrides,
+    });
+
+  // High-dollar savings ($500 retail, $200 bid -> ~$288 off) beats low-% small item ($50 retail, $5 bid -> ~$46 off).
+  const bigSavings = makeLot(1, { current_price: 200, estimated_retail_price: 500 });
+  const lowPctSmall = makeLot(2, { current_price: 5, estimated_retail_price: 50 });
+  // Transfer fee reduces dollar savings on an otherwise cheaper bid ($18 + $8 transfer > $20 local).
+  const local = makeLot(3, { current_price: 20, estimated_retail_price: 100 });
+  const transfer = makeLot(4, {
+    current_price: 18,
+    estimated_retail_price: 100,
+    location: { id: 2, name: 'Durham' },
+  });
+  // Over-retail lot has negative savings, still ranked ahead of lots with no retail estimate.
+  const overRetail = makeLot(5, { current_price: 120, estimated_retail_price: 100 });
+  const noRetailLater = makeLot(6, {
+    current_price: 10,
+    estimated_retail_price: 0,
+    ends_at: new Date(now + 20 * 60_000).toISOString(),
+  });
+  const noRetailSooner = makeLot(7, {
+    current_price: 10,
+    estimated_retail_price: 0,
+    ends_at: new Date(now + 10 * 60_000).toISOString(),
+  });
+
+  const bigRow = makeRow(bigSavings, 'Raleigh', ex);
+  assert.equal(bigRow.retailSavings, Math.round((retailWithTax(500) - totalCost(200)) * 100) / 100);
+  const transferRow = makeRow(transfer, 'Raleigh', ex);
+  assert.equal(
+    transferRow.retailSavings,
+    Math.round((retailWithTax(100) - totalCost(18, 8)) * 100) / 100,
+  );
+  const overRow = makeRow(overRetail, 'Raleigh', ex);
+  assert.ok(overRow.retailSavings < 0);
+  assert.equal(makeRow(noRetailSooner, 'Raleigh', ex).retailSavings, null);
+
+  const { rows } = computeView(
+    [noRetailLater, overRetail, transfer, lowPctSmall, noRetailSooner, local, bigSavings],
+    { ...DEFAULT_VIEW, sort: 'retail-savings-desc' },
+    'Raleigh',
+    ex,
+    now,
+  );
+  assert.deepEqual(
+    rows.map(r => r.lot.id),
+    [1, 3, 4, 2, 5, 7, 6],
+  );
+  assert.equal(normalizeView({ sort: 'retail-savings-desc' }).sort, 'retail-savings-desc');
+  assert.equal(navFromUrl('?sort=retail-savings-desc').view.sort, 'retail-savings-desc');
 });
 
 test('a fetched closed lot detail can be used as a row and reused by the modal', async t => {
