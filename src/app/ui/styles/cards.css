@@ -7,7 +7,6 @@
 
 .grid.grouped {
   grid-auto-flow: dense;
-  align-items: start;
 }
 
 .card {
@@ -810,17 +809,22 @@
 
 /* Aligned ledger table */
 .group-ledger {
+  flex: 1;
   display: flex;
   flex-direction: column;
+  background: color-mix(in srgb, var(--bg) 35%, var(--paper));
 }
 
 .ledger-cols,
 .ledger-row {
   display: grid;
-  grid-template-columns: 100px minmax(115px, 1.15fr) minmax(88px, 0.9fr) 82px auto;
+  grid-template-columns: minmax(68px, 0.75fr) minmax(84px, 1fr) minmax(66px, 0.85fr) minmax(
+      58px,
+      0.65fr
+    ) auto;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: 6px;
+  padding: 0 10px;
 }
 
 .ledger-cols {
@@ -842,29 +846,26 @@
 .ledger-row {
   padding-top: 8px;
   padding-bottom: 8px;
+  background: var(--paper);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   font-size: 12px;
   transition: background-color 0.12s;
 }
 
-.ledger-row:last-child {
-  border-bottom: 0;
-}
-
 .ledger-row:hover {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--hover) 100%, var(--paper));
 }
 
 .ledger-row.best-pick {
-  background: color-mix(in srgb, var(--good) 6%, transparent);
+  background: color-mix(in srgb, var(--good) 7%, var(--paper));
 }
 
 .ledger-row.row-winning {
-  background: color-mix(in srgb, var(--good) 8%, transparent);
+  background: color-mix(in srgb, var(--good) 10%, var(--paper));
 }
 
 .ledger-row.row-outbid {
-  background: color-mix(in srgb, var(--bad) 6%, transparent);
+  background: color-mix(in srgb, var(--bad) 7%, var(--paper));
 }
 
 .ledger-row.dim {
@@ -994,8 +995,14 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
+}
+
+.col-actions .btn-small {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 12px;
 }
 
 .col-actions .pill-watch {
@@ -1004,6 +1011,19 @@
   padding: 0;
   border-radius: 5px;
   border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+}
+
+.col-actions .pill-watch:hover {
+  color: var(--text);
+  border-color: var(--primary);
+}
+
+.col-actions .pill-watch.on {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 
 .mini-act {
@@ -1034,6 +1054,7 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
+  margin-top: auto;
   padding: 8px 12px;
   border: 0;
   border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
@@ -1056,7 +1077,7 @@
 }
 
 /* Narrow grouped card container (mobile or tight desktop split) */
-@container (width < 470px) {
+@container (width < 450px) {
   .group-header {
     grid-template-columns: 60px minmax(0, 1fr);
     gap: 10px;
