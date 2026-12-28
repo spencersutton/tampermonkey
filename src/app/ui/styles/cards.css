@@ -174,29 +174,39 @@
   gap: 4px;
 }
 
-.hide-btn {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  background: rgba(255, 255, 255, 0.92);
-  color: #444;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-}
-
-.hide-btn:hover {
-  background: #fff;
-  color: #111;
-}
-
+.hide-btn,
 .media-tr .pill-watch {
   width: 26px;
   height: 26px;
   padding: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  background: rgba(15, 23, 42, 0.68);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(4px);
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+
+.media-tr .pill-watch:not(.watch-btn),
+.media-tr .watch-btn.on {
+  background: rgba(15, 23, 42, 0.82);
+  color: #fbbf24;
+}
+
+.hide-btn:hover,
+.media-tr .watch-btn:hover {
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.hide-btn:hover {
+  color: #fff;
+}
+
+.media-tr .watch-btn:hover {
+  color: #fbbf24;
 }
 
 .media-badge {
