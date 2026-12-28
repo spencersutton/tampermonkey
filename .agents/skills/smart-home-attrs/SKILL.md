@@ -135,9 +135,14 @@ For each confirmed smart home device, add only the missing attributes:
 
 Choose the target key matching `Store.addManualAttr`:
 - **`(brand, model)`** when both are non-empty (using the resolved `brand` from
-  `all_lots_view`).
-- **`title`** when `model` is empty and all open lots with that title are the
-  same product.
+  `all_lots_view`). When `brand` or `model` is missing on a smart-device lot,
+  first try to determine the real `brand` and `model` from the description
+  (`Model #`, `SKU`, product code), sibling lots in `all_lots_view`, or
+  manufacturer specs, update the lot(s) via `UPDATE all_lots_view SET ...`
+  (which handles `brands` registration, `lot_details`, and `lots.seq`), and key
+  the attributes by `(brand, model)`.
+- **`title`** only when no verifiable model number exists and all open lots with
+  that title are the same product.
 - **`lot_id`** only for lot-specific or uncertain facts (such as
   `Matter = Unknown`).
 
