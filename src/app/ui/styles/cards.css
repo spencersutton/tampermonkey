@@ -1012,6 +1012,7 @@
   border-radius: 5px;
   border: 1px solid var(--line);
   background: transparent;
+  box-shadow: none;
   color: var(--muted);
 }
 

@@ -373,6 +373,7 @@ h3 {
 }
 
 .pill-watch {
+  justify-content: center;
   background: #fff;
   color: #d49a00;
   padding: 3px 5px;
