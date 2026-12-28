@@ -162,13 +162,10 @@
   top: 8px;
   left: 8px;
   display: flex;
+  align-items: center;
   gap: 4px;
   flex-wrap: wrap;
-  max-width: calc(100% - 76px);
-}
-
-.media-tl:empty {
-  display: none;
+  max-width: calc(100% - 46px);
 }
 
 .media-tr {
@@ -178,6 +175,10 @@
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.media-tr:empty {
+  display: none;
 }
 
 .hide-btn,

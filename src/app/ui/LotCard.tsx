@@ -260,11 +260,6 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
           </>
         )}
         <div class="media-tl">
-          <StandingBadge lot={lot} />
-          {isNew && <span class="pill pill-new">New</span>}
-        </div>
-        <div class="media-tr">
-          <WatchStar lot={lot} />
           <button
             type="button"
             class="icon-btn hide-btn"
@@ -289,6 +284,11 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
           >
             <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={15} />
           </button>
+          <StandingBadge lot={lot} />
+          {isNew && <span class="pill pill-new">New</span>}
+        </div>
+        <div class="media-tr">
+          <WatchStar lot={lot} />
         </div>
         {matched && (
           <span class="media-badge" title={`Filtered: ${matched}`}>
