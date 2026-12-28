@@ -15,6 +15,7 @@ export const KEYS = {
   lastFilter: 'tlxLastFilter', // last filter rule opened in the filters modal in this browser
   filterSort: 'tlxFilterSort', // last sort option selected in the filters modal / page in this browser
   titleLines: 'tlxTitleLines', // number – lines of a lot title shown in the grid before it's cut off; 0 = no limit
+  groupItems: 'tlxGroupItems', // boolean – combine identical items in the grid on compatible sorts
   recentSearches: 'tlxRecentSearches', // string[] – searches typed in this browser, most recent first
   alertsEnabled: 'tlxAlertsEnabled', // boolean – browser notifications for outbid / ending-soon lots (per browser)
 } as const;

@@ -179,9 +179,13 @@ test('groupGridRows groups same-item same-retail lots on grouped sorts and split
     }),
   ];
 
-  // Non-grouped sort keeps every row single.
+  // Non-grouped sort or disabled toggle keeps every row single.
   assert.equal(
     groupGridRows(rows, 'ending-soonest').every(e => e.kind === 'single'),
+    true,
+  );
+  assert.equal(
+    groupGridRows(rows, 'brand-model-asc', false).every(e => e.kind === 'single'),
     true,
   );
 

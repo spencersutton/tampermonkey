@@ -23,6 +23,7 @@ export const DEFAULTS = {
   [KEYS.lastFilter]: null as string | null,
   [KEYS.filterSort]: 'matches' as RuleSort,
   [KEYS.titleLines]: DEFAULT_TITLE_LINES,
+  [KEYS.groupItems]: true,
   [KEYS.recentSearches]: [] as string[],
   [KEYS.alertsEnabled]: false,
 };

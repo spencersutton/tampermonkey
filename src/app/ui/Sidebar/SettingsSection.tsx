@@ -15,6 +15,7 @@ import { NumberInput } from './NumberInput';
 export function SettingsSection() {
   const [minutes, setMinutes] = useSetting(KEYS.syncMinutes);
   const [titleLines, setTitleLines] = useSetting(KEYS.titleLines);
+  const [groupItems, setGroupItems] = useSetting(KEYS.groupItems);
   const [alertsEnabled] = useSetting(KEYS.alertsEnabled);
 
   return (
@@ -40,6 +41,18 @@ export function SettingsSection() {
           min={0}
           step={1}
         />
+        <label
+          class="switch-row"
+          title="Combine identical lots into one card on brand/model, item type, retail, and title sorts"
+        >
+          <span>Combine identical items</span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={groupItems}
+            onChange={e => setGroupItems(e.currentTarget.checked)}
+          />
+        </label>
         {notificationsSupported() && (
           <label
             class="switch-row"

@@ -112,8 +112,12 @@ export function sameItemListings(
  * lots with different retail prices (usually a site mismatch), keeps each group at the position of
  * its first appearance, and orders lots inside each group best-condition / cheapest first.
  */
-export function groupGridRows(rows: readonly Row[], sort: ViewState['sort']): GridEntry[] {
-  if (!isGroupedSort(sort)) {
+export function groupGridRows(
+  rows: readonly Row[],
+  sort: ViewState['sort'],
+  enabled = true,
+): GridEntry[] {
+  if (!enabled || !isGroupedSort(sort)) {
     return rows.map(row => ({ kind: 'single', row }));
   }
 

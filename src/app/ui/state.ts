@@ -558,7 +558,7 @@ export function rememberSearch(text: string) {
 
 export const shownRows = computed(() => gridView.value.rows.slice(0, page.value * PAGE_SIZE));
 export const gridEntries = computed(() =>
-  groupGridRows(gridView.value.rows, storedView.value.sort),
+  groupGridRows(gridView.value.rows, storedView.value.sort, getSetting(KEYS.groupItems)),
 );
 export const shownEntries = computed(() => gridEntries.value.slice(0, page.value * PAGE_SIZE));
 export const rowOf = (lot: Lot) =>
