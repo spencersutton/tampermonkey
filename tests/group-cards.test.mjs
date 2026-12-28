@@ -13,6 +13,7 @@ const { sameItemListings, isGroupedSort, pickGroupTitle, groupGridRows } = await
 const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
 const { toggleLotIdFilters } = await vite.ssrLoadModule('/src/shared/filters.ts');
 const { conditionTone, dealTone } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
+const { LocationText } = await vite.ssrLoadModule('/src/app/ui/LotInfo.tsx');
 
 const NOW = Date.UTC(2026, 6, 1, 12, 0, 0);
 const EX = {
@@ -237,4 +238,43 @@ test('conditionTone and dealTone classify lot conditions and retail ratios', () 
   assert.equal(dealTone(0.3), 'great');
   assert.equal(dealTone(0.45), 'ok');
   assert.equal(dealTone(0.8), 'high');
+});
+
+test('LocationText shows only the location name unless pickup-only', () => {
+  const textOf = vnode =>
+    Array.isArray(vnode.props.children) ? vnode.props.children.join('') : vnode.props.children;
+
+  const local = LocationText({
+    row: makeRow(lot(1, { location: { id: 1, name: 'Raleigh' } }), 'Raleigh', EX),
+  });
+  assert.equal(textOf(local), 'Raleigh');
+  assert.equal(local.props.title, undefined);
+
+  const transferable = LocationText({
+    row: makeRow(
+      lot(2, {
+        location: { id: 2, name: 'Anderson' },
+        is_transferable: true,
+        transfer_fee: 5,
+      }),
+      'Raleigh',
+      EX,
+    ),
+  });
+  assert.equal(textOf(transferable), 'Anderson');
+  assert.match(transferable.props.title, /Transfer.*\$5\.00/);
+
+  const pickupOnly = LocationText({
+    row: makeRow(
+      lot(3, {
+        location: { id: 2, name: 'Anderson' },
+        is_transferable: false,
+        transfer_fee: 5,
+      }),
+      'Raleigh',
+      EX,
+    ),
+  });
+  assert.equal(textOf(pickupOnly), 'Anderson only');
+  assert.match(pickupOnly.props.title, /Not transferable/);
 });

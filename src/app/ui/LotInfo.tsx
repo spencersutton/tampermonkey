@@ -24,7 +24,7 @@ export function StandingBadge({ lot }: { lot: Lot }) {
   return hasBidOn(lot) ? <span class="pill pill-bad">Outbid</span> : null;
 }
 
-/** Lot location, noting when it is pickup-only or needs a transfer. */
+/** Lot location, noting when it is pickup-only. */
 export function LocationText({ row }: { row: Row }) {
   const name = row.lot.location.name;
   if (row.pickupOnly) {
@@ -33,7 +33,7 @@ export function LocationText({ row }: { row: Row }) {
   if (row.transferFee) {
     return (
       <span title={`Transfer to your pickup location for ${format.money(row.transferFee)}`}>
-        {name} · transfer
+        {name}
       </span>
     );
   }
