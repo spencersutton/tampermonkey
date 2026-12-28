@@ -38,6 +38,7 @@ import { LoginLink } from './Auth';
 import { ClosedLots } from './ClosedLots';
 import { Icon } from './icons';
 import { LotCard } from './LotCard';
+import { LotGroupCard } from './LotGroupCard';
 import { StandingBadge, TimeLeft } from './LotInfo';
 import { Refinements } from './Refinements';
 import { SearchBox } from './SearchBox';
@@ -47,6 +48,7 @@ import {
   filteredOnly,
   filteredRuleId,
   goHome,
+  gridEntries,
   includeExcluded,
   openFiltered,
   modalActions,
@@ -58,11 +60,12 @@ import {
   pickupName,
   searchStats,
   setView,
+  shownEntries,
+  shownRows,
   sidebarOpen,
   storedView,
   totalNew,
   resetSearch,
-  shownRows,
 } from './state';
 import { Toasts } from './Toasts';
 import { observeEnd } from './viewport';
@@ -283,6 +286,7 @@ interface GridResetContext {
   includeExcluded: boolean;
   closed: string | null;
   loaded: boolean;
+  grouped: boolean;
 }
 
 const sameResetContext = (a: GridResetContext, b: GridResetContext) =>
@@ -291,7 +295,8 @@ const sameResetContext = (a: GridResetContext, b: GridResetContext) =>
   a.filteredRuleId === b.filteredRuleId &&
   a.includeExcluded === b.includeExcluded &&
   a.closed === b.closed &&
-  a.loaded === b.loaded;
+  a.loaded === b.loaded &&
+  a.grouped === b.grouped;
 
 function useClosingGridRows(
   gridRef: { current: HTMLDivElement | null },
@@ -380,7 +385,8 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
   const gridRef = useRef<HTMLDivElement>(null);
   const view = storedView.value;
   const result = gridView.value;
-  const visibleRows = shownRows.value;
+  const entries = gridEntries.value;
+  const visibleEntries = shownEntries.value;
   const curFiltered = filteredOnly.value;
   const titleLines = getSetting(KEYS.titleLines);
   const activeSaved = activeSavedSearch(view, curFiltered);
@@ -403,15 +409,56 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
     ? format.plural(result.excludedMatches, 'filtered lot')
     : '';
   const totalLots = result.rows.length;
-  const hasMore = visibleRows.length < totalLots;
-  const displayRows = useClosingGridRows(gridRef, visibleRows, now30, hasMore, {
-    view,
-    filteredOnly: curFiltered,
-    filteredRuleId: filteredRuleId.value,
-    includeExcluded: showingExcluded,
-    closed: closed.value,
-    loaded: loaded.value,
-  });
+  const hasGroups = entries.length < totalLots;
+  const hasMore = visibleEntries.length < entries.length;
+  const displayRows = useClosingGridRows(
+    gridRef,
+    hasGroups ? [] : shownRows.value,
+    now30,
+    hasMore,
+    {
+      view,
+      filteredOnly: curFiltered,
+      filteredRuleId: filteredRuleId.value,
+      includeExcluded: showingExcluded,
+      closed: closed.value,
+      loaded: loaded.value,
+      grouped: hasGroups,
+    },
+  );
+  let gridCards;
+  if (hasGroups) {
+    gridCards = visibleEntries.map((entry, index) =>
+      entry.kind === 'single' ? (
+        <LotCard
+          key={entry.row.lot.id}
+          row={entry.row}
+          isNew={isNew(entry.row.lot)}
+          deferred={index >= 24}
+        />
+      ) : (
+        <LotGroupCard
+          key={entry.key}
+          title={entry.title}
+          lead={entry.lead}
+          rows={entry.rows}
+          isNew={isNew}
+          deferred={index >= 24}
+        />
+      ),
+    );
+  } else {
+    gridCards = displayRows.map(({ row, closed: isClosed, fading }, index) => (
+      <LotCard
+        key={row.lot.id}
+        row={row}
+        isNew={isNew(row.lot)}
+        deferred={index >= 24}
+        closed={isClosed}
+        fading={fading}
+      />
+    ));
+  }
 
   // Kept mounted under the Won / Lost page so its scroll observers keep working.
   return (
@@ -433,6 +480,7 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
       <div class="results-line" ref={gridTop}>
         <span>
           {totalLots > 0 && format.plural(totalLots, 'lot')}
+          {hasGroups && <span class="muted"> ({format.plural(entries.length, 'item')})</span>}
           {totalLots === 0 &&
             loaded.value &&
             !progress.value &&
@@ -492,19 +540,10 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
 
       <div
         ref={gridRef}
-        class={`grid ${titleLines ? '' : 'full-titles'}`}
+        class={`grid ${titleLines ? '' : 'full-titles'} ${hasGroups ? 'grouped' : ''}`}
         style={titleLines ? { '--title-lines': titleLines } : undefined}
       >
-        {displayRows.map(({ row, closed: isClosed, fading }, index) => (
-          <LotCard
-            key={row.lot.id}
-            row={row}
-            isNew={isNew(row.lot)}
-            deferred={index >= 24}
-            closed={isClosed}
-            fading={fading}
-          />
-        ))}
+        {gridCards}
       </div>
 
       <div ref={observeEnd} />

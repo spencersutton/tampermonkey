@@ -7,7 +7,11 @@ import { createTestServer } from './vite.mjs';
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { sameItemListings } = await vite.ssrLoadModule('/src/app/logic/grouping.ts');
+const { sameItemListings, isGroupedSort, pickGroupTitle, groupGridRows } = await vite.ssrLoadModule(
+  '/src/app/logic/grouping.ts',
+);
+const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
+const { toggleLotIdFilters } = await vite.ssrLoadModule('/src/shared/filters.ts');
 
 const NOW = Date.UTC(2026, 6, 1, 12, 0, 0);
 const EX = {
@@ -90,4 +94,128 @@ test('sameItemListings includes bid-on lots, skips closed/hidden/"[x] lot" items
   );
   // "[x] lot" item types never group.
   assert.deepEqual(sameItemListings(items[4], items, 'Raleigh', ex, NOW), []);
+});
+
+test('isGroupedSort enables grouping only for sorts that cluster identical items', () => {
+  for (const sort of [
+    'brand-model-asc',
+    'item-type-asc',
+    'retail-desc',
+    'title-asc',
+    'title-desc',
+  ]) {
+    assert.equal(isGroupedSort(sort), true, sort);
+  }
+  for (const sort of [
+    'relevance',
+    'ending-soonest',
+    'newly-listed',
+    'total-asc',
+    'total-desc',
+    'retail-pct-asc',
+    'random',
+  ]) {
+    assert.equal(isGroupedSort(sort), false, sort);
+  }
+});
+
+test('pickGroupTitle prefers Title Case, then uppercase letters, then longest title', () => {
+  assert.equal(
+    pickGroupTitle([
+      'cold water electric pressure washer',
+      'Cold Water Electric Pressure Washer',
+      'COLD WATER ELECTRIC PRESSURE WASHER',
+    ]),
+    'Cold Water Electric Pressure Washer',
+  );
+  assert.equal(pickGroupTitle(['dewalt 20v', 'DEWALT 20V']), 'DEWALT 20V');
+  assert.equal(
+    pickGroupTitle(['Cordless Drill', 'Cordless Drill Kit (Qty 2)']),
+    'Cordless Drill Kit',
+  );
+});
+
+test('groupGridRows groups same-item same-retail lots on grouped sorts and splits mismatched retail', () => {
+  const row = (id, fields = {}) => makeRow(lot(id, fields), 'Raleigh', EX);
+  const rows = [
+    row(1, {
+      title: 'cold water electric pressure washer',
+      groupId: 10,
+      estimated_retail_price: 200,
+      condition: { value: 3, display_name: 'Used' },
+      current_price: 20,
+    }),
+    row(2, {
+      title: 'Standalone Hammer',
+      groupId: 20,
+      estimated_retail_price: 25,
+    }),
+    row(3, {
+      title: 'Cold Water Electric Pressure Washer',
+      groupId: 10,
+      estimated_retail_price: 200,
+      condition: { value: 1, display_name: 'New' },
+      current_price: 50,
+    }),
+    row(4, {
+      title: 'Cold Water Electric Pressure Washer',
+      groupId: 10,
+      estimated_retail_price: 350,
+      condition: { value: 1, display_name: 'New' },
+      current_price: 60,
+    }),
+    row(5, {
+      title: 'Tool bundle A',
+      itemType: 'tool lot',
+      groupId: 30,
+      estimated_retail_price: 50,
+    }),
+    row(6, {
+      title: 'Tool bundle B',
+      itemType: 'tool lot',
+      groupId: 30,
+      estimated_retail_price: 50,
+    }),
+  ];
+
+  // Non-grouped sort keeps every row single.
+  assert.equal(
+    groupGridRows(rows, 'ending-soonest').every(e => e.kind === 'single'),
+    true,
+  );
+
+  // Grouped sort merges lots 1 & 3 at lot 1's slot, separates lot 4 (different retail), and skips "[x] lot".
+  const entries = groupGridRows(rows, 'brand-model-asc');
+  assert.equal(entries.length, 5);
+  assert.equal(entries[0].kind, 'group');
+  assert.equal(entries[0].title, 'Cold Water Electric Pressure Washer');
+  assert.equal(entries[0].lead.lot.id, 3);
+  assert.deepEqual(
+    entries[0].rows.map(r => r.lot.id),
+    [3, 1],
+  );
+  assert.equal(entries[1].kind, 'single');
+  assert.equal(entries[1].row.lot.id, 2);
+  assert.equal(entries[2].kind, 'single');
+  assert.equal(entries[2].row.lot.id, 4);
+  assert.equal(entries[3].kind, 'single');
+  assert.equal(entries[4].kind, 'single');
+});
+
+test('toggleLotIdFilters hides all unhidden lots in a group, and unhides all when all are hidden', () => {
+  const initial = [
+    { id: 'lot:1', lotId: 1 },
+    { id: 'keep', title: 'foo' },
+  ];
+  const hiddenAll = toggleLotIdFilters(initial, [1, 2, 3], 1000);
+  assert.deepEqual(
+    hiddenAll.map(r => r.id),
+    ['lot:1', 'keep', 'lot:2', 'lot:3'],
+  );
+
+  const unhiddenAll = toggleLotIdFilters(hiddenAll, [1, 2, 3], 2000);
+  assert.deepEqual(
+    unhiddenAll.map(r => r.id),
+    ['keep'],
+  );
 });

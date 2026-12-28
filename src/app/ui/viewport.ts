@@ -1,15 +1,28 @@
 import { effect, signal } from '@preact/signals';
 
 import { ms } from '../../shared/time';
-import { gridView, onScreen, page, PAGE_SIZE } from './state';
+import { gridEntries, onScreen, page, PAGE_SIZE } from './state';
 
 /** How long scrolling must settle before the on-screen lots are published. */
 const PUBLISH_DEBOUNCE = Duration.from({ milliseconds: 150 });
 
-const nearby = new Set<number>();
+const nearby = new Map<Element, number[]>();
 const visibility = new WeakMap<Element, (entry: IntersectionObserverEntry) => void>();
 let cards: IntersectionObserver | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
+
+function lotIdsOf(element: Element): number[] {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const { lot, lots } = (element as HTMLElement).dataset;
+  if (lots) {
+    return lots
+      .split(',')
+      .map(Number)
+      .filter(id => Number.isFinite(id));
+  }
+  const id = Number(lot);
+  return Number.isFinite(id) ? [id] : [];
+}
 
 export function observeLot(
   element: HTMLElement | null,
@@ -26,12 +39,10 @@ export function observeLot(
           continue;
         }
         notify(entry);
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const id = Number((entry.target as HTMLElement).dataset['lot']);
         if (entry.isIntersecting) {
-          nearby.add(id);
+          nearby.set(entry.target, lotIdsOf(entry.target));
         } else {
-          nearby.delete(id);
+          nearby.delete(entry.target);
         }
       }
       publish();
@@ -43,7 +54,7 @@ export function observeLot(
   return () => {
     visibility.delete(element);
     cards!.unobserve(element);
-    nearby.delete(Number(element.dataset['lot']));
+    nearby.delete(element);
     publish();
   };
 }
@@ -51,7 +62,13 @@ export function observeLot(
 function publish() {
   clearTimeout(timer);
   timer = setTimeout(() => {
-    onScreen.value = nearby
+    const ids = new Set<number>();
+    for (const list of nearby.values()) {
+      for (const id of list) {
+        ids.add(id);
+      }
+    }
+    onScreen.value = ids
       .values()
       .toArray()
       .toSorted((first, second) => first - second);
@@ -74,7 +91,7 @@ export function observeEnd(element: HTMLElement | null) {
   endObserver.observe(element);
   const dispose = effect(() => {
     const current = page.value;
-    if (!nearEnd.value || current * PAGE_SIZE >= gridView.value.rows.length) {
+    if (!nearEnd.value || current * PAGE_SIZE >= gridEntries.value.length) {
       return;
     }
     const frame = requestAnimationFrame(() => {

@@ -10,6 +10,7 @@ import {
   removeBrandFilter,
   removeItemTypeFilter,
   toggleLotIdFilter,
+  toggleLotIdFilters,
 } from '../../shared/filters';
 import { KEYS } from '../../shared/keys';
 import { isLotOpen, SOFT_CLOSE_GRACE_MS } from '../../shared/lot';
@@ -26,6 +27,7 @@ import {
 } from '../logic/catalog';
 import { pinnedAttrsForCategories, siteCategoryLabels } from '../logic/categoryTree';
 import { allAttrFacets, computeFacets, contextualFacets } from '../logic/facets';
+import { groupGridRows } from '../logic/grouping';
 import type { ClosedSection } from '../logic/history';
 import { buildLotFilterIndex, makeRow, type Row } from '../logic/rows';
 import { savedSearchStats } from '../logic/savedSearches';
@@ -145,6 +147,16 @@ export function isLotHidden(lotId: number): boolean {
 
 export function toggleHide(lot: Lot) {
   setSetting(KEYS.filters, toggleLotIdFilter(getSetting(KEYS.filters), lot.id));
+}
+
+export function toggleHideAll(groupLots: readonly Lot[]) {
+  setSetting(
+    KEYS.filters,
+    toggleLotIdFilters(
+      getSetting(KEYS.filters),
+      groupLots.map(lot => lot.id),
+    ),
+  );
 }
 
 // Modal state and actions
@@ -545,6 +557,10 @@ export function rememberSearch(text: string) {
 }
 
 export const shownRows = computed(() => gridView.value.rows.slice(0, page.value * PAGE_SIZE));
+export const gridEntries = computed(() =>
+  groupGridRows(gridView.value.rows, storedView.value.sort),
+);
+export const shownEntries = computed(() => gridEntries.value.slice(0, page.value * PAGE_SIZE));
 export const rowOf = (lot: Lot) =>
   makeRow(lot, pickupName.value, exclusionRules.value, searchDetails.value);
 

@@ -38,7 +38,7 @@ import {
 import { observeLot } from './viewport';
 
 /** Watchlist toggle on the card image; hidden once you've bid, like the site. */
-function WatchStar({ lot }: { lot: Lot }) {
+export function WatchStar({ lot }: { lot: Lot }) {
   const pending = watchPending(lot.id);
   if (hasBidOn(lot)) {
     return null;
@@ -69,7 +69,7 @@ function WatchStar({ lot }: { lot: Lot }) {
   );
 }
 
-function addConditionFilter(value: number) {
+export function addConditionFilter(value: number) {
   const { conditions } = storedView.peek();
   if (!conditions.includes(value)) {
     setView({ conditions: [...conditions, value] });
@@ -336,7 +336,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
 });
 
 /** Multi-unit quantity badge on the card image; hidden for single-unit or unknown quantities. */
-function CardQuantity({ lot }: { lot: Lot }) {
+export function CardQuantity({ lot }: { lot: Lot }) {
   const qty = lotQuantities.value.has(lot.id) ? lotQuantities.value.get(lot.id) : lot.quantity;
   if (qty == null || qty <= 1) {
     return null;
@@ -349,7 +349,7 @@ function CardQuantity({ lot }: { lot: Lot }) {
 }
 
 /** The card's bid button: next-increment bid, raise max, or a disabled/login state. */
-function CardBidButton({ row }: { row: Row }) {
+export function CardBidButton({ row }: { row: Row }) {
   const { lot } = row;
   const pending = bidPending(lot.id);
   const authed = isAuthenticated();

@@ -1095,6 +1095,33 @@ export function toggleLotIdFilter(
   return [...rules, { id: lotIdRuleId(lotId), lotId, createdAt: Math.trunc(now) }];
 }
 
+/**
+ * Toggle pure `lotId` rules for a group of lots in one update: unhides all of them if every lot is
+ * already hidden, otherwise hides every lot in `lotIds` that isn't hidden yet.
+ */
+export function toggleLotIdFilters(
+  rules: readonly FilterRule[],
+  lotIds: readonly number[],
+  now = Date.now(),
+): FilterRule[] {
+  const uniqueIds = lotIds.toUnique();
+  if (!uniqueIds.length) {
+    return [...rules];
+  }
+  const idSet = new Set(uniqueIds);
+  if (uniqueIds.every(id => hasLotIdFilter(rules, id))) {
+    return rules.filter(r => !(isPureLotIdRule(r) && r.lotId != null && idSet.has(r.lotId)));
+  }
+  const createdAt = Math.trunc(now);
+  const added: FilterRule[] = [];
+  for (const lotId of uniqueIds) {
+    if (!hasLotIdFilter(rules, lotId)) {
+      added.push({ id: lotIdRuleId(lotId), lotId, createdAt });
+    }
+  }
+  return added.length ? [...rules, ...added] : [...rules];
+}
+
 /** Whether `rules` has a pure `itemType` rule matching `type` (case-insensitive). */
 export function hasItemTypeFilter(rules: readonly FilterRule[], type: string): boolean {
   const key = normFilterValue(type);

@@ -1,9 +1,54 @@
-// Same-item listings for the lot detail popup.
+// Same-item listings for the lot detail popup and catalog grid grouping.
 
+import * as format from '../../shared/format';
 import { isLotItemType } from '../../shared/itemtype';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { makeRow, type Exclusions, type Row } from './rows';
+import type { ViewState } from './viewState';
+
+/** Sort modes that naturally place identical items next to each other. */
+export const GROUPED_SORTS: ReadonlySet<ViewState['sort']> = new Set([
+  'brand-model-asc',
+  'item-type-asc',
+  'retail-desc',
+  'title-asc',
+  'title-desc',
+]);
+
+export const isGroupedSort = (sort: ViewState['sort']): boolean => GROUPED_SORTS.has(sort);
+
+export type GridEntry =
+  | { kind: 'single'; row: Row }
+  | { kind: 'group'; key: string; title: string; lead: Row; rows: Row[] };
+
+const TITLE_CASE_WORD = /\b[A-Z][a-z]/g;
+const UPPERCASE_LETTER = /[A-Z]/g;
+
+/**
+ * Pick the cleanest display title from a group of identical items: prefers Title Case words, then
+ * total uppercase letters, then longest title.
+ */
+export function pickGroupTitle(titles: readonly string[]): string {
+  let best = '';
+  let bestTitleWords = -1;
+  let bestUpper = -1;
+  for (const raw of titles) {
+    const clean = format.lotTitle(raw).trim();
+    const titleWords = clean.match(TITLE_CASE_WORD)?.length ?? 0;
+    const upper = clean.match(UPPERCASE_LETTER)?.length ?? 0;
+    if (
+      titleWords > bestTitleWords ||
+      (titleWords === bestTitleWords && upper > bestUpper) ||
+      (titleWords === bestTitleWords && upper === bestUpper && clean.length > best.length)
+    ) {
+      best = clean;
+      bestTitleWords = titleWords;
+      bestUpper = upper;
+    }
+  }
+  return best;
+}
 
 /**
  * Cheapest total cost first (so a transfer fee counts against a lot at another location); ties go
@@ -60,4 +105,54 @@ export function sameItemListings(
     return [];
   }
   return group.toSorted(byConditionThenCost);
+}
+
+/**
+ * Group identical items in the catalog grid for sorts that naturally cluster them together. Splits
+ * lots with different retail prices (usually a site mismatch), keeps each group at the position of
+ * its first appearance, and orders lots inside each group best-condition / cheapest first.
+ */
+export function groupGridRows(rows: readonly Row[], sort: ViewState['sort']): GridEntry[] {
+  if (!isGroupedSort(sort)) {
+    return rows.map(row => ({ kind: 'single', row }));
+  }
+
+  const buckets = new Map<string, Row[]>();
+  const order: Array<{ kind: 'single'; row: Row } | { kind: 'bucket'; key: string }> = [];
+
+  for (const row of rows) {
+    const { lot } = row;
+    if (lot.groupId == null || isLotItemType(lot.itemType)) {
+      order.push({ kind: 'single', row });
+      continue;
+    }
+    const retailCents = Math.round(lot.estimated_retail_price * 100);
+    const key = `${lot.groupId}:${retailCents}`;
+    const bucket = buckets.get(key);
+    if (bucket) {
+      bucket.push(row);
+    } else {
+      buckets.set(key, [row]);
+      order.push({ kind: 'bucket', key });
+    }
+  }
+
+  return order.map(slot => {
+    if (slot.kind === 'single') {
+      return slot;
+    }
+    const bucket = buckets.get(slot.key)!;
+    if (bucket.length < 2) {
+      return { kind: 'single', row: bucket[0]! };
+    }
+    const sorted = bucket.toSorted(byConditionThenCost);
+    const lead = sorted[0]!;
+    return {
+      kind: 'group',
+      key: `g:${slot.key}`,
+      title: pickGroupTitle(sorted.map(r => r.lot.title)),
+      lead,
+      rows: sorted,
+    };
+  });
 }
