@@ -482,7 +482,7 @@ test('cleanDescription strips Quantity, Lot Number, Brand, and Model lines and t
   );
 });
 
-test('My lots views keep rule matches (including id= hides) visible when removeFiltered is on', () => {
+test('My lots views exclude rule matches (including id= hides) when removeFiltered is on', () => {
   applySetting(KEYS.filters, [
     { id: 'type:rake', itemType: 'rake' },
     { id: 'lot:2', lotId: 2 },
@@ -523,17 +523,20 @@ test('My lots views keep rule matches (including id= hides) visible when removeF
   ]);
 
   const cases = [
-    { mine: 'leading', all: [1, 2] },
-    { mine: 'outbid', all: [3, 4] },
-    { mine: 'watch', all: [5, 6] },
-    { mine: 'bid', all: [1, 2, 3, 4] },
-    { mine: 'tracked', all: [1, 2, 3, 4, 5, 6] },
+    { mine: 'leading', visible: [1], all: [1, 2], excluded: 1 },
+    { mine: 'outbid', visible: [3], all: [3, 4], excluded: 1 },
+    { mine: 'watch', visible: [5], all: [5, 6], excluded: 1 },
+    { mine: 'bid', visible: [1, 3], all: [1, 2, 3, 4], excluded: 2 },
+    { mine: 'tracked', visible: [1, 3, 5], all: [1, 2, 3, 4, 5, 6], excluded: 3 },
   ];
 
-  for (const { mine, all } of cases) {
+  for (const { mine, visible, all, excluded } of cases) {
     setView({ mine });
-    assert.deepEqual(ids().toSorted(), all, `${mine} keeps tracked lots visible`);
-    assert.equal(gridView.value.excludedMatches, 0);
+    assert.deepEqual(ids().toSorted(), visible, `${mine} excludes matched lots`);
+    assert.equal(gridView.value.excludedMatches, excluded, `${mine} counts excluded matches`);
+    includeExcluded.value = true;
+    assert.deepEqual(ids().toSorted(), all, `${mine} shows excluded lots when toggled`);
+    assert.equal(gridView.value.excludedMatches, excluded);
   }
 });
 

@@ -170,10 +170,10 @@ committing.
   `Refinements.tsx`; keep both bound to `sidebarFacets` and `view.brands`.
   Brand rating is a separate facet: `view.brandRatings` uses 0 for unrated
   or missing brands; `searchDetails` supplies the same ratings as the pills.
-- In `computeView`, `view.mine` and `filteredOnly` bypass automatic
-  `removeFiltered` exclusions; when active view filters drop matched lots under
-  `removeFiltered`, `excludedMatches` counts them for the inline Show/Hide
-  toggle.
+- In `computeView`, only `filteredOnly` bypasses automatic `removeFiltered`
+  exclusions (all catalog views including `view.mine` apply them identically);
+  when active view filters drop matched lots under `removeFiltered`,
+  `excludedMatches` counts them for the inline Show/Hide toggle.
 - Catalog `page` is cumulative (60 cards per page). Keep offscreen cards as
   measured `article[data-lot]` / `article[data-lots]` placeholders for scroll
   anchoring. `viewport.ts` drives rendering and live subscriptions from one

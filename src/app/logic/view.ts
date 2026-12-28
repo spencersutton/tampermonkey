@@ -56,8 +56,7 @@ export function computeView(
   const hasFilters = activeFilterCount(view) > 0;
   const hasScope = hasFilters || filteredOnly;
   const showExcluded = includeExcluded && hasScope;
-  const isExcluded = (row: Row) =>
-    !filteredOnly && !view.mine && Boolean(row.matched) && ex.removeFiltered;
+  const isExcluded = (row: Row) => !filteredOnly && Boolean(row.matched) && ex.removeFiltered;
 
   // Evaluate all exclusion rules once via the memoized inverted index + cached evaluation.
   let firstMatch: readonly (FilterRule | null)[] = [];
