@@ -140,7 +140,7 @@ export const LotGroupCard = memo(function LotGroupCard({
             <Highlight text={title} />
           </a>
           <div class="card-chips">
-            <ItemTypeActions lot={leadLot} />
+            <ItemTypeActions lot={leadLot} popover />
             <span class="card-category">
               <button
                 type="button"

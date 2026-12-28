@@ -303,7 +303,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
           <Highlight text={title} />
         </a>
         <div class="card-chips">
-          <ItemTypeActions lot={lot} editable={false} />
+          <ItemTypeActions lot={lot} popover />
           <span class="card-category">
             <button
               ref={categoryDisplay.ref}

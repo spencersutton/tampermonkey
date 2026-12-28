@@ -9,7 +9,6 @@ import { lots } from '../server/catalog';
 import { setItemType } from '../server/source';
 import { toast } from '../server/toast';
 import { Dialog } from './Dialog';
-import { hasModifierKey } from './dom';
 import { Icon } from './icons';
 import {
   isItemTypeHidden,
@@ -23,14 +22,14 @@ import {
 export function ItemTypeActions({
   lot,
   onHide,
-  editable = true,
+  popover = false,
 }: {
   lot: Lot;
   onHide?: ((temporary: boolean) => void) | undefined;
-  editable?: boolean | undefined;
+  popover?: boolean | undefined;
 }) {
   const type = lot.itemType;
-  if (!type && !editable) {
+  if (!type && popover) {
     return null;
   }
   const hidden = Boolean(type && isItemTypeHidden(type));
@@ -39,13 +38,74 @@ export function ItemTypeActions({
     if (hidden) {
       hideTitle = onHide ? `Unhide item type: ${type} (x)` : `Unhide item type: ${type}`;
     } else {
-      hideTitle = onHide
-        ? `Hide item type: ${type} (x; Shift+X for this search only)`
-        : `Hide item type: ${type} (hold modifier key for this search only)`;
+      hideTitle = onHide ? `Hide item type: ${type} (x)` : `Hide item type: ${type}`;
     }
   }
+  const typeActions = type ? (
+    <>
+      <button
+        type="button"
+        class="icon-btn item-type-hide"
+        title={hideTitle}
+        aria-label={hidden ? `Unhide item type: ${type}` : `Hide item type: ${type}`}
+        aria-keyshortcuts={onHide ? 'x' : undefined}
+        onClick={(e?: MouseEvent) => {
+          if (onHide) {
+            onHide(false);
+          } else {
+            toggleHideItemType(type, e?.currentTarget, false);
+          }
+        }}
+      >
+        <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={14} />
+      </button>
+      {!hidden && (
+        <button
+          type="button"
+          class="icon-btn item-type-hide-view"
+          title={
+            onHide
+              ? `Hide for this view only: ${type} (Shift+X)`
+              : `Hide for this view only: ${type}`
+          }
+          aria-label={`Hide item type for this view only: ${type}`}
+          aria-keyshortcuts={onHide ? 'Shift+X' : undefined}
+          onClick={(e?: MouseEvent) => {
+            if (onHide) {
+              onHide(true);
+            } else {
+              toggleHideItemType(type, e?.currentTarget, true);
+            }
+          }}
+        >
+          <Icon name="filterOff" size={14} />
+        </button>
+      )}
+      <button
+        type="button"
+        class="icon-btn item-type-edit"
+        title={`Make a category of this item type${onHide ? ' (c)' : ''}`}
+        aria-keyshortcuts={onHide ? 'c' : undefined}
+        aria-label="Make a category of this item type"
+        onClick={() => modalActions.addType(lot)}
+      >
+        <Icon name="add" size={14} />
+      </button>
+      <button
+        type="button"
+        class="icon-btn item-type-edit"
+        title={`Change item type${onHide ? ' (t)' : ''}`}
+        aria-keyshortcuts={onHide ? 't' : undefined}
+        aria-label="Change item type"
+        onClick={() => modalActions.editType(lot)}
+      >
+        <Icon name="edit" size={14} />
+      </button>
+    </>
+  ) : null;
+
   return (
-    <div class="item-type-row">
+    <div class={popover ? 'item-type-row item-type-has-popover' : 'item-type-row'}>
       {type && (
         <>
           <button
@@ -64,47 +124,25 @@ export function ItemTypeActions({
           >
             <span>{type}</span>
           </button>
-          <button
-            type="button"
-            class="icon-btn item-type-hide"
-            title={hideTitle}
-            aria-label={hidden ? `Unhide item type: ${type}` : `Hide item type: ${type}`}
-            aria-keyshortcuts={onHide ? 'x Shift+X' : undefined}
-            onClick={(e?: MouseEvent) => {
-              const temporary = Boolean(e && hasModifierKey(e));
-              if (onHide) {
-                onHide(temporary);
-              } else {
-                toggleHideItemType(type, e?.currentTarget, temporary);
-              }
-            }}
-          >
-            <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={14} />
-          </button>
-          {editable && (
-            <button
-              type="button"
-              class="icon-btn item-type-edit"
-              title={`Make a category of this item type${onHide ? ' (c)' : ''}`}
-              aria-keyshortcuts={onHide ? 'c' : undefined}
-              aria-label="Make a category of this item type"
-              onClick={() => modalActions.addType(lot)}
-            >
-              <Icon name="add" size={14} />
-            </button>
+          {popover ? (
+            <div class="item-type-popover" role="toolbar" aria-label={`Actions for ${type}`}>
+              {typeActions}
+            </div>
+          ) : (
+            typeActions
           )}
         </>
       )}
-      {editable && (
+      {!type && (
         <button
           type="button"
           class="icon-btn item-type-edit"
-          title={lot.itemType ? 'Change item type' : 'Set item type'}
-          aria-label={lot.itemType ? 'Change item type' : 'Set item type'}
+          title="Set item type"
+          aria-label="Set item type"
           onClick={() => modalActions.editType(lot)}
         >
           <Icon name="edit" size={14} />
-          {!lot.itemType && <span>Set item type</span>}
+          <span>Set item type</span>
         </button>
       )}
     </div>

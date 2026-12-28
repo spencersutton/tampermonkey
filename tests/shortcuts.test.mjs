@@ -448,7 +448,13 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
     n => n.type === 'button' && n.props?.['aria-label'] === 'Hide item type: drill',
   );
   assert.ok(hideTypeBtn);
-  assert.equal(hideTypeBtn.props['aria-keyshortcuts'], 'x Shift+X');
+  assert.equal(hideTypeBtn.props['aria-keyshortcuts'], 'x');
+  const hideViewBtn = nodes(itemTypeTree).find(
+    n =>
+      n.type === 'button' && n.props?.['aria-label'] === 'Hide item type for this view only: drill',
+  );
+  assert.ok(hideViewBtn);
+  assert.equal(hideViewBtn.props['aria-keyshortcuts'], 'Shift+X');
   hideTypeBtn.props.onClick();
   assert.deepEqual(
     getSetting(KEYS.filters).map(r => r.itemType),
@@ -511,10 +517,10 @@ test('lot popup shortcuts navigate lots, hide, edit item type, and open on site'
   assert.deepEqual(getSetting(KEYS.view)?.excludedTypes, ['drill']);
   assert.deepEqual(nextAfterType, [2, 2, 2]);
 
-  // Holding Shift on the Hide item type button excludes from the current view only and advances.
+  // Clicking the Hide for this view only button excludes from the current view only and advances.
   applySetting(KEYS.filters, []);
   applySetting(KEYS.view, null);
-  hideTypeBtn.props.onClick({ shiftKey: true });
+  hideViewBtn.props.onClick();
   assert.deepEqual(getSetting(KEYS.filters), []);
   assert.deepEqual(getSetting(KEYS.view)?.excludedTypes, ['drill']);
   assert.deepEqual(nextAfterType, [2, 2, 2, 2]);

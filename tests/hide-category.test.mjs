@@ -138,15 +138,19 @@ test('clicking the lot popup category shows only that category, clears other fil
   assert.equal(openId.value, null);
 });
 
-test('the card hide item type button adds a pure itemType rule by default and uses temporary view exclusion with a modifier key', async () => {
+test('item type hide and hide-for-view buttons manage permanent rules and temporary view exclusions separately', async () => {
   const { ItemTypeActions } = await vite.ssrLoadModule('/src/app/ui/ItemType.tsx');
   const itemTree = ItemTypeActions({ lot: fixtures[1] });
   const hideBtn = nodes(itemTree).find(n => n.props?.class === 'icon-btn item-type-hide');
+  const hideViewBtn = nodes(itemTree).find(n => n.props?.class === 'icon-btn item-type-hide-view');
   assert.ok(hideBtn);
+  assert.ok(hideViewBtn);
   assert.equal(hideBtn.props['aria-label'], 'Hide item type: drill');
   assert.match(hideBtn.props.title, /^Hide item type: drill/);
+  assert.equal(hideViewBtn.props['aria-label'], 'Hide item type for this view only: drill');
+  assert.match(hideViewBtn.props.title, /^Hide for this view only: drill/);
 
-  // Plain click adds a pure itemType filter rule (not view.excludedTypes).
+  // Hide button adds a pure itemType filter rule (not view.excludedTypes).
   page.value = 3;
   hideBtn.props.onClick();
   assert.deepEqual(
@@ -157,9 +161,13 @@ test('the card hide item type button adds a pure itemType rule by default and us
   assert.equal(page.value, 3, 'keeps loaded cards so the grid does not jump');
   assert.equal(activeFilterCount(storedView.value), 0);
 
-  // Clicking the button again when already hidden toggles it back to visible.
+  // When already hidden, the hide button switches to Unhide and hide-for-view is omitted.
   const hiddenItemTree = ItemTypeActions({ lot: fixtures[1] });
   const unhideBtn = nodes(hiddenItemTree).find(n => n.props?.class === 'icon-btn item-type-hide');
+  assert.equal(
+    nodes(hiddenItemTree).find(n => n.props?.class === 'icon-btn item-type-hide-view'),
+    undefined,
+  );
   assert.equal(unhideBtn.props['aria-label'], 'Unhide item type: drill');
   assert.match(unhideBtn.props.title, /^Unhide item type: drill/);
   unhideBtn.props.onClick();
@@ -173,20 +181,21 @@ test('the card hide item type button adds a pure itemType rule by default and us
     ['drill'],
   );
 
-  // Modifier-key click adds to temporary search-scope excludedTypes instead of filters,
-  // and clicking again restores it to visible.
+  // Separate hide-for-view button adds to temporary view-scoped excludedTypes instead of filters,
+  // and clicking Unhide restores it to visible.
   applySetting(KEYS.filters, []);
-  for (const mod of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
-    applySetting(KEYS.view, DEFAULT_VIEW);
-    hideBtn.props.onClick(mod);
-    assert.deepEqual(storedView.value.excludedTypes, ['drill']);
-    assert.deepEqual(getSetting(KEYS.filters), []);
-    assert.equal(activeFilterCount(storedView.value), 1);
-    hideBtn.props.onClick();
-    assert.deepEqual(storedView.value.excludedTypes, []);
-    assert.equal(activeFilterCount(storedView.value), 0);
-  }
-  hideBtn.props.onClick({ shiftKey: true });
+  applySetting(KEYS.view, DEFAULT_VIEW);
+  hideViewBtn.props.onClick();
+  assert.deepEqual(storedView.value.excludedTypes, ['drill']);
+  assert.deepEqual(getSetting(KEYS.filters), []);
+  assert.equal(activeFilterCount(storedView.value), 1);
+  const viewHiddenTree = ItemTypeActions({ lot: fixtures[1] });
+  nodes(viewHiddenTree)
+    .find(n => n.props?.class === 'icon-btn item-type-hide')
+    .props.onClick();
+  assert.deepEqual(storedView.value.excludedTypes, []);
+  assert.equal(activeFilterCount(storedView.value), 0);
+  hideViewBtn.props.onClick();
 
   // Temporary hide is idempotent; URLs round-trip excludeType.
   hideItemType('DRILL', null, true);
@@ -218,7 +227,7 @@ test('elidedCategoryLabels and fitCategoryLabel drop leading levels only when th
   assert.equal(fitCategoryLabel('Tools', 20, measure), 'Tools');
 });
 
-test('LotCard omits the add-category and edit item-type buttons while keeping them in ItemTypeActions by default', async () => {
+test('LotCard puts hide, hide-for-view, add-category, and edit buttons in a hover popover while ItemTypeActions keeps them inline by default', async () => {
   const { ItemTypeActions } = await vite.ssrLoadModule('/src/app/ui/ItemType.tsx');
   const { CardReviewBadge } = await vite.ssrLoadModule('/src/app/ui/ReviewScore.tsx');
   const cardTree = renderCard(fixtures[1]);
@@ -231,12 +240,34 @@ test('LotCard omits the add-category and edit item-type buttons while keeping th
   );
   assert.ok(nodes(cardTree).some(n => n.type === CardReviewBadge));
   const cardTyped = nodes(cardTree).find(n => n.type === ItemTypeActions);
-  assert.equal(cardTyped.props.editable, false);
+  assert.equal(cardTyped.props.popover, true);
   const cardTypedTree = cardTyped.type(cardTyped.props);
-  const cardTypedButtons = nodes(cardTypedTree).filter(n => n.type === 'button');
+  assert.equal(cardTypedTree.props.class, 'item-type-row item-type-has-popover');
+  const popover = nodes(cardTypedTree).find(n => n.props?.class === 'item-type-popover');
+  assert.ok(popover);
   assert.deepEqual(
-    cardTypedButtons.map(b => b.props.class),
-    ['item-type', 'icon-btn item-type-hide'],
+    nodes(popover)
+      .filter(n => n.type === 'button')
+      .map(b => b.props.class),
+    [
+      'icon-btn item-type-hide',
+      'icon-btn item-type-hide-view',
+      'icon-btn item-type-edit',
+      'icon-btn item-type-edit',
+    ],
+  );
+  // Only the item-type chip itself sits outside the popover.
+  assert.deepEqual(
+    nodes(cardTypedTree)
+      .filter(n => n.type === 'button')
+      .map(b => b.props.class),
+    [
+      'item-type',
+      'icon-btn item-type-hide',
+      'icon-btn item-type-hide-view',
+      'icon-btn item-type-edit',
+      'icon-btn item-type-edit',
+    ],
   );
 
   const untypedLot = fixture(4, 'tools', 'Tools', null);
@@ -244,12 +275,21 @@ test('LotCard omits the add-category and edit item-type buttons while keeping th
   const cardUntyped = nodes(renderCard(untypedLot)).find(n => n.type === ItemTypeActions);
   assert.equal(cardUntyped.type(cardUntyped.props), null);
 
-  const modalTypedButtons = nodes(ItemTypeActions({ lot: fixtures[1] })).filter(
-    n => n.type === 'button',
-  );
+  const modalTypedTree = ItemTypeActions({ lot: fixtures[1] });
   assert.equal(
-    modalTypedButtons.filter(b => b.props.class === 'icon-btn item-type-edit').length,
-    2,
+    nodes(modalTypedTree).find(n => n.props?.class === 'item-type-popover'),
+    undefined,
+  );
+  const modalTypedButtons = nodes(modalTypedTree).filter(n => n.type === 'button');
+  assert.deepEqual(
+    modalTypedButtons.map(b => b.props.class),
+    [
+      'item-type',
+      'icon-btn item-type-hide',
+      'icon-btn item-type-hide-view',
+      'icon-btn item-type-edit',
+      'icon-btn item-type-edit',
+    ],
   );
 });
 
