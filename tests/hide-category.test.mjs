@@ -233,6 +233,9 @@ test('LotCard puts hide, hide-for-view, add-category, and edit buttons in a hove
   const cardTree = renderCard(fixtures[1]);
   const chips = nodes(cardTree).find(n => n.props?.class === 'card-chips');
   assert.ok(nodes(chips).some(n => n.type === ItemTypeActions));
+  const chipChildren = chips.props.children;
+  assert.equal(chipChildren[0].props?.class, 'card-category');
+  assert.equal(chipChildren[1].type, ItemTypeActions);
   assert.equal(
     nodes(chips).some(n => n.type === CardReviewBadge),
     false,

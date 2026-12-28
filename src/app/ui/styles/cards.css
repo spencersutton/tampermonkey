@@ -456,12 +456,12 @@
   overflow-wrap: anywhere;
 }
 
-/* Item type + category taxonomy row */
+/* Category + item type taxonomy stack */
 .card-chips {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   font-size: 11.5px;
 }
 

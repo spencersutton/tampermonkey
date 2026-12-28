@@ -303,7 +303,6 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
           <Highlight text={title} />
         </a>
         <div class="card-chips">
-          <ItemTypeActions lot={lot} popover />
           <span class="card-category">
             <button
               ref={categoryDisplay.ref}
@@ -318,6 +317,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
               {categoryDisplay.text}
             </button>
           </span>
+          <ItemTypeActions lot={lot} popover />
         </div>
         <CardReviewBadge id={lot.id} />
       </div>
