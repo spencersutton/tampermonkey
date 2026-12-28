@@ -6,6 +6,7 @@ import { retailBreakdown, retailWithTax } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
+import { hasBidOn, isLeading } from '../logic/bid';
 import { categorySelection } from '../logic/categories';
 import type { Row } from '../logic/rows';
 import { siteConditions } from '../server/conditions';
@@ -15,8 +16,15 @@ import { openHandler } from './dom';
 import { Highlight } from './Highlight';
 import { Icon } from './icons';
 import { ItemTypeActions } from './ItemType';
-import { addConditionFilter, CardBidButton, CardQuantity, WatchStar } from './LotCard';
-import { LocationText, StandingBadge, TimeLeft } from './LotInfo';
+import {
+  addConditionFilter,
+  CardBidButton,
+  conditionTone,
+  dealTone,
+  InlineQuantity,
+  WatchStar,
+} from './LotCard';
+import { StandingBadge, TimeLeft } from './LotInfo';
 import {
   filteredOnly,
   filterFacets,
@@ -28,7 +36,7 @@ import {
 } from './state';
 import { observeLot } from './viewport';
 
-const MAX_VISIBLE_STRIPS = 4;
+const MAX_VISIBLE_ROWS = 4;
 
 interface Props {
   title: string;
@@ -38,7 +46,7 @@ interface Props {
   deferred?: boolean;
 }
 
-/** A group of identical open lots: one shared item anchor with slim attached lot cards beside it. */
+/** A group of identical open lots: compact shared header above an aligned lot comparison ledger. */
 export const LotGroupCard = memo(function LotGroupCard({
   title,
   lead,
@@ -67,7 +75,7 @@ export const LotGroupCard = memo(function LotGroupCard({
         aria-hidden="true"
         data-lots={lotIds}
         ref={observe}
-        style={{ height: placeholder || '440px' }}
+        style={{ height: placeholder || '320px' }}
       />
     );
   }
@@ -86,64 +94,53 @@ export const LotGroupCard = memo(function LotGroupCard({
     media = <img src={`${CDN}/${heroImg.image_card}`} alt="" loading="lazy" decoding="async" />;
   }
 
-  let minPrice = Infinity;
-  let maxPrice = -Infinity;
+  let cheapestRow = rows[0]!;
   for (const r of rows) {
-    if (r.lot.current_price < minPrice) {
-      minPrice = r.lot.current_price;
-    }
-    if (r.lot.current_price > maxPrice) {
-      maxPrice = r.lot.current_price;
+    if (r.total < cheapestRow.total) {
+      cheapestRow = r;
     }
   }
-  const priceRange =
-    minPrice === maxPrice
-      ? format.dollars(minPrice)
-      : `${format.dollars(minPrice)}–${format.dollars(maxPrice)}`;
-
-  let retail = <span class="muted">No retail estimate</span>;
-  if (leadLot.estimated_retail_price) {
-    retail = (
-      <span class="card-retail" title={retailBreakdown(leadLot.estimated_retail_price)}>
-        Retail {format.money(retailWithTax(leadLot.estimated_retail_price))}
-      </span>
-    );
-  }
+  const bestPct = cheapestRow.retailPct != null ? Math.round(cheapestRow.retailPct * 100) : null;
 
   const hideAllLabel = allHidden
     ? `Unhide all ${rows.length} lots`
     : `Hide all ${rows.length} lots`;
   const conditions = siteConditions();
-  const visibleRows = expanded ? rows : rows.slice(0, MAX_VISIBLE_STRIPS);
-  const hiddenCount = rows.length - visibleRows.length;
+  const visibleRows = expanded ? rows : rows.slice(0, MAX_VISIBLE_ROWS);
+  const overflowRows = rows.slice(MAX_VISIBLE_ROWS);
+  let overflowRange = '';
+  if (overflowRows.length) {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const r of overflowRows) {
+      if (r.total < min) {
+        min = r.total;
+      }
+      if (r.total > max) {
+        max = r.total;
+      }
+    }
+    overflowRange =
+      Math.round(min) === Math.round(max)
+        ? format.money(min)
+        : `${format.dollars(Math.round(min))}–${format.dollars(Math.round(max))}`;
+  }
 
   return (
     <article class={cardClasses} data-lots={lotIds} ref={observe}>
-      <div class="card-group-anchor">
-        <div class="card-media">
-          <a href={leadHref} onClick={openLead} tabIndex={-1} aria-hidden="true">
-            {media}
-          </a>
-          <button
-            type="button"
-            class="icon-btn hide-btn hide-all-btn"
-            title={hideAllLabel}
-            aria-label={hideAllLabel}
-            onClick={() => toggleHideAll(groupLots)}
-          >
-            <Icon name={allHidden ? 'visibility' : 'visibilityOff'} size={15} />
-            <span>All</span>
-          </button>
-          <div class="media-tr">
-            <span class="pill pill-group">{format.plural(rows.length, 'lot')}</span>
-          </div>
-        </div>
-        <div class="card-body">
+      <div class="group-header">
+        <a class="group-thumb" href={leadHref} onClick={openLead} tabIndex={-1} aria-hidden="true">
+          {media}
+          <span class="group-count">{format.plural(rows.length, 'lot')}</span>
+        </a>
+
+        <div class="group-id">
+          <CardBrandModel id={leadLot.id} />
           <a class="card-title" href={leadHref} title={title} onClick={openLead}>
             <Highlight text={title} />
           </a>
-          <CardBrandModel id={leadLot.id} />
           <div class="card-chips">
+            <ItemTypeActions lot={leadLot} />
             <span class="card-category">
               <button
                 type="button"
@@ -159,32 +156,64 @@ export const LotGroupCard = memo(function LotGroupCard({
                 {lead.category.label}
               </button>
             </span>
-            <ItemTypeActions lot={leadLot} />
           </div>
-          <div class="card-group-meta">
-            <span class="card-group-range">{priceRange}</span>
-            {retail}
-          </div>
+        </div>
+
+        <div class="group-summary">
+          {leadLot.estimated_retail_price > 0 ? (
+            <span class="group-msrp" title={retailBreakdown(leadLot.estimated_retail_price)}>
+              Retail <strong>{format.money(retailWithTax(leadLot.estimated_retail_price))}</strong>
+            </span>
+          ) : (
+            <span class="group-msrp">No retail estimate</span>
+          )}
+          <span class="group-from">
+            From {format.money(cheapestRow.total)} total
+            {bestPct != null && ` (${bestPct}%)`}
+          </span>
+          <button
+            type="button"
+            class="hide-all-chip"
+            title={hideAllLabel}
+            aria-label={hideAllLabel}
+            onClick={() => toggleHideAll(groupLots)}
+          >
+            <Icon name={allHidden ? 'visibility' : 'visibilityOff'} size={13} />
+            <span>{allHidden ? `Unhide all ${rows.length}` : `Hide all ${rows.length}`}</span>
+          </button>
         </div>
       </div>
 
-      <div class="card-group-lots">
-        {visibleRows.map(row => (
-          <LotStrip
+      <div class="group-ledger">
+        <div class="ledger-cols" aria-hidden="true">
+          <span>Condition</span>
+          <span>Bid · Total</span>
+          <span>Location</span>
+          <span>Ends · Bids</span>
+          <span class="ledger-cols-action">Action</span>
+        </div>
+
+        {visibleRows.map((row, index) => (
+          <LedgerRow
             key={row.lot.id}
             row={row}
+            isBest={index === 0 && !row.pickupOnly && !row.matched}
             isNew={isNew(row.lot)}
             conditionDesc={conditions.get(row.lot.condition.value)?.description}
           />
         ))}
-        {rows.length > MAX_VISIBLE_STRIPS && (
+
+        {overflowRows.length > 0 && (
           <button
             type="button"
-            class="btn-text lot-strip-more"
+            class="ledger-more"
             aria-expanded={expanded}
             onClick={() => setExpanded(open => !open)}
           >
-            {expanded ? 'Show fewer' : `Show ${format.plural(hiddenCount, 'more lot')}`}
+            <span>
+              {expanded ? 'Show fewer' : `Show ${format.plural(overflowRows.length, 'more lot')}`}
+            </span>
+            {!expanded && overflowRange && <span class="ledger-more-range">{overflowRange}</span>}
           </button>
         )}
       </div>
@@ -192,85 +221,133 @@ export const LotGroupCard = memo(function LotGroupCard({
   );
 });
 
-function LotStrip({
+function LedgerRow({
   row,
+  isBest,
   isNew,
   conditionDesc,
 }: {
   row: Row;
+  isBest: boolean;
   isNew: boolean;
   conditionDesc: string | undefined;
 }) {
   const { lot, matched } = row;
   const hidden = isLotHidden(lot.id);
   const dim = !filteredOnly.value && Boolean(matched);
+  const winning = isLeading(lot);
+  const outbid = hasBidOn(lot) && !winning;
   const href = lotHref(lot.auction_period, lot.id);
   const open = openHandler(() => openLot(lot));
   const hideLabel = hidden ? 'Unhide this lot' : 'Hide this lot';
+  const pct = row.retailPct != null ? Math.round(row.retailPct * 100) : null;
+  const tone = dealTone(row.retailPct);
+  const condTone = conditionTone(lot.condition.display_name);
   const conditionTitle = [conditionDesc, `Filter by condition: ${lot.condition.display_name}`]
     .filter(Boolean)
     .join('\n');
+  const rowClasses = [
+    'ledger-row',
+    dim ? 'dim' : '',
+    outbid ? 'row-outbid' : '',
+    winning ? 'row-winning' : '',
+    isBest && !outbid && !winning ? 'best-pick' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  let locSub = <span class="loc-sub">Free pickup</span>;
+  if (row.pickupOnly) {
+    locSub = (
+      <span class="loc-pickup" title="Not transferable – pick up at this location">
+        Pickup only
+      </span>
+    );
+  } else if (row.transferFee > 0) {
+    locSub = (
+      <span
+        class="loc-sub"
+        title={`Transfer to your pickup location for ${format.money(row.transferFee)}`}
+      >
+        +{format.dollars(row.transferFee)} transfer
+      </span>
+    );
+  }
 
   return (
-    <div class={dim ? 'lot-strip dim' : 'lot-strip'} data-lot={lot.id}>
-      <div class="lot-strip-head">
-        <button
-          type="button"
-          class="card-condition"
-          title={conditionTitle}
-          onClick={() => addConditionFilter(lot.condition.value)}
-        >
-          {lot.condition.display_name}
-        </button>
-        <span class="card-location">
-          <LocationText row={row} />
-        </span>
-        <div class="lot-strip-actions">
-          {isNew && <span class="pill pill-new">New</span>}
-          <CardQuantity lot={lot} />
-          <StandingBadge lot={lot} />
-          <WatchStar lot={lot} />
+    <div class={rowClasses} data-lot={lot.id}>
+      <div class="col-cond">
+        <div class="col-cond-top">
           <button
             type="button"
-            class="icon-btn strip-hide-btn"
-            title={hideLabel}
-            aria-label={hideLabel}
-            onClick={() => toggleHide(lot)}
+            class={`card-condition cond-${condTone}`}
+            title={conditionTitle}
+            onClick={() => addConditionFilter(lot.condition.value)}
           >
-            <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={15} />
+            {lot.condition.display_name}
           </button>
+          <InlineQuantity lot={lot} />
+        </div>
+        <div class="col-cond-sub">
+          <StandingBadge lot={lot} />
+          {isNew && <span class="pill pill-new">New</span>}
+          {isBest && !outbid && !winning && !isNew && <span class="best-tag">★ Best deal</span>}
         </div>
       </div>
 
-      <div class="lot-strip-main">
-        <a class="lot-strip-link" href={href} onClick={open}>
-          <div class="lot-strip-prices">
-            <span class="strip-price" title="Current bid">
-              {format.dollars(lot.current_price)}
+      <a class="col-price" href={href} onClick={open}>
+        <span class="col-price-top">
+          <span class="row-bid" title="Current bid">
+            {format.dollars(lot.current_price)}
+          </span>
+          {pct != null && tone && (
+            <span
+              class={`pct-pill pct-${tone}`}
+              title="Estimated total as a share of retail with tax"
+            >
+              {pct}%
             </span>
-            <CostLine
-              class="card-total"
-              price={lot.current_price}
-              transferFee={row.transferFee}
-              lotFee={row.lotFee}
-              suffix=" total"
-            />
-            {row.retailPct != null && (
-              <span class="card-retail-pct" title="Estimated total as a share of retail with tax">
-                ({Math.round(row.retailPct * 100)}%)
-              </span>
-            )}
-          </div>
-          <div class="lot-strip-sub">
-            <TimeLeft endsAt={endsAtMs(lot)} />
-            <span>{format.plural(lot.bid_count, 'bid')}</span>
-          </div>
-        </a>
+          )}
+        </span>
+        <CostLine
+          class="row-total"
+          price={lot.current_price}
+          transferFee={row.transferFee}
+          lotFee={row.lotFee}
+          suffix=" total"
+        />
+      </a>
+
+      <a class="col-loc" href={href} onClick={open}>
+        <span class="loc-city">{lot.location.name}</span>
+        {locSub}
+      </a>
+
+      <a class="col-time" href={href} onClick={open}>
+        <TimeLeft endsAt={endsAtMs(lot)} />
+        {lot.bid_count === 0 ? (
+          <span class="zero-bids">No bids</span>
+        ) : (
+          <span class="row-bids">{format.plural(lot.bid_count, 'bid')}</span>
+        )}
+      </a>
+
+      <div class="col-actions">
+        <WatchStar lot={lot} />
+        <button
+          type="button"
+          class="icon-btn mini-act"
+          title={hideLabel}
+          aria-label={hideLabel}
+          onClick={() => toggleHide(lot)}
+        >
+          <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={14} />
+        </button>
         <CardBidButton row={row} />
       </div>
 
       {matched && (
-        <span class="strip-filtered" title={`Filtered: ${matched}`}>
+        <span class="ledger-filtered" title={`Filtered: ${matched}`}>
           Filtered: {matched}
         </span>
       )}

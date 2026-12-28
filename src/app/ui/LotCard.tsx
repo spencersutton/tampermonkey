@@ -69,6 +69,36 @@ export function WatchStar({ lot }: { lot: Lot }) {
   );
 }
 
+/** Semantic tone for a lot's condition pill. */
+export function conditionTone(displayName: string): 'new' | 'likenew' | 'used' | 'asis' | 'other' {
+  switch (displayName.trim().toLowerCase()) {
+    case 'new':
+      return 'new';
+    case 'like new':
+      return 'likenew';
+    case 'used':
+      return 'used';
+    case 'as-is':
+      return 'asis';
+    default:
+      return 'other';
+  }
+}
+
+/** Semantic tone for total cost as a fraction of retail price. */
+export function dealTone(retailPct: number | null): 'great' | 'ok' | 'high' | null {
+  if (retailPct == null) {
+    return null;
+  }
+  if (retailPct <= 0.3) {
+    return 'great';
+  }
+  if (retailPct <= 0.55) {
+    return 'ok';
+  }
+  return 'high';
+}
+
 export function addConditionFilter(value: number) {
   const { conditions } = storedView.peek();
   if (!conditions.includes(value)) {
@@ -139,7 +169,7 @@ interface Props {
   fading?: boolean | undefined;
 }
 
-/** One lot in the grid: image, title, price, total, time left and actions. */
+/** One lot in the grid: quiet photo stage, identity block, and deal-first action footer. */
 export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fading }: Props) {
   const { lot, matched, category } = row;
   const hidden = isLotHidden(lot.id);
@@ -173,7 +203,14 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
   }
   const href = lotHref(lot.auction_period, lot.id);
   const dim = !filteredOnly.value && Boolean(matched);
-  const cardClasses = ['card', dim ? 'dim' : '', closed ? 'closed' : '', fading ? 'fading' : '']
+  const winning = isLeading(lot);
+  const cardClasses = [
+    'card',
+    dim ? 'dim' : '',
+    winning ? 'is-winning' : '',
+    closed ? 'closed' : '',
+    fading ? 'fading' : '',
+  ]
     .filter(Boolean)
     .join(' ');
   const images = lot.images;
@@ -184,23 +221,12 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
   const open = !closed || lots.peek().has(lot.id) ? openHandler(() => openLot(lot)) : undefined;
   const conditions = siteConditions();
   const title = format.lotTitle(lot.title);
+  const pct = row.retailPct != null ? Math.round(row.retailPct * 100) : null;
+  const tone = dealTone(row.retailPct);
+  const condTone = conditionTone(lot.condition.display_name);
   let media = <span class="noimg">No image</span>;
   if (img) {
     media = <img src={`${CDN}/${img.image_card}`} alt="" loading="lazy" decoding="async" />;
-  }
-  let retail = <span class="muted">No retail estimate</span>;
-  if (lot.estimated_retail_price) {
-    retail = (
-      <span class="card-retail" title={retailBreakdown(lot.estimated_retail_price)}>
-        Retail {format.money(retailWithTax(lot.estimated_retail_price))}
-        {row.retailPct != null && (
-          <span class="card-retail-pct" title="Estimated total as a share of retail with tax">
-            {' '}
-            ({Math.round(row.retailPct * 100)}%)
-          </span>
-        )}
-      </span>
-    );
   }
   return (
     <article class={cardClasses} data-lot={lot.id} ref={observe}>
@@ -233,33 +259,36 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
             </span>
           </>
         )}
-        <button
-          type="button"
-          class="icon-btn hide-btn"
-          title={`${hidden ? 'Unhide this lot' : 'Hide this lot'} (Alt/Option+click to filter brand + model)`}
-          aria-label={hidden ? 'Unhide this lot' : 'Hide this lot'}
-          onClick={(e?: MouseEvent) => {
-            if (!e?.altKey) {
-              toggleHide(lot);
-              return;
-            }
-            const meta = cachedMetadata(lot.id);
-            const brand = meta
-              ? meta.brand
-              : ((lotBrands.peek().has(lot.id) ? lotBrands.peek().get(lot.id) : lot.brand) ?? null);
-            const model = meta
-              ? meta.model
-              : ((lotModels.peek().has(lot.id) ? lotModels.peek().get(lot.id) : lot.model) ?? null);
-            hideBrandModel(brand, model, e.currentTarget);
-          }}
-        >
-          <Icon name={hidden ? 'visibility' : 'visibilityOff'} />
-        </button>
-        <div class="media-tr">
-          {isNew && <span class="pill pill-new">New</span>}
-          <CardQuantity lot={lot} />
-          <WatchStar lot={lot} />
+        <div class="media-tl">
           <StandingBadge lot={lot} />
+          {isNew && <span class="pill pill-new">New</span>}
+        </div>
+        <div class="media-tr">
+          <WatchStar lot={lot} />
+          <button
+            type="button"
+            class="icon-btn hide-btn"
+            title={`${hidden ? 'Unhide this lot' : 'Hide this lot'} (Alt/Option+click to filter brand + model)`}
+            aria-label={hidden ? 'Unhide this lot' : 'Hide this lot'}
+            onClick={(e?: MouseEvent) => {
+              if (!e?.altKey) {
+                toggleHide(lot);
+                return;
+              }
+              const meta = cachedMetadata(lot.id);
+              const brand = meta
+                ? meta.brand
+                : ((lotBrands.peek().has(lot.id) ? lotBrands.peek().get(lot.id) : lot.brand) ??
+                  null);
+              const model = meta
+                ? meta.model
+                : ((lotModels.peek().has(lot.id) ? lotModels.peek().get(lot.id) : lot.model) ??
+                  null);
+              hideBrandModel(brand, model, e.currentTarget);
+            }}
+          >
+            <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={15} />
+          </button>
         </div>
         {matched && (
           <span class="media-badge" title={`Filtered: ${matched}`}>
@@ -267,30 +296,14 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
           </span>
         )}
       </div>
+
       <div class="card-body">
-        <div class="card-kicker">
-          <button
-            type="button"
-            class="card-condition"
-            title={[
-              conditions.get(lot.condition.value)?.description,
-              `Filter by condition: ${lot.condition.display_name}`,
-            ]
-              .filter(Boolean)
-              .join('\n')}
-            onClick={() => addConditionFilter(lot.condition.value)}
-          >
-            {lot.condition.display_name}
-          </button>
-          <span class="card-location">
-            <LocationText row={row} />
-          </span>
-        </div>
+        <CardBrandModel id={lot.id} title={lot.title} />
         <a class="card-title" href={href} title={title} onClick={open}>
           <Highlight text={title} />
         </a>
-        <CardBrandModel id={lot.id} title={lot.title} />
         <div class="card-chips">
+          <ItemTypeActions lot={lot} editable={false} />
           <span class="card-category">
             <button
               ref={categoryDisplay.ref}
@@ -305,65 +318,121 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
               {categoryDisplay.text}
             </button>
           </span>
-          <ItemTypeActions lot={lot} editable={false} />
         </div>
         <CardReviewBadge id={lot.id} />
-        <div class="card-summary">
-          <div class="card-price">
-            <div class="card-amounts">
-              <span class="price" title="Current bid">
-                {format.dollars(lot.current_price)}
+      </div>
+
+      <div class="card-summary">
+        <div class="card-price">
+          <div class="card-amounts">
+            <span class="price" title="Current bid">
+              {format.dollars(lot.current_price)}
+            </span>
+            <CostLine
+              class="card-total"
+              price={lot.current_price}
+              transferFee={row.transferFee}
+              lotFee={row.lotFee}
+              suffix=" total"
+            />
+          </div>
+          {pct != null && tone && (
+            <span
+              class={`pct-pill pct-${tone}`}
+              title="Estimated total as a share of retail with tax"
+            >
+              {pct}%
+            </span>
+          )}
+        </div>
+
+        <div class="card-deal-meter">
+          {lot.estimated_retail_price > 0 ? (
+            <>
+              {pct != null && tone && (
+                <span class="meter-track" aria-hidden="true">
+                  <span
+                    class={`meter-fill meter-${tone}`}
+                    style={{ width: `${Math.min(100, Math.max(4, pct))}%` }}
+                  />
+                </span>
+              )}
+              <span class="card-retail" title={retailBreakdown(lot.estimated_retail_price)}>
+                {format.money(retailWithTax(lot.estimated_retail_price))} retail
               </span>
-              <CostLine
-                class="card-total"
-                price={lot.current_price}
-                transferFee={row.transferFee}
-                lotFee={row.lotFee}
-                suffix=" total"
-              />
-            </div>
-            <CardBidButton row={row} />
-          </div>
-          <div class="card-sub">
-            <TimeLeft endsAt={endsAtMs(lot)} status={lot.status} />
+            </>
+          ) : (
+            <span class="muted">No retail estimate</span>
+          )}
+        </div>
+
+        <div class="card-sub">
+          <button
+            type="button"
+            class={`card-condition cond-${condTone}`}
+            title={[
+              conditions.get(lot.condition.value)?.description,
+              `Filter by condition: ${lot.condition.display_name}`,
+            ]
+              .filter(Boolean)
+              .join('\n')}
+            onClick={() => addConditionFilter(lot.condition.value)}
+          >
+            {lot.condition.display_name}
+          </button>
+          <InlineQuantity lot={lot} />
+          <span class="card-location">
+            <LocationText row={row} />
+          </span>
+          <TimeLeft endsAt={endsAtMs(lot)} status={lot.status} />
+          {lot.bid_count === 0 ? (
+            <span class="zero-bids">No bids</span>
+          ) : (
             <span>{format.plural(lot.bid_count, 'bid')}</span>
-            {retail}
-          </div>
+          )}
+        </div>
+
+        <div class="card-cta">
+          <CardBidButton row={row} full />
         </div>
       </div>
     </article>
   );
 });
 
-/** Multi-unit quantity badge on the card image; hidden for single-unit or unknown quantities. */
-export function CardQuantity({ lot }: { lot: Lot }) {
+/** Inline multi-unit quantity badge shown alongside condition; hidden for qty <= 1. */
+export function InlineQuantity({ lot }: { lot: Lot }) {
   const qty = lotQuantities.value.has(lot.id) ? lotQuantities.value.get(lot.id) : lot.quantity;
   if (qty == null || qty <= 1) {
     return null;
   }
   return (
-    <span class="pill pill-qty" title={`Quantity: ${format.num(qty)}`}>
+    <span class="qty-inline" title={`Quantity: ${format.num(qty)}`}>
       Qty {format.num(qty)}
     </span>
   );
 }
 
 /** The card's bid button: next-increment bid, raise max, or a disabled/login state. */
-export function CardBidButton({ row }: { row: Row }) {
+export function CardBidButton({ row, full = false }: { row: Row; full?: boolean }) {
   const { lot } = row;
   const pending = bidPending(lot.id);
   const authed = isAuthenticated();
   const blocker = bidBlocker(row, authed);
+  const fullClass = full ? ' btn-full' : '';
   if (blocker && !authed && !row.matched) {
     return (
-      <LoginLink class="btn btn-small" title="Log in to Triangle Liquidators to bid here">
+      <LoginLink
+        class={`btn btn-small${fullClass}`}
+        title="Log in to Triangle Liquidators to bid here"
+      >
         Bid
       </LoginLink>
     );
   }
   if (blocker || pending) {
     return (
-      <span class="btn btn-small" aria-disabled="true" title={blocker ?? undefined}>
+      <span class={`btn btn-small${fullClass}`} aria-disabled="true" title={blocker ?? undefined}>
         {blocker ? 'Bid' : 'Bidding…'}
       </span>
     );
@@ -373,7 +442,7 @@ export function CardBidButton({ row }: { row: Row }) {
     return (
       <button
         type="button"
-        class="btn btn-small btn-outline"
+        class={`btn btn-small btn-outline${fullClass}`}
         onClick={() => openLot(lot)}
         title="Raise your max bid"
       >
@@ -385,7 +454,7 @@ export function CardBidButton({ row }: { row: Row }) {
   const over = overRetail(lot, amount);
   if (over) {
     return (
-      <span class="btn btn-small" aria-disabled="true" title={over}>
+      <span class={`btn btn-small${fullClass}`} aria-disabled="true" title={over}>
         Over retail
       </span>
     );
@@ -393,7 +462,7 @@ export function CardBidButton({ row }: { row: Row }) {
   return (
     <button
       type="button"
-      class="btn btn-small"
+      class={`btn btn-small${fullClass}`}
       onClick={() => modalActions.startBid({ lotId: lot.id, amount, type: 'next_increment' })}
       title="Bid the next increment (asks to confirm)"
     >

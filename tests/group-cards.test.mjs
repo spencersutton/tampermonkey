@@ -12,6 +12,7 @@ const { sameItemListings, isGroupedSort, pickGroupTitle, groupGridRows } = await
 );
 const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
 const { toggleLotIdFilters } = await vite.ssrLoadModule('/src/shared/filters.ts');
+const { conditionTone, dealTone } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
 
 const NOW = Date.UTC(2026, 6, 1, 12, 0, 0);
 const EX = {
@@ -218,4 +219,18 @@ test('toggleLotIdFilters hides all unhidden lots in a group, and unhides all whe
     unhiddenAll.map(r => r.id),
     ['keep'],
   );
+});
+
+test('conditionTone and dealTone classify lot conditions and retail ratios', () => {
+  assert.equal(conditionTone('New'), 'new');
+  assert.equal(conditionTone('Like New'), 'likenew');
+  assert.equal(conditionTone('Used'), 'used');
+  assert.equal(conditionTone('As-is'), 'asis');
+  assert.equal(conditionTone('Open Box'), 'other');
+
+  assert.equal(dealTone(null), null);
+  assert.equal(dealTone(0.18), 'great');
+  assert.equal(dealTone(0.3), 'great');
+  assert.equal(dealTone(0.45), 'ok');
+  assert.equal(dealTone(0.8), 'high');
 });
