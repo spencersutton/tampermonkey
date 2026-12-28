@@ -598,6 +598,29 @@ describe('requests', () => {
     expect((await send('PUT', '/api/settings', [1])).status).toBe(400);
     expect((await request('/api/nope')).status).toBe(404);
   });
+
+  test('GET /api/catalog?force=1 bypasses full-catalog caches', async () => {
+    const { request, store } = await setup();
+    await store.replaceAll([rawLot({ id: 1, estimated_retail_price: 100 })], { fetchedAt: 1 });
+    const first = (await (await request('/api/catalog?since=0')).json()) as {
+      full: boolean;
+      lots: Lot[];
+    };
+    expect(first.full).toBe(true);
+    expect(first.lots[0]?.estimated_retail_price).toBe(100);
+
+    // Direct SQL edit on lots does not bump meta.seq, so a normal cached full fetch stays stale.
+    await store.sql.unsafe('UPDATE lots SET estimated_retail_price = 250 WHERE id = 1');
+    const cached = (await (await request('/api/catalog?since=0')).json()) as { lots: Lot[] };
+    expect(cached.lots[0]?.estimated_retail_price).toBe(100);
+
+    const forced = (await (await request('/api/catalog?since=1&force=1')).json()) as {
+      full: boolean;
+      lots: Lot[];
+    };
+    expect(forced.full).toBe(true);
+    expect(forced.lots[0]?.estimated_retail_price).toBe(250);
+  });
 });
 
 describe('static files', () => {

@@ -112,8 +112,8 @@ export interface CatalogReply extends PullStatus {
   lots: Lot[]; // lots changed since the requested sequence
 }
 
-export const fetchCatalog = (since: number) =>
-  callServer<CatalogReply>('GET', `/api/catalog?since=${since}`);
+export const fetchCatalog = (since: number, force = false) =>
+  callServer<CatalogReply>('GET', `/api/catalog?since=${since}${force ? '&force=1' : ''}`);
 
 export const fetchBrandRatings = () => callServer<BrandRating[]>('GET', '/api/brand-ratings');
 export const fetchReviews = () => callServer<ReviewsReply>('GET', '/api/reviews');

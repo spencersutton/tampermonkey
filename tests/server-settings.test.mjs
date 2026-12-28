@@ -523,6 +523,78 @@ test('catalog polling and manual refresh preserve the visible pull status', asyn
   ]);
 });
 
+test('forceResync reloads the full catalog, settings, brand ratings, and reviews', async t => {
+  const { source, settings, KEYS, vite } = await setup(t);
+  const { brandRatings, lots } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
+  const { itemReviews } = await vite.ssrLoadModule('/src/app/server/reviews.ts');
+  const { rawLot } = await import('./raw-lot.mjs');
+  const status = {
+    now: Date.now(),
+    nextPullAt: Date.now() + 60_000,
+    meta: { fetchedAt: 12_000 },
+    progress: null,
+    error: null,
+  };
+  let retail = 100;
+  let remoteFilters = [];
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    requests.push([path, init.method]);
+    if (path.startsWith('/api/catalog?')) {
+      return Response.json({
+        ...status,
+        seq: 1,
+        settingsRev: 1,
+        full: true,
+        ids: null,
+        lots: [rawLot({ id: 7, estimated_retail_price: retail })],
+      });
+    }
+    if (path === '/api/settings') {
+      return Response.json({ rev: 1, values: { filters: remoteFilters } });
+    }
+    if (path === '/api/brand-ratings') {
+      return Response.json([{ name: 'Shark', rating: 4, notes: 'Good' }]);
+    }
+    if (path === '/api/reviews') {
+      return Response.json({
+        enabled: true,
+        reviews: {
+          'shark\nhp302': {
+            rating: 4.6,
+            reviewCount: 42,
+            url: 'https://example.com/hp302',
+            source: 'Example',
+            fetchedAt: 1000,
+          },
+        },
+        fallbacks: {},
+      });
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  source.startCatalog();
+  await source.settingsReady;
+  assert.equal(lots.peek().get(7)?.estimated_retail_price, 100);
+
+  retail = 35;
+  remoteFilters = [{ id: 'f1', title: 'broken' }];
+  requests.length = 0;
+  await source.forceResync();
+
+  assert.equal(lots.peek().get(7)?.estimated_retail_price, 35);
+  assert.deepEqual(settings.getSetting(KEYS.filters), remoteFilters);
+  assert.equal(brandRatings.peek().get('shark'), 4);
+  assert.equal(itemReviews.peek().get('shark\nhp302')?.rating, 4.6);
+  assert.deepEqual(requests.map(([p]) => p).sort(), [
+    '/api/brand-ratings',
+    '/api/catalog?since=0&force=1',
+    '/api/reviews',
+    '/api/settings',
+  ]);
+});
+
 const mergePatch = (key, base, mine, theirs) =>
   applySettingPatch(key, theirs, diffSetting(key, base, mine));
 

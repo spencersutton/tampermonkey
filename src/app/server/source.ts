@@ -12,8 +12,10 @@ import { mergeCatalogLots, mergeServerLot, type PendingTypeEdit } from '../logic
 import { errorMessage } from '../logic/util';
 import { notifyOutbid } from './alerts';
 import {
+  fetchBrandRatings,
   fetchCatalog,
   fetchPastCloses,
+  fetchReviews,
   fetchServerSettings,
   removeManualAttr,
   requestPull,
@@ -39,7 +41,8 @@ import {
   updateItemType,
   updateManualAttrs,
 } from './catalog';
-import { readCatalogCache, writeCatalogCache } from './catalogCache';
+import { clearCatalogCache, readCatalogCache, writeCatalogCache } from './catalogCache';
+import { setReviews } from './reviews';
 import { applySetting, DEFAULTS, getSetting, setSaveHook, type Key } from './settings';
 import { toast } from './toast';
 
@@ -144,6 +147,15 @@ let polling: Promise<void> | null = null;
 const schedule = (fn: () => void, wait: Duration) =>
   typeof window === 'undefined' ? setTimeout(fn, ms(wait)) : window.setTimeout(fn, ms(wait));
 
+function scheduleNextPoll() {
+  const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+  let wait = visible ? POLL_VISIBLE : POLL_HIDDEN;
+  if (progress.peek()) {
+    wait = POLL_PULLING;
+  }
+  pollTimer = schedule(() => void poll(), wait);
+}
+
 /** Fetch catalog changes, load settings at startup, then schedule the next poll. */
 function poll(): Promise<void> {
   return (polling ??= (async () => {
@@ -169,14 +181,46 @@ function poll(): Promise<void> {
       setServerError(err);
     } finally {
       polling = null;
-      const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
-      let wait = visible ? POLL_VISIBLE : POLL_HIDDEN;
-      if (progress.peek()) {
-        wait = POLL_PULLING;
-      }
-      pollTimer = schedule(() => void poll(), wait);
+      scheduleNextPoll();
     }
   })());
+}
+
+/**
+ * Re-fetch the entire catalog, shared settings, brand ratings, and reviews, bypassing both the
+ * browser's IndexedDB snapshot and the server's in-memory full-catalog cache.
+ */
+export async function forceResync(): Promise<void> {
+  if (polling) {
+    await polling;
+  }
+  clearTimeout(pollTimer);
+  const run = (async () => {
+    try {
+      await authReady();
+      await clearCatalogCache();
+      const [catalogReply, , ratings, reviews] = await Promise.all([
+        fetchCatalog(0, true),
+        loadSettings(undefined, true),
+        fetchBrandRatings(),
+        fetchReviews(),
+      ]);
+      batch(() => {
+        setBrandRatings(ratings);
+        setReviews(reviews);
+        applyCatalog(catalogReply);
+      });
+      toast('good', 'Catalog resynced.');
+    } catch (err) {
+      setServerError(err);
+      toast('bad', `Resync failed: ${errorMessage(err)}`);
+    } finally {
+      polling = null;
+      scheduleNextPoll();
+    }
+  })();
+  polling = run;
+  return run;
 }
 
 /** The Refresh button: ask the server to pull now; it refuses if the interval hasn't passed. */
@@ -381,21 +425,24 @@ function scheduleCacheSave() {
  * Read shared settings from the server at startup, and pull incremental updates whenever another
  * device bumps `settingsRev`.
  */
-async function loadSettings(targetRev?: number) {
-  if (!settingsLoaded.peek()) {
+async function loadSettings(targetRev?: number, force = false) {
+  if (!settingsLoaded.peek() || force) {
     const r = await fetchServerSettings(0);
     const values = SERVER_KEYS.map(
       key => [key, Object.hasOwn(r.values, key) ? r.values[key] : DEFAULTS[key]] as const,
     );
+    const toApply = force ? values.filter(([key]) => !pendingSaves.has(key)) : values;
     batch(() => {
-      for (const [key, value] of values) {
+      for (const [key, value] of toApply) {
         synced.set(key, value);
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         applySetting(key, value as never);
       }
       settingsLoaded.value = true;
     });
-    settingsRev = r.rev ?? 0;
+    if (toApply.length === values.length) {
+      settingsRev = r.rev ?? 0;
+    }
     scheduleCacheSave();
     return;
   }

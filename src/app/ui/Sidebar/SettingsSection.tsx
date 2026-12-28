@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+
 import {
   DEFAULT_SYNC_MINUTES,
   DEFAULT_TITLE_LINES,
@@ -7,6 +9,7 @@ import { KEYS } from '../../../shared/keys';
 import { parseNum } from '../../logic/util';
 import { notificationsSupported, setBrowserAlerts } from '../../server/alerts';
 import { useSetting } from '../../server/settings';
+import { forceResync } from '../../server/source';
 import { AccountSettings } from '../Auth';
 import { Collapsible } from './Collapsible';
 import { NumberInput } from './NumberInput';
@@ -17,6 +20,16 @@ export function SettingsSection() {
   const [titleLines, setTitleLines] = useSetting(KEYS.titleLines);
   const [groupItems, setGroupItems] = useSetting(KEYS.groupItems);
   const [alertsEnabled] = useSetting(KEYS.alertsEnabled);
+  const [resyncing, setResyncing] = useState(false);
+
+  const onResync = async () => {
+    setResyncing(true);
+    try {
+      await forceResync();
+    } finally {
+      setResyncing(false);
+    }
+  };
 
   return (
     <section class="panel">
@@ -67,6 +80,15 @@ export function SettingsSection() {
             />
           </label>
         )}
+        <button
+          type="button"
+          class="btn btn-outline btn-small"
+          disabled={resyncing}
+          onClick={() => void onResync()}
+          title="Reload the full catalog, settings, brand ratings, and reviews from the server"
+        >
+          {resyncing ? 'Resyncing…' : 'Force resync'}
+        </button>
         <AccountSettings />
       </Collapsible>
     </section>

@@ -349,11 +349,12 @@ export function createApp(deps: Deps) {
 
   app.get('/api/catalog', async c => {
     const since = Math.max(0, Number.parseInt(c.req.query('since') ?? '0', 10) || 0);
+    const force = c.req.query('force') === '1';
     const metaMap = await store.getMetaMany(['seq', 'typesRev', 'settingsRev']);
     const seq = metaInt(metaMap, 'seq');
     const typesRev = metaInt(metaMap, 'typesRev');
     const settingsRev = metaInt(metaMap, 'settingsRev');
-    const full = since === 0 || since > seq;
+    const full = force || since === 0 || since > seq;
     if (full) {
       const st = await status();
       const lotsKey = `${seq}:${typesRev}`;
@@ -361,12 +362,13 @@ export function createApp(deps: Deps) {
       const replyKey = `${lotsKey}:${settingsRev}:${st.meta.fetchedAt ?? ''}:${st.nextPullAt}:${progressKey}:${st.error ?? ''}`;
       const now = Date.now();
       if (
+        force ||
         !fullReplyCache ||
         fullReplyCache.key !== replyKey ||
         now - fullReplyCache.at > FULL_REPLY_TTL_MS
       ) {
         let loadedSeq = seq;
-        if (fullLotsCache?.key !== lotsKey) {
+        if (force || fullLotsCache?.key !== lotsKey) {
           const changes = await store.changes(0);
           loadedSeq = changes.seq;
           fullLotsCache = {
