@@ -12,6 +12,7 @@ import '../shared/monkeypatch';
 import '../shared/globals';
 import { ms } from '../shared/time';
 import { createApp, LOCAL_HOSTS } from './app';
+import { AttrExtractor } from './attrextractor';
 import { BrandRater } from './brandrater';
 import { Catalog } from './catalog';
 import { Details } from './details';
@@ -22,7 +23,9 @@ import { relayHandler, type RelayData } from './relay';
 import { ReviewFetcher } from './reviews';
 import { SiteSession } from './session';
 import { SiteApi } from './site';
+import { SmartHomeTagger } from './smarthome';
 import { DEFAULT_DB_URL, Store } from './store';
+import { TypeCategorizer } from './typecategorizer';
 
 const env = (name: string) => process.env[name];
 const REPO = new URL('../../', import.meta.url).pathname;
@@ -39,9 +42,9 @@ pulls, synced settings and login to the site.
   --port PORT                 (default 8765)
   --db URL                    PostgreSQL connection URL (or TLX_DB / DATABASE_URL; default ${DEFAULT_DB_URL})
   --password PASSWORD         password for the app (or set TLX_PASSWORD); required unless listening on loopback only
-  --llm-key KEY               API key for naming each lot's item type (or set TLX_LLM_KEY); without one, lots get no item types
+  --llm-key KEY               API key for LLM workers: item types, custom categories, brand ratings, attributes & smart home tags (or set TLX_LLM_KEY)
   --llm-url URL               OpenAI-compatible API base URL (or TLX_LLM_URL; default ${DEFAULT_URL})
-  --llm-model MODEL           model for item types (or TLX_LLM_MODEL; default ${DEFAULT_MODEL})
+  --llm-model MODEL           model for LLM workers (or TLX_LLM_MODEL; default ${DEFAULT_MODEL})
   --serper-key KEY            Serper.dev API key for item review scores (or set SERPER_API_KEY)
   --tls-cert FILE             serve HTTPS with this certificate (PEM)
   --tls-key FILE              private key for --tls-cert
@@ -112,13 +115,30 @@ async function main() {
   const llmKey = args['llm-key'] ?? env('TLX_LLM_KEY');
   let labeller: Labeller | null = null;
   let brandRater: BrandRater | null = null;
+  let typeCategorizer: TypeCategorizer | null = null;
+  let attrExtractor: AttrExtractor | null = null;
+  let smartHomeTagger: SmartHomeTagger | null = null;
   if (llmKey) {
     const llmUrl = args['llm-url'] ?? env('TLX_LLM_URL') ?? DEFAULT_URL;
     const llmModel = args['llm-model'] ?? env('TLX_LLM_MODEL') ?? DEFAULT_MODEL;
     labeller = new Labeller(store, llmKey, llmUrl, llmModel);
-    labeller.afterLabel = () => history.wake();
+    typeCategorizer = new TypeCategorizer(store, llmKey, llmUrl, llmModel);
     brandRater = new BrandRater(store, llmKey, llmUrl, llmModel);
-    loops.push(labeller.runForever(shutdown.signal), brandRater.runForever(shutdown.signal));
+    attrExtractor = new AttrExtractor(store, llmKey, llmUrl, llmModel);
+    smartHomeTagger = new SmartHomeTagger(store, llmKey, llmUrl, llmModel);
+    labeller.onNewTypes = items => typeCategorizer?.enqueue(items);
+    labeller.afterLabel = () => {
+      history.wake();
+      attrExtractor?.wake();
+      smartHomeTagger?.wake();
+    };
+    loops.push(
+      labeller.runForever(shutdown.signal),
+      typeCategorizer.runForever(shutdown.signal),
+      brandRater.runForever(shutdown.signal),
+      attrExtractor.runForever(shutdown.signal),
+      smartHomeTagger.runForever(shutdown.signal),
+    );
   }
   const serperKey = args['serper-key'] ?? env('SERPER_API_KEY');
   let reviewFetcher: ReviewFetcher | null = null;
@@ -131,12 +151,16 @@ async function main() {
     details.wake();
     labeller?.wake();
     brandRater?.wake();
+    attrExtractor?.wake();
+    smartHomeTagger?.wake();
     reviewFetcher?.wake();
   };
   details.afterFetch = () => {
     history.wake();
     labeller?.wake();
     brandRater?.wake();
+    attrExtractor?.wake();
+    smartHomeTagger?.wake();
     reviewFetcher?.wake();
   };
   const tokenTimer = setInterval(

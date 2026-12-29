@@ -14,19 +14,16 @@ import { byCode } from '../shared/sortKey';
 // failed request leaves the rest for the next run; lots without a type yet just
 // sort and categorize by title as before.
 import { ms } from '../shared/time';
-import { prop } from './json';
+import { DEFAULT_MODEL, DEFAULT_URL, LlmClient, LlmError } from './llm';
 import { log, Waker } from './log';
-import { USER_AGENT } from './site';
 import type { Store } from './store';
 
-export const DEFAULT_URL = 'https://nano-gpt.com/api/v1';
-export const DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash';
+export { DEFAULT_MODEL, DEFAULT_URL };
 export const BATCH = 40; // titles per request
 export const VOCAB = 600; // types already in use sent with each request
 export const BATCH_WINDOW = Duration.from({ minutes: 15 }); // max wait before flushing a partial batch
 const MAX_BATCH_DESCRIPTION = 140; // max description snippet chars sent per item in a batch
 const RETRY = Duration.from({ minutes: 15 }); // how often to try again after a failure, with no pull to wake it
-const TIMEOUT = Duration.from({ minutes: 1 });
 
 const PROMPT = `You name the kind of item in lot titles from a liquidation auction (customer returns and overstock from home improvement and big-box stores).
 
@@ -44,7 +41,13 @@ Rules:
 
 Reply with one line per title, like "3: area rug", and nothing else.`;
 
-export class LabelError extends Error {}
+export class LabelError extends LlmError {}
+
+export interface NewItemType {
+  type: string;
+  siteCategory: string;
+  samples: string[];
+}
 
 /** {index: type} from lines like "3: area rug", for indexes 1..n. */
 export function parseReply(reply: string, n: number): Map<number, string> {
@@ -63,19 +66,22 @@ export function parseReply(reply: string, n: number): Map<number, string> {
 export class Labeller {
   /** Called after a pass saves one or more labels (e.g. to refresh duplicate groups). */
   afterLabel: () => void = () => {};
-  private readonly url: string;
+  /** Called with brand-new item types not previously in `item_types` or `custom_category_types`. */
+  onNewTypes: (types: NewItemType[]) => void = () => {};
+  private readonly llm: LlmClient;
   private readonly waker = new Waker();
   private readonly pendingSince = new Map<string | null, Instant>();
 
   constructor(
-    private readonly store: Pick<Store, 'untypedItems' | 'commonTypes' | 'saveLotTypes'>,
-    private readonly key: string,
+    private readonly store: Pick<Store, 'untypedItems' | 'commonTypes' | 'saveLotTypes'> &
+      Partial<Pick<Store, 'existingItemTypes'>>,
+    key: string,
     url = DEFAULT_URL,
     private readonly model = DEFAULT_MODEL,
-    private readonly fetchImpl: typeof fetch = fetch,
+    fetchImpl: typeof fetch = fetch,
     private readonly batchWindow = BATCH_WINDOW,
   ) {
-    this.url = `${url.replace(/\/+$/, '')}/chat/completions`;
+    this.llm = new LlmClient(key, url, model, fetchImpl);
   }
 
   wake(): void {
@@ -159,29 +165,53 @@ export class Labeller {
     }
     log.info(`labelling item types for ${total} titles`);
     let done = 0;
+    const newTypes = new Map<string, NewItemType>();
     try {
       for (const { value, batch, clearsPending } of toSend) {
+        const siteCategory = labels.get(value) ?? 'Other';
         const types = await this.ask(
-          labels.get(value) ?? 'Other',
+          siteCategory,
           batch.map(lot => lot.title),
           await this.store.commonTypes(value, VOCAB),
           batch,
         );
-        await this.store.saveLotTypes(
-          types.entries().map(([i, t]): [Lot, string] => [batch[i - 1]!, t]),
-        );
+        const pairs: [Lot, string][] = types
+          .entries()
+          .map(([i, t]): [Lot, string] => [batch[i - 1]!, t])
+          .toArray();
+        const existing = this.store.existingItemTypes
+          ? await this.store.existingItemTypes(pairs.map(([, t]) => t))
+          : new Set<string>();
+        await this.store.saveLotTypes(pairs);
+        for (const [lot, t] of pairs) {
+          const lower = t.toLowerCase();
+          if (existing.has(lower)) {
+            continue;
+          }
+          const entry = newTypes.getOrInsertComputed(lower, () => ({
+            type: lower,
+            siteCategory,
+            samples: [],
+          }));
+          if (entry.samples.length < 3 && !entry.samples.includes(lot.title)) {
+            entry.samples.push(lot.title);
+          }
+        }
         if (clearsPending) {
           this.pendingSince.delete(value);
         }
         done += types.size;
       }
     } catch (e) {
-      if (!(e instanceof LabelError)) {
+      if (!(e instanceof LlmError)) {
         throw e;
       }
       log.warn(`item type labelling stopped after ${done} of ${total} titles: ${e.message}`);
       return RETRY;
     } finally {
+      if (newTypes.size) {
+        this.onNewTypes([...newTypes.values()]);
+      }
       if (done) {
         this.afterLabel();
       }
@@ -223,16 +253,22 @@ export class Labeller {
       'Titles:',
       ...titles.map(formatBatchLine),
     ].join('\n');
-    const body = {
-      model: this.model,
-      messages: [
-        { role: 'system', content: PROMPT },
-        { role: 'user', content: user },
-      ],
-      temperature: 0,
-      max_tokens: 16 * titles.length + 2048,
-    };
-    const { content, raw } = await this.complete(body);
+    let content: string;
+    let raw: unknown;
+    try {
+      ({ content, raw } = await this.llm.complete(
+        [
+          { role: 'system', content: PROMPT },
+          { role: 'user', content: user },
+        ],
+        { maxTokens: 16 * titles.length + 2048 },
+      ));
+    } catch (e) {
+      if (e instanceof LlmError) {
+        throw new LabelError(e.message);
+      }
+      throw e;
+    }
     const types = parseReply(content, titles.length);
     if (!types.size && titles.length) {
       log.warn(
@@ -240,38 +276,5 @@ export class Labeller {
       );
     }
     return types;
-  }
-
-  private async complete(body: unknown): Promise<{ content: string; raw: unknown }> {
-    let res: Response;
-    try {
-      res = await this.fetchImpl(this.url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.key}`,
-          'Content-Type': 'application/json',
-          'User-Agent': USER_AGENT,
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(ms(TIMEOUT)),
-      });
-    } catch (e) {
-      throw new LabelError(String(e));
-    }
-    if (!res.ok) {
-      throw new LabelError(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    }
-    let d: unknown;
-    try {
-      d = await res.json();
-    } catch (e) {
-      throw new LabelError(String(e));
-    }
-    const choices = prop(d, 'choices');
-    const content = prop(prop(Array.isArray(choices) ? choices[0] : null, 'message'), 'content');
-    if (content === null || typeof content === 'string') {
-      return { content: content ?? '', raw: d };
-    }
-    throw new LabelError(`unexpected reply shape: ${JSON.stringify(d).slice(0, 500)}`);
   }
 }

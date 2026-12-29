@@ -213,6 +213,61 @@ export class SettingsStore extends SessionStore {
     }
   }
 
+  /** All site categories as `value -> label`. */
+  async siteCategories(q: Queryable = this.sql): Promise<Map<string, string>> {
+    const rows = await this.all<{ value: string; label: string | null }>(
+      'SELECT value, label FROM categories ORDER BY value',
+      [],
+      q,
+    );
+    return new Map(rows.map(r => [r.value, r.label ?? r.value]));
+  }
+
+  /**
+   * Assign item types to existing custom categories, skipping unknown categories and duplicates.
+   * Bumps `settingsRev` and `customCategoriesRev` when at least one new mapping is inserted.
+   */
+  async assignCustomCategoryTypes(
+    assignments: readonly (readonly [string, string])[],
+  ): Promise<number> {
+    const deduped = new Map<string, [string, string]>();
+    for (const [rawCatId, rawType] of assignments) {
+      const catId = rawCatId.trim();
+      const type = rawType.trim().toLowerCase();
+      if (catId && type) {
+        deduped.set(`${catId}\n${type}`, [catId, type]);
+      }
+    }
+    if (!deduped.size) {
+      return 0;
+    }
+    const pairs = [...deduped.values()];
+    return this.serializeSettings(() =>
+      this.tx(async tx => {
+        await this.run("SELECT set_config('tlx.skip_settings_rev_trg', '1', true)", [], tx);
+        let inserted = 0;
+        for (const batch of batches(pairs)) {
+          const rows = await this.all<{ category_id: string }>(
+            `INSERT INTO custom_category_types (category_id, type)
+             SELECT u.category_id, u.type
+             FROM (VALUES ${valuePlaceholders(batch.length, 2)}) AS u(category_id, type)
+             JOIN custom_categories c ON c.id = u.category_id
+             ON CONFLICT DO NOTHING
+             RETURNING category_id`,
+            batch.flat(),
+            tx,
+          );
+          inserted += rows.length;
+        }
+        if (inserted > 0) {
+          const rev = await this.nextCounter('settingsRev', tx);
+          await this.setMeta('customCategoriesRev', rev, tx);
+        }
+        return inserted;
+      }),
+    );
+  }
+
   /** All custom categories with their item types and pinned attributes, sorted by id. */
   async customCategories(q: Queryable = this.sql): Promise<CustomCategory[]> {
     const rows = await this.all<{ id: string; name: string; parent: string | null }>(

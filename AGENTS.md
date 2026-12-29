@@ -326,8 +326,13 @@ committing.
   falsely closed lots in place so corrected fields and details survive.
   `untypedItems()` only returns open lots with `lot_details` saved, and
   `Labeller.labelAll()` holds partial batches (`< BATCH`) for `BATCH_WINDOW`
-  (15m) unless `{ flush: true }` is passed; `BrandRater` (`src/server/brandrater.ts`)
-  uses the same 15m batching for `unratedBrands()` on open lots.
+  (15m) unless `{ flush: true }` is passed; `BrandRater` (`src/server/brandrater.ts`),
+  `AttrExtractor` (`src/server/attrextractor.ts`, prose & missing pinned attrs into
+  `manual_attrs`), and `SmartHomeTagger` (`src/server/smarthome.ts`, keyword-filtered
+  smart-home rubric into `manual_attrs`, keeping `Matter=Unknown` lot-specific) use
+  the same 15m batching and shared `LlmClient` (`src/server/llm.ts`). `TypeCategorizer`
+  (`src/server/typecategorizer.ts`) runs via `Labeller.onNewTypes` only on brand-new
+  `item_type`s not previously in `item_types` or `custom_category_types`.
 - Item review scores (`item_reviews` table, `ReviewFetcher` in
   `src/server/reviews.ts`, configured via `--serper-key` / `SERPER_API_KEY`)
   query Serper.dev `/search` for items with a non-generic model number

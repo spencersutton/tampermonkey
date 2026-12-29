@@ -34,7 +34,7 @@ export type { CatalogMeta } from './store/db';
 export type { ClosedBrowseQuery, ClosedLot } from './store/closed';
 export type { Detail } from './store/details';
 export type { Item } from './store/items';
-export type { ManualAttrResult } from './store/itemTypes';
+export type { ManualAttrInput, ManualAttrResult } from './store/itemTypes';
 export type { CatalogChanges, LotPatch } from './store/lots';
 export type { PendingReviewItem } from './store/reviews';
 

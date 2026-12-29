@@ -15,6 +15,13 @@ export interface ManualAttrResult {
   seq: number;
 }
 
+/** One row to insert into `manual_attrs`, keyed by brand+model, title, or lot id. */
+export type ManualAttrInput = (
+  | { brand: string; model: string }
+  | { title: string }
+  | { lotId: number }
+) & { name: string; value: string };
+
 /** An item's brand and model as brandModelKey has them (both null unless both are known). */
 function identityKeys(item: Item): [string, string] | [null, null] {
   const bm = brandModelKey(item);
@@ -44,10 +51,149 @@ export class ItemTypeStore extends BrandManager {
 
   /** Stored open lots with fetched lot_details that still lack an item type. */
   async untypedItems(): Promise<Lot[]> {
-    return (await this.load('EXISTS (SELECT 1 FROM lot_details d WHERE d.lot_id = l.id)'))
-      .values()
-      .filter(lot => !lot.itemType)
-      .toArray();
+    return (await this.openLotsWithDetails()).filter(lot => !lot.itemType);
+  }
+
+  /** All stored open lots that have fetched lot_details. */
+  async openLotsWithDetails(): Promise<Lot[]> {
+    return [
+      ...(await this.load('EXISTS (SELECT 1 FROM lot_details d WHERE d.lot_id = l.id)')).values(),
+    ];
+  }
+
+  /** Which of `types` (lowercase) already exist in `item_types` or `custom_category_types`. */
+  async existingItemTypes(types: readonly string[]): Promise<Set<string>> {
+    const clean = [...new Set(types.map(t => t.trim().toLowerCase()).filter(Boolean))];
+    if (!clean.length) {
+      return new Set();
+    }
+    const rows = await this.all<{ type: string }>(
+      `SELECT lower(type) AS type FROM item_types WHERE lower(type) = ANY($1::text[])
+       UNION
+       SELECT lower(type) AS type FROM custom_category_types WHERE lower(type) = ANY($1::text[])`,
+      [clean],
+    );
+    return new Set(rows.map(r => r.type));
+  }
+
+  /** Bulk insert manual attributes atomically, ignoring duplicates. Returns inserted row count. */
+  async addManualAttrs(rows: readonly ManualAttrInput[]): Promise<number> {
+    const clean = rows
+      .map(r => ({ ...r, name: r.name.trim(), value: r.value.trim() }))
+      .filter(r => r.name && r.value);
+    if (!clean.length) {
+      return 0;
+    }
+    return this.serializeCatalog(() =>
+      this.tx(async tx => {
+        let inserted = 0;
+        for (const r of clean) {
+          let res: { id: string | number }[];
+          if ('brand' in r) {
+            const brand = r.brand.trim().replace(/\s+/g, ' ');
+            const model = r.model.trim().replace(/\s+/g, ' ');
+            if (!brand || !model) {
+              continue;
+            }
+            res = await this.all<{ id: string | number }>(
+              `INSERT INTO manual_attrs (brand, model, name, value) VALUES ($1, $2, $3, $4)
+               ON CONFLICT (
+                 ${keySql('brand')},
+                 ${keySql('model')},
+                 lower(btrim(name)),
+                 lower(btrim(value))
+               ) WHERE brand IS NOT NULL AND model IS NOT NULL DO NOTHING
+               RETURNING id`,
+              [brand, model, r.name, r.value],
+              tx,
+            );
+          } else if ('title' in r) {
+            const title = r.title.trim();
+            if (!title) {
+              continue;
+            }
+            res = await this.all<{ id: string | number }>(
+              `INSERT INTO manual_attrs (title, name, value) VALUES ($1, $2, $3)
+               ON CONFLICT (title, lower(btrim(name)), lower(btrim(value))) WHERE title IS NOT NULL DO NOTHING
+               RETURNING id`,
+              [title, r.name, r.value],
+              tx,
+            );
+          } else {
+            res = await this.all<{ id: string | number }>(
+              `INSERT INTO manual_attrs (lot_id, name, value) VALUES ($1, $2, $3)
+               ON CONFLICT (lot_id, lower(btrim(name)), lower(btrim(value))) WHERE lot_id IS NOT NULL DO NOTHING
+               RETURNING id`,
+              [r.lotId, r.name, r.value],
+              tx,
+            );
+          }
+          inserted += res.length;
+        }
+        return inserted;
+      }),
+    );
+  }
+
+  /** Most common non-smart-home manual attribute names per lowercase item type. */
+  async commonAttrsForTypes(
+    types: readonly string[],
+    limitPerType = 15,
+  ): Promise<Map<string, string[]>> {
+    const clean = [...new Set(types.map(t => t.trim().toLowerCase()).filter(Boolean))];
+    if (!clean.length) {
+      return new Map();
+    }
+    const rows = await this.all<{ item_type: string; name: string }>(
+      `WITH ranked AS (
+         SELECT lower(v.item_type) AS item_type, m.name, count(*) AS cnt,
+                row_number() OVER (PARTITION BY lower(v.item_type) ORDER BY count(*) DESC, m.name) AS rn
+         FROM all_lots_view v
+         JOIN manual_attrs m ON (
+           m.lot_id = v.id
+           OR (m.title IS NOT NULL AND m.title = v.title)
+           OR (m.brand IS NOT NULL AND m.model IS NOT NULL
+               AND ${keySql('m.brand')} = ${keySql("COALESCE(v.brand, '')")}
+               AND ${keySql('m.model')} = ${keySql("COALESCE(v.model, '')")})
+         )
+         WHERE lower(v.item_type) = ANY($1::text[])
+           AND lower(btrim(m.name)) NOT IN (
+             'smart home enabled', 'smart home ecosystem', 'matter', 'local control', 'local control method'
+           )
+         GROUP BY lower(v.item_type), m.name
+       )
+       SELECT item_type, name FROM ranked WHERE rn <= $2 ORDER BY item_type, rn`,
+      [clean, limitPerType],
+    );
+    const out = new Map<string, string[]>();
+    for (const r of rows) {
+      out.getOrInsertComputed(r.item_type, () => []).push(r.name);
+    }
+    return out;
+  }
+
+  /**
+   * Distinct canonical values already used in `manual_attrs` for smart home ecosystems & local
+   * control methods.
+   */
+  async smartHomeVocab(): Promise<{ ecosystems: string[]; methods: string[] }> {
+    const rows = await this.all<{ name: string; value: string }>(
+      `SELECT name, value
+       FROM manual_attrs
+       WHERE name IN ('Smart Home Ecosystem', 'Local Control Method')
+       GROUP BY name, value
+       ORDER BY name, count(*) DESC, value`,
+    );
+    const ecosystems: string[] = [];
+    const methods: string[] = [];
+    for (const r of rows) {
+      if (r.name === 'Smart Home Ecosystem') {
+        ecosystems.push(r.value);
+      } else {
+        methods.push(r.value);
+      }
+    }
+    return { ecosystems, methods };
   }
 
   /** The item types given most often to titles in a site category. */

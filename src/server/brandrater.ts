@@ -1,16 +1,14 @@
 import type { BrandRateResult } from '../shared/brands';
 import { ms } from '../shared/time';
-import { DEFAULT_MODEL, DEFAULT_URL } from './itemtypes';
 import { isRecord, prop } from './json';
+import { DEFAULT_MODEL, DEFAULT_URL, LlmClient, LlmError, parseJsonReply } from './llm';
 import { log, Waker } from './log';
-import { USER_AGENT } from './site';
 import type { Store } from './store';
 import type { UnratedBrand } from './store/brandManager';
 
 export const BRAND_BATCH = 20; // brands per request
 export const BRAND_BATCH_WINDOW = Duration.from({ minutes: 15 }); // max wait before flushing a partial batch
 const RETRY = Duration.from({ minutes: 15 }); // how often to try again after a failure, with no wake
-const TIMEOUT = Duration.from({ minutes: 1 });
 
 const PROMPT = `You rate product brands (1-5) for buyer confidence & provenance in a liquidation auction (Home Depot, Lowe's, Target, Amazon returns/overstock).
 
@@ -27,7 +25,7 @@ Rules:
 
 Reply ONLY with valid JSON: {"ratings":[{"id":123,"rating":4,"notes":"..."}]}`;
 
-export class BrandRateError extends Error {}
+export class BrandRateError extends LlmError {}
 
 export interface ParsedBrandRating {
   id: number;
@@ -41,25 +39,7 @@ export function parseBrandRatings(
   validIds: ReadonlySet<number>,
 ): Map<number, ParsedBrandRating> {
   const out = new Map<number, ParsedBrandRating>();
-  const trimmed = reply
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    const start = trimmed.indexOf('{');
-    const end = trimmed.lastIndexOf('}');
-    if (start < 0 || end <= start) {
-      return out;
-    }
-    try {
-      parsed = JSON.parse(trimmed.slice(start, end + 1));
-    } catch {
-      return out;
-    }
-  }
+  const parsed = parseJsonReply(reply);
   const list = prop(parsed, 'ratings');
   if (!Array.isArray(list)) {
     return out;
@@ -94,7 +74,7 @@ export function parseBrandRatings(
 }
 
 export class BrandRater {
-  private readonly url: string;
+  private readonly llm: LlmClient;
   private readonly waker = new Waker();
   private readonly skipped = new Set<number>(); // brands the model declined to rate in this process
   private pendingSince: Instant | null = null;
@@ -103,13 +83,13 @@ export class BrandRater {
 
   constructor(
     private readonly store: Pick<Store, 'unratedBrands' | 'unratedBrand' | 'saveBrandRatings'>,
-    private readonly key: string,
+    key: string,
     url = DEFAULT_URL,
     private readonly model = DEFAULT_MODEL,
-    private readonly fetchImpl: typeof fetch = fetch,
+    fetchImpl: typeof fetch = fetch,
     private readonly batchWindow = BRAND_BATCH_WINDOW,
   ) {
-    this.url = `${url.replace(/\/+$/, '')}/chat/completions`;
+    this.llm = new LlmClient(key, url, model, fetchImpl);
   }
 
   wake(): void {
@@ -294,17 +274,22 @@ export class BrandRater {
       const samples = b.samples.length ? ` | Samples: ${b.samples.join(' ; ')}` : '';
       return `id=${b.id} | Brand: ${b.name}${samples}`;
     });
-    const body = {
-      model: this.model,
-      messages: [
-        { role: 'system', content: PROMPT },
-        { role: 'user', content: `Rate these brands:\n${lines.join('\n')}` },
-      ],
-      temperature: 0,
-      max_tokens: 120 * brands.length + 512,
-      response_format: { type: 'json_object' },
-    };
-    const { content, raw } = await this.complete(body);
+    let content: string;
+    let raw: unknown;
+    try {
+      ({ content, raw } = await this.llm.complete(
+        [
+          { role: 'system', content: PROMPT },
+          { role: 'user', content: `Rate these brands:\n${lines.join('\n')}` },
+        ],
+        { maxTokens: 120 * brands.length + 512, json: true },
+      ));
+    } catch (e) {
+      if (e instanceof LlmError) {
+        throw new BrandRateError(e.message);
+      }
+      throw e;
+    }
     const parsed = parseBrandRatings(content, new Set(brands.map(b => b.id)));
     if (!parsed.size && brands.length) {
       log.warn(
@@ -312,38 +297,5 @@ export class BrandRater {
       );
     }
     return parsed;
-  }
-
-  private async complete(body: unknown): Promise<{ content: string; raw: unknown }> {
-    let res: Response;
-    try {
-      res = await this.fetchImpl(this.url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.key}`,
-          'Content-Type': 'application/json',
-          'User-Agent': USER_AGENT,
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(ms(TIMEOUT)),
-      });
-    } catch (e) {
-      throw new BrandRateError(String(e));
-    }
-    if (!res.ok) {
-      throw new BrandRateError(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    }
-    let d: unknown;
-    try {
-      d = await res.json();
-    } catch (e) {
-      throw new BrandRateError(String(e));
-    }
-    const choices = prop(d, 'choices');
-    const content = prop(prop(Array.isArray(choices) ? choices[0] : null, 'message'), 'content');
-    if (content === null || typeof content === 'string') {
-      return { content: content ?? '', raw: d };
-    }
-    throw new BrandRateError(`unexpected reply shape: ${JSON.stringify(d).slice(0, 500)}`);
   }
 }
