@@ -1,8 +1,11 @@
 // Force the item type classifier to label all currently untyped open lots
 // (flushing partial batches immediately instead of waiting for BATCH_WINDOW).
+// Loads the repo root .env automatically when present.
 //
-//   TLX_LLM_KEY=... bun scripts/label-types.ts
-//   bun scripts/label-types.ts --llm-key ... --db postgres://opc@localhost:5432/tlx
+//   bun scripts/label-types.ts
+//   bun scripts/label-types.ts --db postgres://opc@localhost:5432/tlx
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
 
@@ -11,6 +14,11 @@ import '../src/shared/globals';
 import { DEFAULT_MODEL, DEFAULT_URL, Labeller } from '../src/server/itemtypes';
 import { DEFAULT_DB_URL, Store } from '../src/server/store';
 
+const ENV_FILE = join(new URL('../', import.meta.url).pathname, '.env');
+if (existsSync(ENV_FILE)) {
+  process.loadEnvFile(ENV_FILE);
+}
+
 const env = (name: string) => process.env[name];
 const DEFAULT_DB = env('TLX_DB') ?? env('DATABASE_URL') ?? DEFAULT_DB_URL;
 
@@ -18,6 +26,7 @@ const HELP = `Usage: bun scripts/label-types.ts [options]
 
 Force the item type classifier to run immediately on all untyped open lots
 with fetched lot_details, flushing partial batches without waiting 15 minutes.
+Loads .env from the repo root automatically when present.
 
 Options:
   --db URL           PostgreSQL connection URL (or TLX_DB / DATABASE_URL; default ${DEFAULT_DB_URL})
