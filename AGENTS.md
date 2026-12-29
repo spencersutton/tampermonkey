@@ -163,6 +163,9 @@ committing.
   `FiltersPage.tsx`; logic in `src/app/logic/filtersModal.ts`).
 - `bun scripts/query.ts` compares nonempty filter match sets across all rows
   in `all_lots_view` using the `filters` table.
+- `bun scripts/label-types.ts` flushes the item type classifier immediately
+  (`labelAll({ flush: true })`) for untyped open lots with fetched
+  `lot_details` (takes `--llm-key` / `TLX_LLM_KEY` and `--db` / `TLX_DB`).
 
 ## Architecture & conventions
 
