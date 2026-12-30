@@ -2,7 +2,7 @@ import { memo } from 'preact/compat';
 import { useCallback, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
-import { retailBreakdown, retailWithTax } from '../../shared/cost';
+import { preTaxCost, retailBreakdown, retailWithTax } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
@@ -51,9 +51,21 @@ const LEDGER_COLUMNS: ReadonlyArray<{ key: LedgerSortKey; label: string }> = [
   { key: 'ends', label: 'Ends · Bids' },
 ];
 
+function groupRetailPct(row: Row, retailPrice: number): number | null {
+  if (retailPrice <= 0) {
+    return null;
+  }
+  return (
+    Math.round(
+      (preTaxCost(row.lot.current_price, row.transferFee, row.lotFee) / retailPrice) * 100,
+    ) / 100
+  );
+}
+
 interface Props {
   title: string;
   lead: Row;
+  retailPrice: number;
   rows: readonly Row[];
   isNew: (lot: Lot) => boolean;
   deferred?: boolean;
@@ -63,6 +75,7 @@ interface Props {
 export const LotGroupCard = memo(function LotGroupCard({
   title,
   lead,
+  retailPrice,
   rows,
   isNew,
   deferred,
@@ -114,7 +127,8 @@ export const LotGroupCard = memo(function LotGroupCard({
       cheapestRow = r;
     }
   }
-  const bestPct = cheapestRow.retailPct != null ? Math.round(cheapestRow.retailPct * 100) : null;
+  const bestRatio = groupRetailPct(cheapestRow, retailPrice);
+  const bestPct = bestRatio != null ? Math.round(bestRatio * 100) : null;
 
   const hideAllLabel = allHidden
     ? `Unhide all ${rows.length} lots`
@@ -176,9 +190,9 @@ export const LotGroupCard = memo(function LotGroupCard({
         </div>
 
         <div class="group-summary">
-          {leadLot.estimated_retail_price > 0 ? (
-            <span class="group-msrp" title={retailBreakdown(leadLot.estimated_retail_price)}>
-              Retail <strong>{format.money(retailWithTax(leadLot.estimated_retail_price))}</strong>
+          {retailPrice > 0 ? (
+            <span class="group-msrp" title={retailBreakdown(retailPrice)}>
+              Retail <strong>{format.money(retailWithTax(retailPrice))}</strong>
             </span>
           ) : (
             <span class="group-msrp">No retail estimate</span>
@@ -239,6 +253,7 @@ export const LotGroupCard = memo(function LotGroupCard({
             <LedgerRow
               key={row.lot.id}
               row={row}
+              retailPrice={retailPrice}
               isBest={row.lot.id === bestLotId}
               isNew={isNew(row.lot)}
               conditionDesc={conditions.get(row.lot.condition.value)?.description}
@@ -266,11 +281,13 @@ export const LotGroupCard = memo(function LotGroupCard({
 
 function LedgerRow({
   row,
+  retailPrice,
   isBest,
   isNew,
   conditionDesc,
 }: {
   row: Row;
+  retailPrice: number;
   isBest: boolean;
   isNew: boolean;
   conditionDesc: string | undefined;
@@ -283,8 +300,9 @@ function LedgerRow({
   const href = lotHref(lot.auction_period, lot.id);
   const open = openHandler(() => openLot(lot));
   const hideLabel = hidden ? 'Unhide this lot' : 'Hide this lot';
-  const pct = row.retailPct != null ? Math.round(row.retailPct * 100) : null;
-  const tone = dealTone(row.retailPct);
+  const ratio = groupRetailPct(row, retailPrice);
+  const pct = ratio != null ? Math.round(ratio * 100) : null;
+  const tone = dealTone(ratio);
   const condTone = conditionTone(lot.condition.display_name);
   const conditionTitle = [conditionDesc, `Filter by condition: ${lot.condition.display_name}`]
     .filter(Boolean)

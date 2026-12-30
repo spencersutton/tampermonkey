@@ -20,7 +20,7 @@ export const isGroupedSort = (sort: ViewState['sort']): boolean => GROUPED_SORTS
 
 export type GridEntry =
   | { kind: 'single'; row: Row }
-  | { kind: 'group'; key: string; title: string; lead: Row; rows: Row[] };
+  | { kind: 'group'; key: string; title: string; lead: Row; retailPrice: number; rows: Row[] };
 
 const TITLE_CASE_WORD = /\b[A-Z][a-z]/g;
 const UPPERCASE_LETTER = /[A-Z]/g;
@@ -155,9 +155,38 @@ export function sameItemListings(
 }
 
 /**
- * Group identical items in the catalog grid for sorts that naturally cluster them together. Splits
- * lots with different retail prices (usually a site mismatch), keeps each group at the position of
- * its first appearance, and orders lots inside each group best-condition / cheapest first.
+ * Pick the modal (most frequent) positive estimated retail price from a group of identical items.
+ * Ties keep the first price seen; returns 0 when no lot has a positive estimate.
+ */
+export function pickGroupRetailPrice(prices: readonly number[]): number {
+  const counts = new Map<number, { count: number; price: number }>();
+  for (const price of prices) {
+    if (price <= 0) {
+      continue;
+    }
+    const cents = Math.round(price * 100);
+    const entry = counts.get(cents);
+    if (entry) {
+      entry.count++;
+    } else {
+      counts.set(cents, { count: 1, price });
+    }
+  }
+  let bestPrice = 0;
+  let bestCount = 0;
+  for (const { count, price } of counts.values()) {
+    if (count > bestCount) {
+      bestCount = count;
+      bestPrice = price;
+    }
+  }
+  return bestPrice;
+}
+
+/**
+ * Group identical items in the catalog grid for sorts that naturally cluster them together. Keeps
+ * each group at the position of its first appearance, picks the modal estimated retail price, and
+ * orders lots inside each group best-condition / cheapest first.
  */
 export function groupGridRows(
   rows: readonly Row[],
@@ -168,8 +197,8 @@ export function groupGridRows(
     return rows.map(row => ({ kind: 'single', row }));
   }
 
-  const buckets = new Map<string, Row[]>();
-  const order: Array<{ kind: 'single'; row: Row } | { kind: 'bucket'; key: string }> = [];
+  const buckets = new Map<number, Row[]>();
+  const order: Array<{ kind: 'single'; row: Row } | { kind: 'bucket'; groupId: number }> = [];
 
   for (const row of rows) {
     const { lot } = row;
@@ -177,14 +206,12 @@ export function groupGridRows(
       order.push({ kind: 'single', row });
       continue;
     }
-    const retailCents = Math.round(lot.estimated_retail_price * 100);
-    const key = `${lot.groupId}:${retailCents}`;
-    const bucket = buckets.get(key);
+    const bucket = buckets.get(lot.groupId);
     if (bucket) {
       bucket.push(row);
     } else {
-      buckets.set(key, [row]);
-      order.push({ kind: 'bucket', key });
+      buckets.set(lot.groupId, [row]);
+      order.push({ kind: 'bucket', groupId: lot.groupId });
     }
   }
 
@@ -192,7 +219,7 @@ export function groupGridRows(
     if (slot.kind === 'single') {
       return slot;
     }
-    const bucket = buckets.get(slot.key)!;
+    const bucket = buckets.get(slot.groupId)!;
     if (bucket.length < 2) {
       return { kind: 'single', row: bucket[0]! };
     }
@@ -200,9 +227,10 @@ export function groupGridRows(
     const lead = sorted[0]!;
     return {
       kind: 'group',
-      key: `g:${slot.key}`,
+      key: `g:${slot.groupId}`,
       title: pickGroupTitle(sorted.map(r => r.lot.title)),
       lead,
+      retailPrice: pickGroupRetailPrice(sorted.map(r => r.lot.estimated_retail_price)),
       rows: sorted,
     };
   });

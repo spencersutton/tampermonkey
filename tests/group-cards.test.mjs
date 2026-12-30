@@ -11,6 +11,7 @@ const {
   sameItemListings,
   isGroupedSort,
   pickGroupTitle,
+  pickGroupRetailPrice,
   groupGridRows,
   nextLedgerSort,
   sortLedgerRows,
@@ -142,7 +143,15 @@ test('pickGroupTitle prefers Title Case, then uppercase letters, then longest ti
   );
 });
 
-test('groupGridRows groups same-item same-retail lots on grouped sorts and splits mismatched retail', () => {
+test('pickGroupRetailPrice picks the modal positive price, breaking ties by first seen', () => {
+  assert.equal(pickGroupRetailPrice([350, 200, 200]), 200);
+  assert.equal(pickGroupRetailPrice([0, 0, 150]), 150);
+  assert.equal(pickGroupRetailPrice([350, 200]), 350);
+  assert.equal(pickGroupRetailPrice([0, 0]), 0);
+  assert.equal(pickGroupRetailPrice([]), 0);
+});
+
+test('groupGridRows groups same-item lots regardless of retail price and picks the modal retail', () => {
   const row = (id, fields = {}) => makeRow(lot(id, fields), 'Raleigh', EX);
   const rows = [
     row(1, {
@@ -169,7 +178,7 @@ test('groupGridRows groups same-item same-retail lots on grouped sorts and split
       groupId: 10,
       estimated_retail_price: 350,
       condition: { value: 1, display_name: 'New' },
-      current_price: 60,
+      current_price: 40,
     }),
     row(5, {
       title: 'Tool bundle A',
@@ -195,22 +204,21 @@ test('groupGridRows groups same-item same-retail lots on grouped sorts and split
     true,
   );
 
-  // Grouped sort merges lots 1 & 3 at lot 1's slot, separates lot 4 (different retail), and skips "[x] lot".
+  // Grouped sort merges lots 1, 3, and 4 at lot 1's slot with modal retail 200 (even though lead lot 4 is 350), and skips "[x] lot".
   const entries = groupGridRows(rows, 'brand-model-asc');
-  assert.equal(entries.length, 5);
+  assert.equal(entries.length, 4);
   assert.equal(entries[0].kind, 'group');
   assert.equal(entries[0].title, 'Cold Water Electric Pressure Washer');
-  assert.equal(entries[0].lead.lot.id, 3);
+  assert.equal(entries[0].lead.lot.id, 4);
+  assert.equal(entries[0].retailPrice, 200);
   assert.deepEqual(
     entries[0].rows.map(r => r.lot.id),
-    [3, 1],
+    [4, 3, 1],
   );
   assert.equal(entries[1].kind, 'single');
   assert.equal(entries[1].row.lot.id, 2);
   assert.equal(entries[2].kind, 'single');
-  assert.equal(entries[2].row.lot.id, 4);
   assert.equal(entries[3].kind, 'single');
-  assert.equal(entries[4].kind, 'single');
 });
 
 test('toggleLotIdFilters hides all unhidden lots in a group, and unhides all when all are hidden', () => {

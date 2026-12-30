@@ -442,6 +442,7 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
           key={entry.key}
           title={entry.title}
           lead={entry.lead}
+          retailPrice={entry.retailPrice}
           rows={entry.rows}
           isNew={isNew}
           deferred={index >= 24}
