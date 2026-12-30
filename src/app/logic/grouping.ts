@@ -74,6 +74,53 @@ function conditionRank(lot: Lot): number {
 const byConditionThenCost = (a: Row, b: Row) =>
   +a.pickupOnly - +b.pickupOnly || conditionRank(a.lot) - conditionRank(b.lot) || byCost(a, b);
 
+export type LedgerSortKey = 'condition' | 'price' | 'location' | 'ends';
+export type LedgerSortDir = 'asc' | 'desc';
+
+export interface LedgerSort {
+  key: LedgerSortKey;
+  dir: LedgerSortDir;
+}
+
+/** Cycle a combined-item ledger column sort: inactive → asc → desc → default (null). */
+export function nextLedgerSort(current: LedgerSort | null, key: LedgerSortKey): LedgerSort | null {
+  if (current?.key !== key) {
+    return { key, dir: 'asc' };
+  }
+  return current.dir === 'asc' ? { key, dir: 'desc' } : null;
+}
+
+/** Sort a combined-item group's rows by a ledger column, or preserve default order when null. */
+export function sortLedgerRows(rows: readonly Row[], sort: LedgerSort | null): readonly Row[] {
+  if (!sort) {
+    return rows;
+  }
+  const sign = sort.dir === 'asc' ? 1 : -1;
+  return rows.toSorted((a, b) => {
+    let cmp = 0;
+    switch (sort.key) {
+      case 'condition':
+        cmp = conditionRank(a.lot) - conditionRank(b.lot);
+        break;
+      case 'price':
+        cmp = a.total - b.total || a.lot.current_price - b.lot.current_price;
+        break;
+      case 'location':
+        cmp =
+          a.lot.location.name.localeCompare(b.lot.location.name, undefined, {
+            sensitivity: 'base',
+          }) ||
+          +a.pickupOnly - +b.pickupOnly ||
+          a.transferFee - b.transferFee;
+        break;
+      case 'ends':
+        cmp = endsAtMs(a.lot) - endsAtMs(b.lot) || a.lot.bid_count - b.lot.bid_count;
+        break;
+    }
+    return cmp * sign || byCost(a, b);
+  });
+}
+
 /**
  * Open listings that the server grouped as the same item as `lot`, sorted best condition then
  * cheapest total cost first. Returns an empty array when there are no other matching open listings

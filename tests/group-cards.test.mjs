@@ -7,9 +7,14 @@ import { createTestServer } from './vite.mjs';
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { sameItemListings, isGroupedSort, pickGroupTitle, groupGridRows } = await vite.ssrLoadModule(
-  '/src/app/logic/grouping.ts',
-);
+const {
+  sameItemListings,
+  isGroupedSort,
+  pickGroupTitle,
+  groupGridRows,
+  nextLedgerSort,
+  sortLedgerRows,
+} = await vite.ssrLoadModule('/src/app/logic/grouping.ts');
 const { makeRow } = await vite.ssrLoadModule('/src/app/logic/rows.ts');
 const { toggleLotIdFilters } = await vite.ssrLoadModule('/src/shared/filters.ts');
 const { conditionTone, dealTone } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
@@ -277,4 +282,90 @@ test('LocationText shows only the location name unless pickup-only', () => {
   });
   assert.equal(textOf(pickupOnly), 'Anderson only');
   assert.match(pickupOnly.props.title, /Not transferable/);
+});
+
+test('nextLedgerSort cycles inactive → asc → desc → default and switches columns to asc', () => {
+  assert.deepEqual(nextLedgerSort(null, 'price'), { key: 'price', dir: 'asc' });
+  assert.deepEqual(nextLedgerSort({ key: 'price', dir: 'asc' }, 'price'), {
+    key: 'price',
+    dir: 'desc',
+  });
+  assert.equal(nextLedgerSort({ key: 'price', dir: 'desc' }, 'price'), null);
+  assert.deepEqual(nextLedgerSort({ key: 'price', dir: 'desc' }, 'ends'), {
+    key: 'ends',
+    dir: 'asc',
+  });
+});
+
+test('sortLedgerRows sorts by condition, price, location, and ends in both directions', () => {
+  const row = (id, fields = {}) => makeRow(lot(id, fields), 'Raleigh', EX);
+  const rows = [
+    row(1, {
+      condition: { value: 3, display_name: 'Used' },
+      current_price: 20,
+      location: { id: 2, name: 'Durham' },
+      is_transferable: true,
+      transfer_fee: 5,
+      ends_at: new Date(NOW + 30 * 60_000).toISOString(),
+      bid_count: 4,
+    }),
+    row(2, {
+      condition: { value: 1, display_name: 'New' },
+      current_price: 50,
+      location: { id: 1, name: 'Raleigh' },
+      ends_at: new Date(NOW + 10 * 60_000).toISOString(),
+      bid_count: 1,
+    }),
+    row(3, {
+      condition: { value: 2, display_name: 'Like New' },
+      current_price: 10,
+      location: { id: 3, name: 'Anderson' },
+      is_transferable: false,
+      ends_at: new Date(NOW + 20 * 60_000).toISOString(),
+      bid_count: 0,
+    }),
+  ];
+
+  // null preserves input order without copying
+  assert.equal(sortLedgerRows(rows, null), rows);
+
+  // Condition: New (2) → Like New (3) → Used (1)
+  assert.deepEqual(
+    sortLedgerRows(rows, { key: 'condition', dir: 'asc' }).map(r => r.lot.id),
+    [2, 3, 1],
+  );
+  assert.deepEqual(
+    sortLedgerRows(rows, { key: 'condition', dir: 'desc' }).map(r => r.lot.id),
+    [1, 3, 2],
+  );
+
+  // Price (total cost): lot 3 ($10) → lot 1 ($20 + $5 transfer) → lot 2 ($50)
+  assert.deepEqual(
+    sortLedgerRows(rows, { key: 'price', dir: 'asc' }).map(r => r.lot.id),
+    [3, 1, 2],
+  );
+  assert.deepEqual(
+    sortLedgerRows(rows, { key: 'price', dir: 'desc' }).map(r => r.lot.id),
+    [2, 1, 3],
+  );
+
+  // Location: Anderson (3) → Durham (1) → Raleigh (2)
+  assert.deepEqual(
+    sortLedgerRows(rows, { key: 'location', dir: 'asc' }).map(r => r.lot.id),
+    [3, 1, 2],
+  );
+  assert.deepEqual(
+    sortLedgerRows(rows, { key: 'location', dir: 'desc' }).map(r => r.lot.id),
+    [2, 1, 3],
+  );
+
+  // Ends: 10m (2) → 20m (3) → 30m (1)
+  assert.deepEqual(
+    sortLedgerRows(rows, { key: 'ends', dir: 'asc' }).map(r => r.lot.id),
+    [2, 3, 1],
+  );
+  assert.deepEqual(
+    sortLedgerRows(rows, { key: 'ends', dir: 'desc' }).map(r => r.lot.id),
+    [1, 3, 2],
+  );
 });

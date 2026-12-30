@@ -8,6 +8,12 @@ import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
 import { hasBidOn, isLeading } from '../logic/bid';
 import { categorySelection } from '../logic/categories';
+import {
+  nextLedgerSort,
+  sortLedgerRows,
+  type LedgerSort,
+  type LedgerSortKey,
+} from '../logic/grouping';
 import type { Row } from '../logic/rows';
 import { siteConditions } from '../server/conditions';
 import { CardBrandModel } from './Brands';
@@ -38,6 +44,13 @@ import { observeLot } from './viewport';
 
 const MAX_VISIBLE_ROWS = 4;
 
+const LEDGER_COLUMNS: ReadonlyArray<{ key: LedgerSortKey; label: string }> = [
+  { key: 'condition', label: 'Condition' },
+  { key: 'price', label: 'Bid · Total' },
+  { key: 'location', label: 'Location' },
+  { key: 'ends', label: 'Ends · Bids' },
+];
+
 interface Props {
   title: string;
   lead: Row;
@@ -55,6 +68,7 @@ export const LotGroupCard = memo(function LotGroupCard({
   deferred,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const [sort, setSort] = useState<LedgerSort | null>(null);
   const [placeholder, setPlaceholder] = useState<number | null>(deferred ? 0 : null);
   const observe = useCallback(
     (element: HTMLElement | null) =>
@@ -106,8 +120,10 @@ export const LotGroupCard = memo(function LotGroupCard({
     ? `Unhide all ${rows.length} lots`
     : `Hide all ${rows.length} lots`;
   const conditions = siteConditions();
-  const visibleRows = expanded ? rows : rows.slice(0, MAX_VISIBLE_ROWS);
-  const overflowRows = rows.slice(MAX_VISIBLE_ROWS);
+  const bestLotId = !lead.pickupOnly && !lead.matched ? lead.lot.id : null;
+  const sortedRows = sortLedgerRows(rows, sort);
+  const visibleRows = expanded ? sortedRows : sortedRows.slice(0, MAX_VISIBLE_ROWS);
+  const overflowRows = sortedRows.slice(MAX_VISIBLE_ROWS);
   let overflowRange = '';
   if (overflowRows.length) {
     let min = Infinity;
@@ -185,23 +201,50 @@ export const LotGroupCard = memo(function LotGroupCard({
       </div>
 
       <div class="group-ledger">
-        <div class="ledger-cols" aria-hidden="true">
-          <span>Condition</span>
-          <span>Bid · Total</span>
-          <span>Location</span>
-          <span>Ends · Bids</span>
-          <span class="ledger-cols-action">Action</span>
-        </div>
+        <div class="ledger-grid">
+          <div class="ledger-cols">
+            {LEDGER_COLUMNS.map(col => {
+              const active = sort?.key === col.key;
+              let glyph = '↕';
+              if (active) {
+                glyph = sort.dir === 'asc' ? '▲' : '▼';
+              }
+              let titleText = `Sort by ${col.label}`;
+              if (active) {
+                titleText =
+                  sort.dir === 'asc'
+                    ? `Sorted by ${col.label} (ascending) — click to reverse`
+                    : `Sorted by ${col.label} (descending) — click to reset`;
+              }
+              return (
+                <button
+                  key={col.key}
+                  type="button"
+                  class={`ledger-sort ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                  title={titleText}
+                  onClick={() => setSort(cur => nextLedgerSort(cur, col.key))}
+                >
+                  <span>{col.label}</span>
+                  <span class="ledger-sort-icon" aria-hidden="true">
+                    {glyph}
+                  </span>
+                </button>
+              );
+            })}
+            <span class="ledger-cols-action">Action</span>
+          </div>
 
-        {visibleRows.map((row, index) => (
-          <LedgerRow
-            key={row.lot.id}
-            row={row}
-            isBest={index === 0 && !row.pickupOnly && !row.matched}
-            isNew={isNew(row.lot)}
-            conditionDesc={conditions.get(row.lot.condition.value)?.description}
-          />
-        ))}
+          {visibleRows.map(row => (
+            <LedgerRow
+              key={row.lot.id}
+              row={row}
+              isBest={row.lot.id === bestLotId}
+              isNew={isNew(row.lot)}
+              conditionDesc={conditions.get(row.lot.condition.value)?.description}
+            />
+          ))}
+        </div>
 
         {overflowRows.length > 0 && (
           <button

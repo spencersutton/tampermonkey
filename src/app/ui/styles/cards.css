@@ -896,21 +896,29 @@
   background: color-mix(in srgb, var(--bg) 35%, var(--paper));
 }
 
+.ledger-grid {
+  display: grid;
+  grid-template-columns:
+    minmax(72px, 0.85fr)
+    minmax(90px, 1fr)
+    minmax(72px, 0.9fr)
+    minmax(68px, 0.75fr)
+    auto;
+  column-gap: 8px;
+}
+
 .ledger-cols,
 .ledger-row {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(68px, 0.75fr) minmax(84px, 1fr) minmax(66px, 0.85fr) minmax(
-      58px,
-      0.65fr
-    ) auto;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
+  padding-inline: 10px;
 }
 
 .ledger-cols {
-  padding-top: 6px;
-  padding-bottom: 6px;
+  padding-top: 5px;
+  padding-bottom: 5px;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -920,13 +928,56 @@
   border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
 }
 
+.ledger-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  justify-self: start;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: color 0.12s;
+}
+
+.ledger-sort:hover,
+.ledger-sort:focus-visible {
+  color: var(--text);
+}
+
+.ledger-sort.active {
+  color: var(--primary);
+}
+
+.ledger-sort-icon {
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.45;
+  flex-shrink: 0;
+}
+
+.ledger-sort:hover .ledger-sort-icon,
+.ledger-sort:focus-visible .ledger-sort-icon,
+.ledger-sort.active .ledger-sort-icon {
+  opacity: 1;
+}
+
 .ledger-cols-action {
+  justify-self: end;
   text-align: right;
 }
 
 .ledger-row {
   padding-top: 8px;
   padding-bottom: 8px;
+  row-gap: 4px;
   background: var(--paper);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   font-size: 12px;
@@ -1186,7 +1237,20 @@
     margin-top: 0;
   }
 
+  .ledger-grid {
+    display: flex;
+    flex-direction: column;
+  }
+
   .ledger-cols {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 5px 10px;
+  }
+
+  .ledger-cols-action {
     display: none;
   }
 
