@@ -497,6 +497,7 @@ export const gridView = computed(() => {
     filteredOnly.value,
     filteredRuleId.value,
     includeExcluded.value,
+    getSetting(KEYS.newHours),
   );
 });
 /** Every filter option among open lots, with catalog-wide counts; these don't follow live prices. */

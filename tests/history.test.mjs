@@ -186,7 +186,7 @@ test('closeLot ignores repeated Escape while history.back is pending and restore
 
 test('restores serialized new-since filters and compares/formats epoch-ms timestamps', async () => {
   const { computeView } = await vite.ssrLoadModule('/src/app/logic/view.ts');
-  const { DEFAULT_VIEW, NEW_WINDOW, normalizeView } = await vite.ssrLoadModule(
+  const { DEFAULT_VIEW, NEW_WINDOW, newWindowSince, normalizeView } = await vite.ssrLoadModule(
     '/src/app/logic/viewState.ts',
   );
   const { firstSeenAfter } = await vite.ssrLoadModule('/src/app/logic/predicates.ts');
@@ -195,7 +195,8 @@ test('restores serialized new-since filters and compares/formats epoch-ms timest
   const { rawLot } = await import('./raw-lot.mjs');
 
   assert.equal(normalizeView({ newSince: 123 }).newSince, 123);
-  assert.equal(normalizeView({ newSince: '12h' }).newSince, '12h');
+  assert.equal(normalizeView({ newSince: 'recent' }).newSince, 'recent');
+  assert.equal(normalizeView({ newSince: '12h' }).newSince, 'recent');
   assert.equal(normalizeView({ newSince: '1970-01-01T00:00:00.123Z' }).newSince, null);
 
   const S = 1000;
@@ -215,6 +216,8 @@ test('restores serialized new-since filters and compares/formats epoch-ms timest
   const t0 = 1_700_000_000_000;
   const windowMs = ms(NEW_WINDOW);
   assert.equal(windowMs, 12 * 3_600_000);
+  assert.equal(newWindowSince(t0, 24), t0 - 24 * H);
+  assert.equal(newWindowSince(t0, 0), null);
   const endsAt = new Date(t0 + 86_400_000).toISOString();
   const lots = [
     {
@@ -227,18 +230,48 @@ test('restores serialized new-since filters and compares/formats epoch-ms timest
     },
     {
       ...rawLot({ id: 3, title: 'Older', current_end_time: endsAt }),
-      firstSeenAt: t0 - windowMs - 1000,
+      firstSeenAt: t0 - 18 * H,
     },
     { ...rawLot({ id: 4, title: 'Initial', current_end_time: endsAt }), firstSeenAt: 0 },
   ];
   const ex = { filters: [], filterOn: true, removeFiltered: false, customCategories: [] };
-  const result = computeView(lots, { ...DEFAULT_VIEW, newSince: '12h' }, 'Raleigh', ex, t0);
+  const result = computeView(lots, { ...DEFAULT_VIEW, newSince: 'recent' }, 'Raleigh', ex, t0);
   assert.deepEqual(
     result.rows.map(r => r.lot.id),
     [1],
   );
   assert.deepEqual(
-    computeView(lots, { ...DEFAULT_VIEW, newSince: '12h' }, 'Raleigh', ex, t0 + 1).rows,
+    computeView(lots, { ...DEFAULT_VIEW, newSince: 'recent' }, 'Raleigh', ex, t0 + 1).rows,
+    [],
+  );
+  assert.deepEqual(
+    computeView(
+      lots,
+      { ...DEFAULT_VIEW, newSince: 'recent' },
+      'Raleigh',
+      ex,
+      t0,
+      undefined,
+      false,
+      null,
+      false,
+      24,
+    ).rows.map(r => r.lot.id),
+    [1, 2, 3],
+  );
+  assert.deepEqual(
+    computeView(
+      lots,
+      { ...DEFAULT_VIEW, newSince: 'recent' },
+      'Raleigh',
+      ex,
+      t0,
+      undefined,
+      false,
+      null,
+      false,
+      0,
+    ).rows,
     [],
   );
 });

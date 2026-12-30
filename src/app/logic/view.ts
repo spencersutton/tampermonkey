@@ -1,6 +1,7 @@
 // Catalog view: filters and sorts the cached catalog locally for the grid, with
 // counts for the status line and sidebar.
 
+import { DEFAULT_NEW_HOURS } from '../../shared/constants';
 import {
   evaluateFilterRules,
   formatRuleLabel,
@@ -43,6 +44,7 @@ export function computeView(
   filteredOnly = false,
   filteredRuleId: string | null = null,
   includeExcluded = false,
+  newHours = DEFAULT_NEW_HOURS,
 ): ViewResult {
   const lotList = Array.isArray(lots) ? lots : [...lots];
   const openLots = lotList.every(l => isLotOpen(l, now, SOFT_CLOSE_GRACE_MS))
@@ -130,7 +132,7 @@ export function computeView(
   }
 
   const run = (v: ViewState) => {
-    const p = makePredicates(v, now, details);
+    const p = makePredicates(v, now, details, newHours);
     const counts = emptyCounts();
     const rows: Row[] = [];
     let excludedMatches = 0;

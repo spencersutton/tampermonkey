@@ -14,7 +14,7 @@ import { sameFilters, savedFilters, suggestName, type SavedSearch } from '../log
 import { ago, countdown } from '../logic/util';
 import {
   activeFilterCount,
-  NEW_WINDOW,
+  newWindowSince,
   normalizeView,
   SORTS,
   type ViewState,
@@ -389,19 +389,20 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
   const visibleEntries = shownEntries.value;
   const curFiltered = filteredOnly.value;
   const titleLines = getSetting(KEYS.titleLines);
+  const newHours = getSetting(KEYS.newHours);
   const activeSaved = activeSavedSearch(view, curFiltered);
-  // Lots first seen within the last 12 hours get a badge; while a saved
+  // Lots first seen within the configured window get a badge; while a saved
   // search is open, since that search's previous visit instead.
   const now30 = clock(EVERY_30_SECONDS);
   const hl = highlight.value;
   const sinceSaved = hl != null && activeSaved?.id === hl.id;
-  let newSince = now30 - ms(NEW_WINDOW);
+  let newSince: number | null = newWindowSince(now30, newHours);
   if (typeof view.newSince === 'number') {
     newSince = view.newSince;
   } else if (sinceSaved) {
     newSince = hl.since;
   }
-  const isNew = (lot: Lot) => firstSeenAfter(lot, newSince);
+  const isNew = (lot: Lot) => newSince != null && firstSeenAfter(lot, newSince);
   const freshMatches = view.newSince == null ? result.rows.filter(r => isNew(r.lot)).length : 0;
   const showingExcluded = includeExcluded.value;
   const hasExcludedMatches = result.excludedMatches > 0;
@@ -511,8 +512,8 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
             )}
             {view.newSince != null && (
               <span class="new-line">
-                {view.newSince === '12h'
-                  ? 'Only lots listed in the last 12 hours'
+                {view.newSince === 'recent'
+                  ? `Only lots listed in the last ${format.plural(newHours, 'hour')}`
                   : `Only lots listed since ${format.shortTime(view.newSince)}`}
                 <button type="button" class="btn-text" onClick={() => setView({ newSince: null })}>
                   Show all
@@ -524,11 +525,11 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
                 {format.num(freshMatches)} new{' '}
                 {sinceSaved
                   ? `since your last look at “${activeSaved.name}”`
-                  : 'in the last 12 hours'}
+                  : `in the last ${format.plural(newHours, 'hour')}`}
                 <button
                   type="button"
                   class="btn-text"
-                  onClick={() => setView({ newSince: sinceSaved ? hl.since : '12h' })}
+                  onClick={() => setView({ newSince: sinceSaved ? hl.since : 'recent' })}
                 >
                   Show only new
                 </button>

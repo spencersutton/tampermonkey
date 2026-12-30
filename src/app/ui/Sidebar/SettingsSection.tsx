@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import {
+  DEFAULT_NEW_HOURS,
   DEFAULT_SYNC_MINUTES,
   DEFAULT_TITLE_LINES,
   MIN_SYNC_MINUTES,
@@ -14,9 +15,10 @@ import { AccountSettings } from '../Auth';
 import { Collapsible } from './Collapsible';
 import { NumberInput } from './NumberInput';
 
-/** Pickup location, full-refresh interval, title lines and the account. */
+/** Pickup location, full-refresh interval, new-lot window, title lines and the account. */
 export function SettingsSection() {
   const [minutes, setMinutes] = useSetting(KEYS.syncMinutes);
+  const [newHours, setNewHours] = useSetting(KEYS.newHours);
   const [titleLines, setTitleLines] = useSetting(KEYS.titleLines);
   const [groupItems, setGroupItems] = useSetting(KEYS.groupItems);
   const [alertsEnabled] = useSetting(KEYS.alertsEnabled);
@@ -43,6 +45,15 @@ export function SettingsSection() {
           onChange={setMinutes}
           type="number"
           min={MIN_SYNC_MINUTES}
+          step={1}
+        />
+        <NumberInput
+          label="Count lots as new for (hours, 0 = off)"
+          value={newHours}
+          parse={text => Math.max(0, Math.round(parseNum(text) ?? DEFAULT_NEW_HOURS))}
+          onChange={setNewHours}
+          type="number"
+          min={0}
           step={1}
         />
         <NumberInput

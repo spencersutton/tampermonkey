@@ -2,6 +2,7 @@
 // defaults, and normalisation of stored views.
 
 import { AttrKey } from '../../shared/attrs';
+import { DEFAULT_NEW_HOURS } from '../../shared/constants';
 import { collator } from '../../shared/sortKey';
 import { ms } from '../../shared/time';
 import { hasBidOn } from './bid';
@@ -136,11 +137,29 @@ export interface ViewState {
   excludeWatchlisted: boolean; // exclude lots on your watchlist
   ending: EndingId;
   mine: MineId;
-  newSince: number | '12h' | null; // '12h' = rolling 12h window; number = epoch ms (saved search); not saved with searches
+  newSince: number | 'recent' | null; // 'recent' = rolling new-lot window from settings; number = epoch ms (saved search); not saved with searches
 }
 
-/** How long a newly listed lot stays marked as "New" outside a saved search. */
-export const NEW_WINDOW = Duration.from({ hours: 12 });
+const HOUR_MS = ms(Duration.from({ hours: 1 }));
+
+/** Default window for how long a newly listed lot stays marked as "New" outside a saved search. */
+export const NEW_WINDOW = Duration.from({ hours: DEFAULT_NEW_HOURS });
+
+/** Rolling "New" cutoff in epoch ms, or null when the configured window is 0 (disabled). */
+export function newWindowSince(now: number, hours = DEFAULT_NEW_HOURS): number | null {
+  const clean = Number.isFinite(hours) ? Math.max(0, hours) : DEFAULT_NEW_HOURS;
+  return clean > 0 ? now - clean * HOUR_MS : null;
+}
+
+function normalizeNewSince(value: unknown): ViewState['newSince'] {
+  if (typeof value === 'number') {
+    return value;
+  }
+  if (value === 'recent' || value === '12h') {
+    return 'recent';
+  }
+  return null;
+}
 
 /** View with no filters, sorted by ending soonest. */
 export const DEFAULT_VIEW: ViewState = {
@@ -195,7 +214,7 @@ export function normalizeView(v: unknown): ViewState {
       .filter(p => p != null)
       .map(p => AttrKey.of(p.name, p.value))
       .toUnique(),
-    newSince: typeof view.newSince === 'number' || view.newSince === '12h' ? view.newSince : null,
+    newSince: normalizeNewSince(view.newSince),
     retailPctMax:
       typeof view.retailPctMax === 'number' &&
       Number.isFinite(view.retailPctMax) &&

@@ -6,7 +6,7 @@ import { SERVER_KEYS } from '../../shared/keys';
 const DB_NAME = 'tlx-cache';
 const STORE_NAME = 'state';
 const RECORD_KEY = 'catalog';
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 
 export interface CachedCatalog {
   v: number;

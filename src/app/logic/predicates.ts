@@ -2,10 +2,10 @@
 // filters and per-facet filters (kept apart so facet counts can ignore their own).
 
 import { AttrKey } from '../../shared/attrs';
+import { DEFAULT_NEW_HOURS } from '../../shared/constants';
 import { endsAtMs } from '../../shared/lot';
 import type { ItemDetails } from '../../shared/names';
 import { compileQuery } from '../../shared/search';
-import { ms } from '../../shared/time';
 import {
   brandKey,
   brandOf,
@@ -18,7 +18,7 @@ import {
   modelOf,
 } from './lotDetails';
 import type { Row } from './rows';
-import { ENDING, MINE, NEW_WINDOW, type ViewState } from './viewState';
+import { ENDING, MINE, newWindowSince, type ViewState } from './viewState';
 
 /**
  * Facet dimensions whose counts ignore their own selection (so you can pick several). Each
@@ -89,9 +89,15 @@ export interface Predicates {
 }
 
 /** The view's filters split into search, plain filters and facet filters. */
-export function makePredicates(v: ViewState, now: number, details?: ItemDetails): Predicates {
+export function makePredicates(
+  v: ViewState,
+  now: number,
+  details?: ItemDetails,
+  newHours = DEFAULT_NEW_HOURS,
+): Predicates {
   const win = ENDING[v.ending].window?.(now);
-  const newSince = v.newSince === '12h' ? now - ms(NEW_WINDOW) : v.newSince;
+  const newSince =
+    v.newSince === 'recent' ? (newWindowSince(now, newHours) ?? Infinity) : v.newSince;
   const mine: (lot: Lot) => boolean = MINE[v.mine].test;
   const excludedTypes = v.excludedTypes.toSet();
   const dims: Predicates['dims'] = [];
@@ -194,7 +200,8 @@ export function makeMatcher(
   v: ViewState,
   now: number,
   details?: ItemDetails,
+  newHours = DEFAULT_NEW_HOURS,
 ): (row: Row) => boolean {
-  const p = makePredicates(v, now, details);
+  const p = makePredicates(v, now, details, newHours);
   return row => p.search(row.lot) != null && p.base(row) && p.dims.every(([, test]) => test(row));
 }
