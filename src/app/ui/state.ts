@@ -12,7 +12,6 @@ import {
   removeBrandFilter,
   removeItemTypeFilter,
   toggleLotIdFilter,
-  toggleLotIdFilters,
 } from '../../shared/filters';
 import { KEYS } from '../../shared/keys';
 import { isLotOpen, SOFT_CLOSE_GRACE_MS } from '../../shared/lot';
@@ -42,6 +41,7 @@ import { isAuthenticated } from '../server/auth';
 import type { BidRequest } from '../server/bid';
 import {
   brandRatings,
+  cachedMetadata,
   lifecycleRev,
   lotBrands,
   lotDescriptions,
@@ -149,16 +149,6 @@ export function isLotHidden(lotId: number): boolean {
 
 export function toggleHide(lot: Lot) {
   setSetting(KEYS.filters, toggleLotIdFilter(getSetting(KEYS.filters), lot.id));
-}
-
-export function toggleHideAll(groupLots: readonly Lot[]) {
-  setSetting(
-    KEYS.filters,
-    toggleLotIdFilters(
-      getSetting(KEYS.filters),
-      groupLots.map(lot => lot.id),
-    ),
-  );
 }
 
 // Modal state and actions
@@ -428,6 +418,21 @@ export function hideBrandModel(
   }
   toast('info', `Already filtered title “${cleanTitle}”`);
   return null;
+}
+
+/** Hide a lot's brand + model (falling back to exact title), reading cached metadata when available. */
+export function hideLotBrandModel(
+  lot: Lot,
+  from?: EventTarget | null,
+): BrandModelHideResult | null {
+  const meta = cachedMetadata(lot.id);
+  const brand = meta
+    ? meta.brand
+    : ((lotBrands.peek().has(lot.id) ? lotBrands.peek().get(lot.id) : lot.brand) ?? null);
+  const model = meta
+    ? meta.model
+    : ((lotModels.peek().has(lot.id) ? lotModels.peek().get(lot.id) : lot.model) ?? null);
+  return hideBrandModel(brand, model, lot.title, from);
 }
 
 /**

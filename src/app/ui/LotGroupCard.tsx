@@ -34,11 +34,11 @@ import { StandingBadge, TimeLeft } from './LotInfo';
 import {
   filteredOnly,
   filterFacets,
+  hideLotBrandModel,
   isLotHidden,
   openLot,
   setView,
   toggleHide,
-  toggleHideAll,
 } from './state';
 import { observeLot } from './viewport';
 
@@ -107,8 +107,6 @@ export const LotGroupCard = memo(function LotGroupCard({
     );
   }
 
-  const groupLots = rows.map(r => r.lot);
-  const allHidden = groupLots.every(lot => isLotHidden(lot.id));
   const allDim = !filteredOnly.value && rows.every(r => Boolean(r.matched));
   const cardClasses = ['card', 'card-group', allDim ? 'dim' : ''].filter(Boolean).join(' ');
 
@@ -130,9 +128,7 @@ export const LotGroupCard = memo(function LotGroupCard({
   const bestRatio = groupRetailPct(cheapestRow, retailPrice);
   const bestPct = bestRatio != null ? Math.round(bestRatio * 100) : null;
 
-  const hideAllLabel = allHidden
-    ? `Unhide all ${rows.length} lots`
-    : `Hide all ${rows.length} lots`;
+  const hideAllLabel = `Hide all ${rows.length} lots (filter brand + model, or exact title)`;
   const conditions = siteConditions();
   const bestLotId = !lead.pickupOnly && !lead.matched ? lead.lot.id : null;
   const sortedRows = sortLedgerRows(rows, sort);
@@ -206,10 +202,10 @@ export const LotGroupCard = memo(function LotGroupCard({
             class="hide-all-chip"
             title={hideAllLabel}
             aria-label={hideAllLabel}
-            onClick={() => toggleHideAll(groupLots)}
+            onClick={(e?: MouseEvent) => hideLotBrandModel(leadLot, e?.currentTarget)}
           >
-            <Icon name={allHidden ? 'visibility' : 'visibilityOff'} size={13} />
-            <span>{allHidden ? `Unhide all ${rows.length}` : `Hide all ${rows.length}`}</span>
+            <Icon name="visibilityOff" size={13} />
+            <span>Hide all {rows.length}</span>
           </button>
         </div>
       </div>

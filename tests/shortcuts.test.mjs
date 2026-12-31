@@ -27,6 +27,7 @@ const { closed, filteredOnly, modal, openId, rowOf } =
   await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
 const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
+const { LotGroupCard } = await vite.ssrLoadModule('/src/app/ui/LotGroupCard.tsx');
 const { LotModal } = await vite.ssrLoadModule('/src/app/ui/LotModal.tsx');
 const { LotAttrs } = await vite.ssrLoadModule('/src/app/ui/LotAttrs.tsx');
 const { toasts } = await vite.ssrLoadModule('/src/app/server/toast.ts');
@@ -1266,6 +1267,94 @@ test('Alt/Option+click on LotCard hide button creates a brand + model filter or 
   assert.deepEqual(
     getSetting(KEYS.filters).map(({ title, brand, model }) => ({ title, brand, model })),
     [{ title: '^Blade \\(10"\\)$', brand: undefined, model: undefined }],
+  );
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
+});
+
+test('LotGroupCard Hide all button creates a brand + model filter or falls back to exact title', t => {
+  t.after(() => {
+    applySetting(KEYS.filters, []);
+    lots.value = new Map();
+    lotBrands.value = new Map();
+    lotModels.value = new Map();
+    toasts.value = [];
+  });
+
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const branded1 = rawLot({
+    id: 20,
+    title: 'Impact Driver',
+    brand: 'DeWalt',
+    model: 'DCF850',
+    ends_at: future,
+  });
+  const branded2 = rawLot({
+    id: 21,
+    title: 'Impact Driver',
+    brand: 'DeWalt',
+    model: 'DCF850',
+    ends_at: future,
+  });
+  const untitledModel1 = rawLot({
+    id: 22,
+    title: 'Socket Set (40-Pc)',
+    brand: 'Kobalt',
+    model: null,
+    ends_at: future,
+  });
+  const untitledModel2 = rawLot({
+    id: 23,
+    title: 'Socket Set (40-Pc)',
+    brand: 'Kobalt',
+    model: null,
+    ends_at: future,
+  });
+  lots.value = new Map([
+    [20, branded1],
+    [21, branded2],
+    [22, untitledModel1],
+    [23, untitledModel2],
+  ]);
+
+  const renderGroup = (title, groupLots) => {
+    const groupRows = groupLots.map(rowOf);
+    const vnode = h(LotGroupCard.type, {
+      title,
+      lead: groupRows[0],
+      retailPrice: 100,
+      rows: groupRows,
+      isNew: () => false,
+    });
+    vnode.__c = new Component(vnode.props);
+    vnode.__c.__h = [];
+    options.__r(vnode);
+    const tree = vnode.type(vnode.props);
+    options.diffed(vnode);
+    options.unmount?.(vnode);
+    return tree;
+  };
+  const hideAllBtnOf = (title, groupLots) =>
+    nodes(renderGroup(title, groupLots)).find(
+      n => n.type === 'button' && n.props?.class?.includes('hide-all-chip'),
+    );
+
+  // Creates a brand + model filter when both are present.
+  applySetting(KEYS.filters, []);
+  toasts.value = [];
+  hideAllBtnOf('Impact Driver', [branded1, branded2]).props.onClick({});
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(({ brand, model }) => ({ brand, model })),
+    [{ brand: 'DeWalt', model: 'DCF850' }],
+  );
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
+
+  // Falls back to an exact title filter when brand or model is missing.
+  applySetting(KEYS.filters, []);
+  toasts.value = [];
+  hideAllBtnOf('Socket Set (40-Pc)', [untitledModel1, untitledModel2]).props.onClick({});
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(({ title, brand, model }) => ({ title, brand, model })),
+    [{ title: '^Socket Set \\(40-Pc\\)$', brand: undefined, model: undefined }],
   );
   assert.equal(toasts.value.at(-1)?.kind, 'info');
 });

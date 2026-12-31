@@ -12,7 +12,7 @@ import { CATEGORY_PATH_SEP, fitCategoryLabel } from '../logic/categoryTree';
 import type { Row } from '../logic/rows';
 import { isAuthenticated } from '../server/auth';
 import { bidPending } from '../server/bid';
-import { cachedMetadata, lotBrands, lotModels, lotQuantities, lots } from '../server/catalog';
+import { lotQuantities, lots } from '../server/catalog';
 import { siteConditions } from '../server/conditions';
 import { canWatch, toggleWatch, watchPending } from '../server/watch';
 import { LoginLink } from './Auth';
@@ -27,7 +27,7 @@ import { CardReviewBadge } from './ReviewScore';
 import {
   filteredOnly,
   filterFacets,
-  hideBrandModel,
+  hideLotBrandModel,
   isLotHidden,
   modalActions,
   openLot,
@@ -270,16 +270,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
                 toggleHide(lot);
                 return;
               }
-              const meta = cachedMetadata(lot.id);
-              const brand = meta
-                ? meta.brand
-                : ((lotBrands.peek().has(lot.id) ? lotBrands.peek().get(lot.id) : lot.brand) ??
-                  null);
-              const model = meta
-                ? meta.model
-                : ((lotModels.peek().has(lot.id) ? lotModels.peek().get(lot.id) : lot.model) ??
-                  null);
-              hideBrandModel(brand, model, lot.title, e.currentTarget);
+              hideLotBrandModel(lot, e.currentTarget);
             }}
           >
             <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={15} />
