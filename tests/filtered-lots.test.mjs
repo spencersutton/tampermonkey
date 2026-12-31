@@ -2320,3 +2320,134 @@ test('savedSearchStats uses precomputed filterIndex and skips work when no searc
   assert.deepEqual(statsOff.get('s1'), { total: 3, fresh: 3 });
   assert.deepEqual(statsOff.get('s2'), { total: 1, fresh: 1 });
 });
+
+test('itemType supports /pattern/ whole-word regex opt-in alongside exact matching', async () => {
+  const {
+    addItemTypeFilter,
+    compileFilterRule,
+    compileFilters,
+    createFilterTargetIndex,
+    evaluateFilterRules,
+    filterRuleMatches,
+    hasItemTypeFilter,
+    isPureItemTypeRule,
+    matchingFilterRules,
+    matchingTargetIndices,
+    normalizeFilterRule,
+    parseItemTypeRegex,
+    removeItemTypeFilter,
+    ruleError,
+    ruleProps,
+  } = await vite.ssrLoadModule('/src/shared/filters.ts');
+  const { EMPTY_DRAFT, isDraftDirty } = await vite.ssrLoadModule('/src/app/logic/filtersModal.ts');
+
+  assert.equal(parseItemTypeRegex('wheelchair'), null);
+  assert.equal(parseItemTypeRegex('/wheelchair/'), 'wheelchair');
+  assert.equal(parseItemTypeRegex('//'), '');
+
+  // Normalization preserves regex escapes/case while still normalizing exact item types.
+  assert.equal(
+    normalizeFilterRule({ id: 'r1', itemType: '  Wheel Chair  ' }).itemType,
+    'wheel chair',
+  );
+  assert.equal(
+    normalizeFilterRule({ id: 'r2', itemType: ' /\\S+chair/ ' }).itemType,
+    '/\\S+chair/',
+  );
+
+  // Validation and ruleProps.
+  assert.equal(ruleError({ itemType: '/wheelchair/' }), null);
+  assert.equal(ruleError({ itemType: '//' }), 'Invalid item type regex');
+  assert.equal(ruleError({ itemType: '/  /' }), 'Invalid item type regex');
+  assert.equal(ruleError({ itemType: '/[bad/' }), 'Invalid item type regex');
+  assert.deepEqual(ruleProps({ itemType: '/wheelchair/' }), [
+    { kind: 'itemType', key: 'type', value: '/wheelchair/', raw: 'wheelchair', mono: true },
+  ]);
+
+  // Pure item-type helpers ignore regex rules.
+  const regexRule = { id: 'r-wc', itemType: '/wheelchair/' };
+  assert.equal(isPureItemTypeRule(regexRule), false);
+  assert.equal(isPureItemTypeRule({ id: 'type:wheelchair', itemType: 'wheelchair' }), true);
+  assert.equal(hasItemTypeFilter([regexRule], 'wheelchair'), false);
+  const added = addItemTypeFilter([regexRule], 'wheelchair', 100);
+  assert.equal(added.length, 2);
+  assert.deepEqual(removeItemTypeFilter(added, 'wheelchair'), [regexRule]);
+
+  // Direct matching, CompiledFilterSet, and inverted FilterTargetIndex.
+  const wcCompiled = compileFilterRule(regexRule);
+  assert.equal(filterRuleMatches(wcCompiled, { title: 'A', itemType: 'wheelchair' }), true);
+  assert.equal(
+    filterRuleMatches(wcCompiled, { title: 'A', itemType: 'transport wheelchair' }),
+    true,
+  );
+  assert.equal(
+    filterRuleMatches(wcCompiled, { title: 'A', itemType: 'wheelchair footrest' }),
+    true,
+  );
+  assert.equal(filterRuleMatches(wcCompiled, { title: 'A', itemType: 'wheelchairs' }), false);
+  assert.equal(filterRuleMatches(wcCompiled, { title: 'A', itemType: null }), false);
+
+  const brandAndRegex = { id: 'r-br', brand: 'Drive', itemType: '/wheelchair/' };
+  const titleAndRegex = { id: 'r-tr', title: 'folding', itemType: '/wheelchair/' };
+  const set = compileFilters([regexRule, brandAndRegex, titleAndRegex]);
+  assert.deepEqual(
+    matchingFilterRules(set, {
+      title: 'Folding Seat',
+      brand: 'Drive',
+      itemType: 'transport wheelchair',
+    }).map(r => r.id),
+    ['r-wc', 'r-br', 'r-tr'],
+  );
+
+  const prepared = [
+    {
+      id: 1,
+      title: 'Folding Transport',
+      description: '',
+      brand: 'drive',
+      model: '',
+      itemType: 'transport wheelchair',
+      condition: '',
+      location: '',
+      categoryKeys: new Set(),
+    },
+    {
+      id: 2,
+      title: 'Footrest',
+      description: '',
+      brand: 'invacare',
+      model: '',
+      itemType: 'wheelchair footrest',
+      condition: '',
+      location: '',
+      categoryKeys: new Set(),
+    },
+    {
+      id: 3,
+      title: 'Office Chair',
+      description: '',
+      brand: 'drive',
+      model: '',
+      itemType: 'office chair',
+      condition: '',
+      location: '',
+      categoryKeys: new Set(),
+    },
+  ];
+  const index = createFilterTargetIndex(prepared);
+  assert.deepEqual(matchingTargetIndices(index, regexRule), [0, 1]);
+  assert.deepEqual(matchingTargetIndices(index, brandAndRegex), [0]);
+  assert.deepEqual(matchingTargetIndices(index, titleAndRegex), [0]);
+  const evaluated = evaluateFilterRules(index, [regexRule]);
+  assert.equal(evaluated.matchedTotal, 2);
+  assert.deepEqual([...evaluated.matchedLotIds], [1, 2]);
+
+  // isDraftDirty preserves regex escape/case differences.
+  assert.equal(
+    isDraftDirty(
+      { ...EMPTY_DRAFT, itemType: '/\\S+chair/' },
+      { id: 'r2', itemType: '/\\s+chair/' },
+    ),
+    true,
+  );
+});

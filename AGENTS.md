@@ -153,10 +153,11 @@ committing.
   passed a possibly-undefined value need an explicit `| undefined`.
 - Unified exclusion filters (`KEYS.filters`, `src/shared/filters.ts`, `filters`
   table) combine up to 9 optional properties with AND semantics: `title` and
-  `description` (whole-word, case-insensitive regexes), `brand`, `model`,
-  `itemType`, `condition`, `category` (site or custom), `location` (exact,
+  `description` (whole-word, case-insensitive regexes), `itemType` (exact,
+  case-insensitive, or `/pattern/` whole-word regex opt-in), `brand`, `model`,
+  `condition`, `category` (site or custom), `location` (exact,
   case-insensitive), and `lotId` (positive integer). The Hide button (`h`) and
-  item-type hide button (`x`) toggle pure `lotId` (`lot:<id>`) and pure
+  item-type hide button (`x`) toggle pure `lotId` (`lot:<id>`) and pure exact
   `itemType` (`type:<type>`) rules in `KEYS.filters`; all rules follow the same
   `filterOn` / `removeFiltered` logic. Management lives in `FiltersModal.tsx`
   (`FiltersWorkspace`, shared with the full-page `/filters` route in

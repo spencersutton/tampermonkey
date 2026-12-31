@@ -112,6 +112,15 @@ export function normFilterValue(value: Nullable<string>): string {
   return value ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
 }
 
+/** Extract the inner regex pattern when `itemType` opts into `/pattern/` syntax, else null. */
+export function parseItemTypeRegex(value: Nullable<string>): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || trimmed.length < 2 || !trimmed.startsWith('/') || !trimmed.endsWith('/')) {
+    return null;
+  }
+  return trimmed.slice(1, -1);
+}
+
 /** Deterministic ID for a single-lot hide rule created by the Hide button. */
 export const lotIdRuleId = (lotId: number): string => `lot:${lotId}`;
 
@@ -149,9 +158,10 @@ export function normalizeFilterRule(rule: FilterRule): FilterRule {
   if (model) {
     out.model = model;
   }
-  const itemType = normFilterValue(rule.itemType);
-  if (itemType) {
-    out.itemType = itemType;
+  const rawItemType = rule.itemType?.trim();
+  if (rawItemType) {
+    out.itemType =
+      parseItemTypeRegex(rawItemType) !== null ? rawItemType : normFilterValue(rawItemType);
   }
   const condition = rule.condition?.trim();
   if (condition) {
@@ -201,7 +211,12 @@ export function ruleProps(rule: Partial<FilterRule>): FilterPropEntry[] {
   }
   const itemType = rule.itemType?.trim();
   if (itemType) {
-    props.push({ kind: 'itemType', key: 'type', value: itemType, raw: itemType });
+    const pattern = parseItemTypeRegex(itemType);
+    if (pattern !== null) {
+      props.push({ kind: 'itemType', key: 'type', value: itemType, raw: pattern, mono: true });
+    } else {
+      props.push({ kind: 'itemType', key: 'type', value: itemType, raw: itemType });
+    }
   }
   const condition = rule.condition?.trim();
   if (condition) {
@@ -231,12 +246,16 @@ export function formatRuleLabel(rule: Partial<FilterRule>): string {
 
 /** Canonical signature of a rule's matching properties, for duplicate detection. */
 export function ruleSignature(rule: Partial<FilterRule>): string {
+  const itemTypeKey =
+    parseItemTypeRegex(rule.itemType) !== null
+      ? rule.itemType!.trim()
+      : normFilterValue(rule.itemType);
   return JSON.stringify([
     rule.title?.trim() ?? '',
     rule.description?.trim() ?? '',
     normFilterValue(rule.brand),
     normFilterValue(rule.model),
-    normFilterValue(rule.itemType),
+    itemTypeKey,
     normFilterValue(rule.condition),
     normFilterValue(rule.category),
     normFilterValue(rule.location),
@@ -261,10 +280,11 @@ export function isPureLotIdRule(rule: Partial<FilterRule>): boolean {
   );
 }
 
-/** Whether a rule is a pure item-type rule (`type=[itemType]` and no other properties). */
+/** Whether a rule is a pure exact item-type rule (`type=[itemType]` and no other properties). */
 export function isPureItemTypeRule(rule: Partial<FilterRule>): boolean {
   return (
     hasText(rule.itemType) &&
+    parseItemTypeRegex(rule.itemType) === null &&
     rule.lotId == null &&
     !hasText(rule.title) &&
     !hasText(rule.description) &&
@@ -320,6 +340,13 @@ export function ruleError(rule: Partial<FilterRule>): string | null {
   if (description && !compileFilter(description)) {
     return 'Invalid description regex';
   }
+  const itemTypePattern = parseItemTypeRegex(rule.itemType);
+  if (
+    itemTypePattern !== null &&
+    (!itemTypePattern.trim() || !compileFilter(itemTypePattern.trim()))
+  ) {
+    return 'Invalid item type regex';
+  }
   if (
     rule.lotId !== undefined &&
     (typeof rule.lotId !== 'number' || !Number.isSafeInteger(rule.lotId) || rule.lotId <= 0)
@@ -374,6 +401,7 @@ export interface CompiledFilterRule {
   brand: string | null;
   model: string | null;
   itemType: string | null;
+  itemTypeRe: RegExp | null;
   condition: string | null;
   category: string | null;
   location: string | null;
@@ -388,7 +416,12 @@ export function compileFilterRule(rule: FilterRule, index = 0): CompiledFilterRu
   const descRe = desc ? compileFilter(desc) : null;
   const brand = normFilterValue(rule.brand) || null;
   const model = normFilterValue(rule.model) || null;
-  const itemType = normFilterValue(rule.itemType) || null;
+  const itemTypePattern = parseItemTypeRegex(rule.itemType);
+  const itemType = itemTypePattern === null ? normFilterValue(rule.itemType) || null : null;
+  const itemTypeRe =
+    itemTypePattern !== null && itemTypePattern.trim()
+      ? compileFilter(itemTypePattern.trim())
+      : null;
   const condition = normFilterValue(rule.condition) || null;
   const category = normFilterValue(rule.category) || null;
   const location = normFilterValue(rule.location) || null;
@@ -397,9 +430,22 @@ export function compileFilterRule(rule: FilterRule, index = 0): CompiledFilterRu
       ? rule.lotId
       : null;
   const hasAny = Boolean(
-    title || desc || brand || model || itemType || condition || category || location || lotId,
+    title ||
+    desc ||
+    brand ||
+    model ||
+    itemType ||
+    itemTypePattern !== null ||
+    condition ||
+    category ||
+    location ||
+    lotId,
   );
-  const valid = hasAny && (!title || titleRe != null) && (!desc || descRe != null);
+  const valid =
+    hasAny &&
+    (!title || titleRe != null) &&
+    (!desc || descRe != null) &&
+    (itemTypePattern === null || itemTypeRe != null);
   return {
     index,
     rule,
@@ -409,6 +455,7 @@ export function compileFilterRule(rule: FilterRule, index = 0): CompiledFilterRu
     brand,
     model,
     itemType,
+    itemTypeRe,
     condition,
     category,
     location,
@@ -426,6 +473,12 @@ export function filterRuleMatches(compiled: CompiledFilterRule, target: FilterTa
   }
   if (compiled.itemType !== null && normFilterValue(target.itemType) !== compiled.itemType) {
     return false;
+  }
+  if (compiled.itemTypeRe) {
+    const text = normFilterValue(target.itemType);
+    if (!text || !compiled.itemTypeRe.test(text)) {
+      return false;
+    }
   }
   if (compiled.brand !== null && normFilterValue(target.brand) !== compiled.brand) {
     return false;
@@ -488,6 +541,9 @@ export function filterRuleMatchesPrepared(
     return false;
   }
   if (compiled.itemType !== null && target.itemType !== compiled.itemType) {
+    return false;
+  }
+  if (compiled.itemTypeRe && (!target.itemType || !compiled.itemTypeRe.test(target.itemType))) {
     return false;
   }
   if (compiled.brand !== null && target.brand !== compiled.brand) {
@@ -719,7 +775,7 @@ export function matchingTargetIndices(
     buckets.push(index.byLocation.get(compiled.location) ?? EMPTY_INDICES);
   }
 
-  const hasRegex = Boolean(compiled.titleRe || compiled.descRe);
+  const hasRegex = Boolean(compiled.titleRe || compiled.descRe || compiled.itemTypeRe);
   let result: readonly number[];
   if (buckets.length > 0) {
     let smallest = buckets[0]!;
@@ -743,6 +799,38 @@ export function matchingTargetIndices(
       }
       result = hits;
     }
+  } else if (compiled.itemTypeRe) {
+    // Match against the distinct itemType keys once instead of scanning every lot.
+    const { targets } = index;
+    const { itemTypeRe, titleRe, descRe } = compiled;
+    const hits: number[] = [];
+    let matchedKeys = 0;
+    for (const [typeKey, list] of index.byItemType) {
+      if (!itemTypeRe.test(typeKey)) {
+        continue;
+      }
+      matchedKeys++;
+      if (!titleRe && !descRe) {
+        for (const i of list) {
+          hits.push(i);
+        }
+      } else {
+        for (const i of list) {
+          const t = targets[i]!;
+          if (titleRe && !titleRe.test(t.title)) {
+            continue;
+          }
+          if (descRe && (!t.description || !descRe.test(t.description))) {
+            continue;
+          }
+          hits.push(i);
+        }
+      }
+    }
+    if (matchedKeys > 1) {
+      hits.sort((a, b) => a - b);
+    }
+    result = hits.length > 0 ? hits : EMPTY_INDICES;
   } else {
     // Regex-only rule (title and/or description).
     const { targets } = index;

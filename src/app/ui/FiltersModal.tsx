@@ -9,6 +9,7 @@ import {
   highlightPatternParts,
   isPureLotIdRule,
   normFilterValue,
+  parseItemTypeRegex,
   ruleSignature,
   type FilterPropEntry,
   type FilterRule,
@@ -80,7 +81,9 @@ function PropChips({ props }: { props: readonly FilterPropEntry[] }) {
           >
             <span class="fm-prop-k">{p.key}</span>
             <span class="fm-prop-v">
-              {p.kind === 'title' || p.kind === 'description' ? (
+              {p.kind === 'title' ||
+              p.kind === 'description' ||
+              (p.kind === 'itemType' && p.mono) ? (
                 <>
                   /<PatternText pattern={p.raw} />/
                 </>
@@ -864,6 +867,10 @@ export function FiltersWorkspace({
 
   const titleInvalid = Boolean(draft.title.trim() && !compileFilter(draft.title.trim()));
   const descInvalid = Boolean(draft.description.trim() && !compileFilter(draft.description.trim()));
+  const itemTypePattern = parseItemTypeRegex(draft.itemType);
+  const itemTypeIsRegex = itemTypePattern !== null;
+  const itemTypeInvalid =
+    itemTypeIsRegex && (!itemTypePattern.trim() || !compileFilter(itemTypePattern.trim()));
   const lotIdInvalid = Boolean(draft.lotId.trim() && !/^\d+$/.test(draft.lotId.trim()));
 
   let statusLine = (
@@ -930,6 +937,13 @@ export function FiltersWorkspace({
     modelBadge = 'Active';
   } else if (draft.brand.trim()) {
     modelBadge = `Scoped to ${draft.brand.trim()}`;
+  }
+
+  let itemTypeBadge = 'Exact, or /regex/';
+  if (itemTypeIsRegex) {
+    itemTypeBadge = 'Regex';
+  } else if (draft.itemType.trim()) {
+    itemTypeBadge = 'Active';
   }
 
   const fullPageHref = filtersPageHref({
@@ -1176,13 +1190,15 @@ export function FiltersWorkspace({
                 <span class="fm-field-top">
                   <span>Item type</span>
                   <span class={`fm-field-tag ${draft.itemType.trim() ? 'on' : ''}`}>
-                    {draft.itemType.trim() ? 'Active' : 'Exact, case-insensitive'}
+                    {itemTypeBadge}
                   </span>
                 </span>
                 <input
                   type="text"
+                  class={`${itemTypeIsRegex ? 'fm-mono-input' : ''}${itemTypeInvalid ? ' has-error' : ''}`.trim()}
                   list="fm-type-options"
-                  placeholder="e.g. phone case"
+                  placeholder="e.g. phone case or /wheelchair/"
+                  spellcheck={!itemTypeIsRegex}
                   autocomplete="off"
                   value={draft.itemType}
                   onInput={e => updateField('itemType', e.currentTarget.value)}

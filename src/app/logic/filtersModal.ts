@@ -9,6 +9,7 @@ import {
   newFilterRuleId,
   normalizeFilterRule,
   normFilterValue,
+  parseItemTypeRegex,
   ruleError,
   ruleProps,
   ruleSignature,
@@ -267,12 +268,16 @@ export function draftProps(draft: RuleDraft): FilterPropEntry[] {
 /** Whether `draft` differs from `saved` (or is non-empty when creating a new rule). */
 export function isDraftDirty(draft: RuleDraft, saved: FilterRule | null): boolean {
   const base = saved ? draftFromRule(saved) : EMPTY_DRAFT;
+  const itemTypeChanged =
+    parseItemTypeRegex(draft.itemType) !== null || parseItemTypeRegex(base.itemType) !== null
+      ? draft.itemType.trim() !== base.itemType.trim()
+      : normFilterValue(draft.itemType) !== normFilterValue(base.itemType);
   return (
     draft.title.trim() !== base.title.trim() ||
     draft.description.trim() !== base.description.trim() ||
     draft.brand.trim() !== base.brand.trim() ||
     draft.model.trim() !== base.model.trim() ||
-    normFilterValue(draft.itemType) !== normFilterValue(base.itemType) ||
+    itemTypeChanged ||
     draft.condition.trim() !== base.condition.trim() ||
     draft.category.trim() !== base.category.trim() ||
     draft.location.trim() !== base.location.trim() ||
