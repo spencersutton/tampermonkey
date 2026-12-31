@@ -225,7 +225,7 @@ test('login changes invalidate auction data and late requests without losing sta
   replies.shift()(Response.json(raw(106)));
   await initial;
   const item = cachedMetadata(106);
-  me.value = { app: { locked: false, password: false }, site: { loggedIn: true }, version: 'test' };
+  me.value = { site: { loggedIn: true }, version: 'test' };
   assert.equal(cachedDetail(106), undefined);
   assert.equal(cachedMetadata(106), item);
   const old = loadDetail(lot(106));

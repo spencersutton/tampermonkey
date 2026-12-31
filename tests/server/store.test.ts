@@ -788,18 +788,8 @@ describe('settings and sessions', () => {
     expect((await store.writeMeta({ pullStartedAt: 5 })).pullStartedAt).toBe(5);
   });
 
-  test('prunes expired app sessions and unhides closing lots', async () => {
+  test('unhides closing lots', async () => {
     const store = await db.openStore();
-    await store.addSession('old-sess');
-    await store.sql.unsafe("UPDATE app_sessions SET created = 0 WHERE id = 'old-sess'");
-    await store.addSession('fresh-sess');
-    expect(await store.hasSession('old-sess', Duration.from({ days: 1 }))).toBe(false);
-    expect(await store.hasSession('fresh-sess', Duration.from({ days: 1 }))).toBe(true);
-    const remaining = [...(await store.sql.unsafe('SELECT id FROM app_sessions ORDER BY id'))] as {
-      id: string;
-    }[];
-    expect(remaining.map(r => r.id)).toEqual(['fresh-sess']);
-
     await store.replaceAll([rawLot({ id: 1 }), rawLot({ id: 2 }), rawLot({ id: 3 })]);
     await store.putSetting(KEYS.filters, [
       { id: 'lot:1', lotId: 1, createdAt: 1 },

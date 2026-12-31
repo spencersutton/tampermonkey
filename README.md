@@ -57,7 +57,7 @@ Run `npm test` for the regression tests.
 ### Client structure
 
 The client uses Preact for rendering and signals for shared state and derived
-views. One-shot startup waits for the first unlocked session. DOM setup and
+views. DOM setup and
 cleanup belong to element refs; effects remain for ongoing synchronization and
 data loading. Dialog refs are stable per instance, so opening a bid confirmation
 above a lot never closes the underlying popup. Lot dialogs keep their outer dialog mounted while keyed contents
@@ -70,9 +70,8 @@ authoritative, and pending item-type corrections survive older in-flight polls.
 ### Starting the server
 
 ```bash
-npm run server                                            # this computer only: http://127.0.0.1:8765
-TLX_PASSWORD='pick-one' npm run server -- --host 0.0.0.0  # also your phone: http://<computer's address>:8765
-npm run server -- --help                                  # --port, --db, --llm-key, --tls-cert/--tls-key, ...
+npm run server            # http://127.0.0.1:8765
+npm run server -- --help  # --port, --db, --llm-key, --tls-cert/--tls-key, --allow-host, ...
 ```
 
 The server stores its data in PostgreSQL (default `postgres://localhost:5432/tlx`, override with `--db`, `TLX_DB`, or `DATABASE_URL`).
@@ -91,8 +90,7 @@ The app can't call the site directly, because the site's API doesn't allow other
 
 **Security.** The server is logged in as you and can bid, so treat it like a password:
 
-- **Password.** Listening anywhere but this computer requires `--password` (or `TLX_PASSWORD`). Each device enters it once and gets a 90-day session cookie (`HttpOnly`, `SameSite=Strict`). _Lock app_ in _Settings_ forgets it on that device.
-- **Other websites.** State-changing requests must carry a header that other websites can't add, and websocket connections must come from the app's own address. Without a password, only `localhost` addresses are accepted.
+- **Other websites.** State-changing requests must carry a header that other websites can't add, websocket connections must come from the app's own address, and only `localhost` or `--allow-host` hostnames are accepted.
 - **Encryption.** On your home Wi‑Fi the connection is plain HTTP. For HTTPS, either pass `--tls-cert`/`--tls-key`, or put it behind something like `tailscale serve`, which also reaches it away from home. The server honors `X-Forwarded-Proto: https` from such a proxy.
 - **Data.** The PostgreSQL database (default `postgres://localhost:5432/tlx`) holds the catalog, closed lots, item types, regex title filters (`filter_words`), globally filtered item types (`filter_types`), hidden lots (`hidden_lots`), custom categories (`custom_categories`, `custom_category_types`, `custom_category_pinned_attrs`), settings and the site session. Both open (`is_open = TRUE`) and closed (`is_open = FALSE`) lots are rows of `lots`, with category, condition and location in lookup tables, open-lot images in `lot_images`, recent past closes in `lot_past_closes` (pointing at closed rows of `lots`), and duplicate-listing group in `group_id`; its item type comes from `item_types` by brand/model, with exact-title fallback to saved labels when either identity is missing. The last detail the server fetched for each lot (when fetching a card's brand, opening its popup, or asking for a closed lot's final price) is kept in `lot_details`: description (with leading `Quantity: N,` stripped into `quantity` and trailing `Lot Number:`/`Brand:` boilerplate removed), brand and model; it stays after the lot closes and supplies identity for past prices and Won/Lost relisting suggestions. `/api/lot-metadata` serves only reusable item metadata from that table, without an upstream request.
 

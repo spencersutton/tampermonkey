@@ -1,8 +1,7 @@
 // Runs the tlx server: the web app (phones included), backed by its own catalog
 // pulls, synced settings and login to the site.
 //
-//   npm run server                                             # this computer only: http://127.0.0.1:8765
-//   TLX_PASSWORD='pick-one' npm run server -- --host 0.0.0.0   # also your phone
+//   npm run server        # http://127.0.0.1:8765
 //   npm run server -- --help
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,7 +10,7 @@ import { parseArgs } from 'node:util';
 import '../shared/monkeypatch';
 import '../shared/globals';
 import { ms } from '../shared/time';
-import { createApp, LOCAL_HOSTS } from './app';
+import { createApp } from './app';
 import { AttrExtractor } from './attrextractor';
 import { BrandRater } from './brandrater';
 import { Catalog } from './catalog';
@@ -38,17 +37,16 @@ const HELP = `Usage: npm run server -- [options]
 The /tlx catalog as a web app (phones included), backed by its own catalog
 pulls, synced settings and login to the site.
 
-  --host HOST                 address to listen on (default 127.0.0.1; 0.0.0.0 for your phone)
+  --host HOST                 address to listen on (default 127.0.0.1)
   --port PORT                 (default 8765)
   --db URL                    PostgreSQL connection URL (or TLX_DB / DATABASE_URL; default ${DEFAULT_DB_URL})
-  --password PASSWORD         password for the app (or set TLX_PASSWORD); required unless listening on loopback only
   --llm-key KEY               API key for LLM workers: item types, custom categories, brand ratings, attributes & smart home tags (or set TLX_LLM_KEY)
   --llm-url URL               OpenAI-compatible API base URL (or TLX_LLM_URL; default ${DEFAULT_URL})
   --llm-model MODEL           model for LLM workers (or TLX_LLM_MODEL; default ${DEFAULT_MODEL})
   --serper-key KEY            Serper.dev API key for item review scores (or set SERPER_API_KEY)
   --tls-cert FILE             serve HTTPS with this certificate (PEM)
   --tls-key FILE              private key for --tls-cert
-  --allow-host NAME           extra Host name to accept when there's no password (repeatable)
+  --allow-host NAME           extra Host name to accept (repeatable)
   -v, --verbose               log every request
 `;
 
@@ -57,16 +55,12 @@ function fail(message: string): never {
   process.exit(2);
 }
 
-const isLoopback = (host: string) =>
-  LOCAL_HOSTS.includes(host) || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '[::1]';
-
 async function main() {
   const { values: args } = parseArgs({
     options: {
       host: { type: 'string', default: '127.0.0.1' },
       port: { type: 'string', default: '8765' },
       db: { type: 'string', default: DEFAULT_DB },
-      password: { type: 'string' },
       'llm-key': { type: 'string' },
       'llm-url': { type: 'string' },
       'llm-model': { type: 'string' },
@@ -83,12 +77,6 @@ async function main() {
     process.exit(0);
   }
   setVerbose(args.verbose);
-  const password = args.password ?? env('TLX_PASSWORD') ?? null;
-  if (!password && !isLoopback(args.host)) {
-    fail(
-      'set --password (or TLX_PASSWORD) to listen beyond this machine; the server can bid as you.',
-    );
-  }
   if (Boolean(args['tls-cert']) !== Boolean(args['tls-key'])) {
     fail('--tls-cert and --tls-key go together.');
   }
@@ -175,9 +163,7 @@ async function main() {
     history,
     brandRater,
     reviewFetcher,
-    password,
     allowHosts: args['allow-host'],
-    tls: Boolean(args['tls-cert']),
     staticDir: STATIC_DIR,
   });
   let tlsOpt: { tls?: { cert: ReturnType<typeof Bun.file>; key: ReturnType<typeof Bun.file> } } =

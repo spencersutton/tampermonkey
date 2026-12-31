@@ -582,7 +582,6 @@ test('toggling watch in the lot modal advances when the lot leaves the view', as
 
   me.value = {
     version: 'test',
-    app: { locked: false, password: false },
     site: { loggedIn: true, email: 'a@b.c', name: 'Test' },
   };
 

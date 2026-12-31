@@ -1,30 +1,23 @@
 // Login state and server auth requests for the web app.
 //
-// Two logins are involved, both held by the tlx server:
-// - the app's own password, which unlocks the server (a session cookie);
-// - the server's login to Triangle Liquidators. The server keeps the site's
-//   session cookies and adds the API token to every /backend request, so this
-//   page never sees a token at all.
+// The tlx server holds the login to Triangle Liquidators: it keeps the site's
+// session cookies and adds the API token to every /backend request, so this
+// page never sees a token at all.
 import { computed, effect, signal, untracked } from '@preact/signals';
 
 import { ms, within } from '../../shared/time';
-import { clearCatalogCache } from './catalogCache';
 
 const CHECK_EVERY = Duration.from({ minutes: 5 });
 const FOCUS_MIN_GAP = Duration.from({ minutes: 1 });
 
 export interface Me {
   version: string;
-  app: { locked: boolean; password: boolean };
-  site: { loggedIn: boolean; email: string | null; name: string | null } | null;
+  site: { loggedIn: boolean; email: string | null; name: string | null };
 }
 
 /** The server's last answer to /api/me (null until the first one). */
 export const me = signal<Me | null>(null);
-let markUnlocked: () => void;
-/** Resolves on the first unlocked session, including after the password prompt. */
-export const appUnlocked = new Promise<void>(resolve => (markUnlocked = resolve));
-const authed = computed(() => Boolean(me.value?.site?.loggedIn));
+const authed = computed(() => Boolean(me.value?.site.loggedIn));
 
 /** Whether the server is logged in to the site. */
 export const isAuthenticated = () => authed.value;
@@ -54,11 +47,8 @@ async function callMe(path: string, body?: unknown): Promise<Me & { error?: stri
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await res.json().catch(() => ({ error: `Server replied ${res.status}` }));
-  if (data?.app) {
+  if (data?.site) {
     me.value = data;
-    if (!data.app.locked) {
-      markUnlocked();
-    }
   }
   if (!res.ok) {
     throw new Error(data?.error || `Server replied ${res.status}`);
@@ -115,11 +105,6 @@ export async function authedFetch(url: string, init: RequestInit = {}): Promise<
   return res;
 }
 
-export const unlockApp = (password: string) => callMe('/api/app-login', { password });
-export const lockApp = () => {
-  void clearCatalogCache();
-  return callMe('/api/app-logout', {});
-};
 export const logoutSite = () => callMe('/api/site-logout', {});
 
 export async function loginSite(email: string, password: string): Promise<void> {

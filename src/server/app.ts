@@ -1,11 +1,9 @@
-import { timingSafeEqual, createHash, randomBytes } from 'node:crypto';
 import { resolve, sep } from 'node:path';
 
 import type { Server } from 'bun';
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { compress } from 'hono/compress';
-import { getCookie } from 'hono/cookie';
 
 import type {
   ClosedLotDetailReply,
@@ -28,9 +26,7 @@ import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 //                    (refreshed and retried once on a 401, like the site's client)
 //   /ws              the site's live-updates websocket, relayed (relay.ts)
 //   /api/...         this server's own endpoints:
-//     GET  /api/me                login state (this app's and the site's)
-//     POST /api/app-login         {"password"}; sets the session cookie
-//     POST /api/app-logout
+//     GET  /api/me                login state (the site's)
 //     POST /api/site-login        {"email", "password"}; the server signs in to the site
 //     POST /api/site-logout
 //     GET  /api/catalog?since=N   lots changed after sequence N, the id list, and pull status
@@ -43,14 +39,11 @@ import { isSettingPatch, type SettingPatch } from '../shared/settingPatch';
 //     GET  /api/history?id=N      closed lots matching item N, most recent first
 //     GET  /api/health
 //
-// Because the server is logged in to your account (and can bid), every request
-// except the app's static files needs this app's own password (a session
-// cookie, SameSite=Strict) once one is set. State-changing requests also need
-// an `X-TLX-Client` header, which another site can't add without a CORS
-// preflight that's never answered; websocket upgrades must come from this
-// server's own Origin. Without a password, the Host header must be a local name
-// (stops DNS rebinding).
-import { ms, sleep } from '../shared/time';
+// State-changing requests need an `X-TLX-Client` header, which another site
+// can't add without a CORS preflight that's never answered; websocket upgrades
+// must come from this server's own Origin; and the Host header must be a local
+// name or listed via --allow-host (stops DNS rebinding).
+import { ms } from '../shared/time';
 import type { BrandRater } from './brandrater';
 import type { Catalog } from './catalog';
 import { HISTORY_LIMIT, type History } from './history';
@@ -63,12 +56,8 @@ import { VERSION, WS_URL } from './site';
 import { BrandInputError, type LotPatch, parseBrandEdit, type Store } from './store';
 
 const MAX_BODY = 4 * 1024 * 1024;
-const SESSION_COOKIE = 'tlx_session';
-const SESSION_MAX_AGE = Duration.from({ days: 90 });
-const WRONG_PASSWORD_DELAY = Duration.from({ seconds: 1 });
 const SITE_TIMEOUT = Duration.from({ seconds: 30 });
 export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1'];
-const PUBLIC_PATHS = ['/api/me', '/api/app-login', '/api/health'].toSet();
 // Request headers passed through to the site's API (the rest are dropped).
 const PROXY_HEADERS = [
   'Accept',
@@ -164,14 +153,10 @@ export interface Deps {
   history: History;
   brandRater?: BrandRater | null;
   reviewFetcher?: ReviewFetcher | null;
-  password: string | null;
   allowHosts?: string[];
-  tls?: boolean;
   staticDir: string;
   siteFetch?: typeof fetch;
   wsUrl?: string;
-  /** Pause after a wrong app password, to slow down guessing. */
-  wrongPasswordDelay?: Duration;
 }
 
 type Env = { Bindings: Server<RelayData> }; // Bun passes its server to fetch
@@ -216,35 +201,17 @@ function integer(v: string | undefined): number | null {
 // Control/non-printable characters other than whitespace.
 const UNPRINTABLE = /(?!\s)\p{C}/u;
 
-const digest = (s: string) => createHash('sha256').update(s).digest();
-const samePassword = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
-
 export function createApp(deps: Deps) {
-  const { store, session, catalog, history, password } = deps;
+  const { store, session, catalog, history } = deps;
   const hosts = [...LOCAL_HOSTS, ...(deps.allowHosts ?? []).map(hostname)].toSet();
   const siteFetch = deps.siteFetch ?? fetch;
   const staticDir = resolve(deps.staticDir);
   const app = new Hono<Env>();
 
-  const sessionId = (c: Context) => getCookie(c, SESSION_COOKIE) ?? null;
-  const unlocked = async (c: Context) => {
-    if (!password) {
-      return true;
-    }
-    const sid = sessionId(c);
-    return sid !== null && (await store.hasSession(sid, SESSION_MAX_AGE));
-  };
-  const secure = (c: Context) => Boolean(deps.tls) || c.req.header('X-Forwarded-Proto') === 'https';
-  const cookie = (c: Context, value: string, maxAge: number) =>
-    `${SESSION_COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${secure(c) ? '; Secure' : ''}`;
-  const me = async (c: Context, locked?: boolean) => {
-    const isLocked = locked ?? !(await unlocked(c));
-    return {
-      version: VERSION,
-      app: { locked: isLocked, password: Boolean(password) },
-      site: isLocked ? null : session.status(),
-    };
-  };
+  const me = () => ({
+    version: VERSION,
+    site: session.status(),
+  });
   const status = async () => {
     const meta = await store.meta();
     return {
@@ -277,47 +244,21 @@ export function createApp(deps: Deps) {
   app.use(compress({ encoding: 'gzip' }));
   app.use(bodyLimit({ maxSize: MAX_BODY, onError: () => error(400, 'Request body too large') }));
 
-  // Host, CSRF and password checks.
+  // Host and CSRF checks.
   app.use(async (c, next) => {
-    const path = c.req.path;
     const host = hostname(c.req.header('Host'));
-    if (!password && !hosts.has(host)) {
-      return error(403, `Host '${host}' not allowed (use --allow-host, or set a password)`);
+    if (!hosts.has(host)) {
+      return error(403, `Host '${host}' not allowed (use --allow-host)`);
     }
     if (!['GET', 'HEAD'].includes(c.req.method) && !c.req.header('X-TLX-Client')) {
       return error(403, 'Missing X-TLX-Client header');
-    }
-    const guarded = ['/api/', '/backend/', '/ws'].some(p => path.startsWith(p));
-    if (guarded && !PUBLIC_PATHS.has(path) && !(await unlocked(c))) {
-      return error(401, 'app_locked');
     }
     return next();
   });
 
   // -- this server's API ------------------------------------------------------
   app.get('/api/health', () => json({ ok: true, version: VERSION }));
-  app.get('/api/me', async c => json(await me(c)));
-  app.post('/api/app-login', async c => {
-    const given = field(await readJson(c.req.raw), 'password') ?? '';
-    if (!password || samePassword(given, password)) {
-      const sid = randomBytes(32).toString('base64url');
-      await store.addSession(sid);
-      const res = json(await me(c, false));
-      res.headers.set('Set-Cookie', cookie(c, sid, SESSION_MAX_AGE.total('seconds')));
-      return res;
-    }
-    await sleep(deps.wrongPasswordDelay ?? WRONG_PASSWORD_DELAY);
-    return error(401, 'Wrong password.');
-  });
-  app.post('/api/app-logout', async c => {
-    const sid = sessionId(c);
-    if (sid) {
-      await store.dropSession(sid);
-    }
-    const res = json(await me(c, Boolean(password)));
-    res.headers.set('Set-Cookie', cookie(c, '', 0));
-    return res;
-  });
+  app.get('/api/me', () => json(me()));
   app.post('/api/site-login', async c => {
     const d = await readJson(c.req.raw);
     const failed = await session.login(
@@ -327,11 +268,11 @@ export function createApp(deps: Deps) {
     if (!failed) {
       await catalog.requestPull(); // pick up your standings and watchlist when allowed
     }
-    return json({ error: failed, ...(await me(c)) });
+    return json({ error: failed, ...me() });
   });
-  app.post('/api/site-logout', async c => {
+  app.post('/api/site-logout', async () => {
     await session.logout();
-    return json(await me(c));
+    return json(me());
   });
 
   const metaInt = (map: Map<string, unknown>, key: string) => {

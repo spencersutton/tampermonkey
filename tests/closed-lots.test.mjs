@@ -346,7 +346,7 @@ test('aborted loadClosedSection is not cached as fresh and auth changes clear th
     '/src/app/server/closed.ts',
   );
   const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
-  me.value = { version: '1', app: { locked: false, password: false }, site: { loggedIn: true } };
+  me.value = { version: '1', site: { loggedIn: true } };
 
   const first = {
     lot_id: 1,
@@ -397,7 +397,7 @@ test('aborted loadClosedSection is not cached as fresh and auth changes clear th
   assert.equal(getCachedClosed('won')?.lots.length, 2);
 
   // Auth flip clears cached closed lots.
-  me.value = { version: '1', app: { locked: false, password: false }, site: { loggedIn: false } };
+  me.value = { version: '1', site: { loggedIn: false } };
   await new Promise(setImmediate);
   assert.equal(getCachedClosed('won'), null);
 });
@@ -796,7 +796,6 @@ test('alerts suppress outbid and ending-soon toasts and notifications for hidden
     applySetting(KEYS.filters, [{ id: 'lot:501', lotId: 501, createdAt: Date.now() }]);
     me.value = {
       version: 'test',
-      app: { locked: false, password: false },
       site: { loggedIn: true, email: 'a@b.c', name: null },
     };
 

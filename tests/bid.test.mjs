@@ -130,7 +130,6 @@ test('BidPanel renders filtered-lot blockers as a clickable link to the matching
   const prevModal = modal.value;
   me.value = {
     version: '1',
-    app: { locked: false, password: false },
     site: { loggedIn: true, email: null, name: null },
   };
   modal.value = null;

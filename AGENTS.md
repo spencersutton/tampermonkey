@@ -99,7 +99,7 @@ committing.
   `changedTypes()` after commit because brand IDs alone don't invalidate the
   item-type cache. Triggers register `lot_details.brand`, stamp `rated_at`, and
   bump `lots.seq`/`closedRev` on `brands` name/qualifier edits. Both pages fetch
-  `/api/brand-ratings` after unlock; reload after edits. `resolved_lot_details`
+  `/api/brand-ratings` on startup; reload after edits. `resolved_lot_details`
   projects the qualified brand name while `lot_details.brand` retains the source.
   Edit `brand_id` in `all_lots_view` to pin a choice; NULL resumes automatic
   resolution. Rules take precedence over aliases and require one distinct target.
@@ -233,7 +233,7 @@ committing.
   through `serializeCatalog()` in `src/server/store/db.ts`; route any new
   `lots` or `seq` writer through it (without nesting serialized calls).
 - `Store` (`src/server/store.ts`) is a chain of layer classes in
-  `src/server/store/` (`db` → `sessions` → `settings` → `items` → `lots` →
+  `src/server/store/` (`db` → `settings` → `items` → `lots` →
   `closed` → `details` → `brandManager` → `itemTypes` → `reviews` → `Store`); add methods to the layer
   owning their tables, keep shared members `protected`, and keep SQL builders
   and row mappers as module functions. Callers import only from `./store`.

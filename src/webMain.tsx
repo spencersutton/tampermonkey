@@ -7,13 +7,13 @@ import './app/ui/app.css';
 import { isClosedBrowsePath } from './app/logic/closedBrowse';
 import { isFiltersPagePath } from './app/logic/filtersModal';
 import { fetchBrandRatings, fetchReviews } from './app/server/api';
-import { appUnlocked, me, startAuth } from './app/server/auth';
+import { me, startAuth } from './app/server/auth';
 import { error, lots, setBrandRatings } from './app/server/catalog';
 import { setReviews } from './app/server/reviews';
 import { setSetting } from './app/server/settings';
 import { settingsLoaded, settingsReady, startCatalog } from './app/server/source';
 import { App } from './app/ui/App';
-import { AppLock, LoginDialog } from './app/ui/Auth';
+import { LoginDialog } from './app/ui/Auth';
 import { navFromUrl, startHistory, closeLot } from './app/ui/history';
 import {
   closed,
@@ -34,15 +34,15 @@ const isBrandsPage = /^\/brands\/?$/.test(location.pathname);
 const isFiltersPage = isFiltersPagePath(location.pathname);
 const routePage = signal<ComponentType | null>(null);
 
-void appUnlocked
-  .then(fetchBrandRatings)
+startAuth();
+
+void fetchBrandRatings()
   .then(setBrandRatings)
   .catch(reason => {
     console.warn('Could not load brand ratings', reason);
   });
 
-void appUnlocked
-  .then(fetchReviews)
+void fetchReviews()
   .then(setReviews)
   .catch(reason => {
     console.warn('Could not load item reviews', reason);
@@ -63,9 +63,7 @@ if (isBrandsPage) {
   void import('./app/ui/FiltersPage').then(m => {
     routePage.value = m.FiltersPage;
   });
-  void appUnlocked.then(() => {
-    startCatalog();
-  });
+  startCatalog();
 } else {
   // A URL with parameters (/tlx?search=foo&sort=...) overrides the saved view, pages shown and open lot.
   const fromUrl = navFromUrl();
@@ -81,8 +79,7 @@ if (isBrandsPage) {
     filteredRuleId.value = fromUrl.filteredRuleId ?? null;
   }
 
-  // The app starts once the server is unlocked, so its first requests aren't refused.
-  void appUnlocked.then(async () => {
+  void (async () => {
     const initialLot = openId.peek();
     const stop =
       initialLot == null
@@ -104,16 +101,13 @@ if (isBrandsPage) {
     void import('./app/server/live').then(({ startLiveWatch }) => {
       startLiveWatch(onScreen, openId, closingSoonIds);
     });
-  });
+  })();
 }
 
 function Root() {
   const state = me.value;
   if (!state) {
     return <p class="muted lock-page">Connecting…</p>;
-  }
-  if (state.app.locked) {
-    return <AppLock />;
   }
   const Page = routePage.value;
   if (isBrandsPage) {
@@ -144,5 +138,4 @@ function Root() {
   );
 }
 
-startAuth();
 render(<Root />, document.getElementById('app')!);

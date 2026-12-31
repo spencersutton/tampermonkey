@@ -18,13 +18,13 @@ const DETAIL = fixture('lot-detail-with-brand-model.json');
 afterAll(() => rmSync(staticRoot, { recursive: true }));
 
 describe('guards', () => {
-  test('without a password only local Host names are served, plus --allow-host', async () => {
+  test('only local Host names are served, plus --allow-host', async () => {
     const { request } = await setup();
     expect((await request('/api/health')).status).toBe(200);
     const res = await request('/api/health', { host: 'evil.example:8765' });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
-      error: "Host 'evil.example' not allowed (use --allow-host, or set a password)",
+      error: "Host 'evil.example' not allowed (use --allow-host)",
     });
     expect((await request('/', { host: '[::1]:8765' })).status).toBe(200);
   });
@@ -33,42 +33,6 @@ describe('guards', () => {
     const { request, post } = await setup();
     expect((await request('/api/settings', { method: 'PUT', body: '{}' })).status).toBe(403);
     expect((await post('/api/pull')).status).toBe(200);
-  });
-
-  test("with a password, the API, proxy and websocket need this app's session cookie", async () => {
-    const { request, post, store } = await setup({ password: 'pw' });
-    for (const path of ['/api/catalog', '/backend/v1/auctions/lots/', '/ws']) {
-      const res = await request(path);
-      expect(res.status).toBe(401);
-      expect(await res.json()).toEqual({ error: 'app_locked' });
-    }
-    expect((await request('/')).status).toBe(200);
-    expect(await (await request('/api/me')).json()).toEqual({
-      version: '1.0.0',
-      app: { locked: true, password: true },
-      site: null,
-    });
-
-    expect((await post('/api/app-login', { password: 'nope' })).status).toBe(401);
-    const login = await post('/api/app-login', { password: 'pw' });
-    expect(login.status).toBe(200);
-    const setCookie = login.headers.get('Set-Cookie') ?? '';
-    expect(setCookie).toMatch(
-      /^tlx_session=[\w-]{43}; Path=\/; Max-Age=7776000; HttpOnly; SameSite=Strict$/,
-    );
-    const cookie = setCookie.split(';')[0]!;
-    expect((await request('/api/catalog', { headers: { Cookie: cookie } })).status).toBe(200);
-    expect(await store.hasSession(cookie.split('=')[1]!, Duration.from({ minutes: 1 }))).toBe(true);
-
-    const logout = await post('/api/app-logout', undefined, { Cookie: cookie });
-    expect(logout.headers.get('Set-Cookie')).toContain('Max-Age=0');
-    expect((await request('/api/catalog', { headers: { Cookie: cookie } })).status).toBe(401);
-  });
-
-  test('the session cookie is Secure behind TLS or an HTTPS proxy', async () => {
-    const { post } = await setup({ password: 'pw' });
-    const res = await post('/api/app-login', { password: 'pw' }, { 'X-Forwarded-Proto': 'https' });
-    expect(res.headers.get('Set-Cookie')).toEndWith('; Secure');
   });
 });
 
@@ -79,7 +43,6 @@ describe('site login', () => {
     expect(await res.json()).toEqual({
       error: null,
       version: '1.0.0',
-      app: { locked: false, password: false },
       site: { loggedIn: true, email: 'user@example.test', name: 'Test User' },
     });
     expect(pulls).toEqual(['started']);

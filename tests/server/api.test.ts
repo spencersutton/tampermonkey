@@ -13,9 +13,6 @@ const lot = (id: number, title = 'Drill', fields: Partial<Lot> = {}): Lot => ({
 });
 
 test('brand management protects edits, preserves original spellings and respects pinned lots', async () => {
-  const locked = await setup({ password: 'private' });
-  expect((await locked.request('/api/brands')).status).toBe(401);
-  expect((await locked.send('PUT', '/api/brands', {})).status).toBe(401);
   const { request, send, store } = await setup();
   const edit = (body: unknown) => send('PUT', '/api/brands', body);
   expect((await request('/api/brands', { method: 'PUT' })).status).toBe(403);
@@ -54,9 +51,6 @@ test('brand management protects edits, preserves original spellings and respects
 });
 
 test('POST /api/brands/rate triggers manual brand rating and reports configuration state', async () => {
-  const locked = await setup({ password: 'private' });
-  expect((await locked.post('/api/brands/rate', {})).status).toBe(401);
-
   const unconfigured = await setup();
   expect((await (await unconfigured.request('/api/brands')).json()).canAutoRate).toBe(false);
   expect((await unconfigured.request('/api/brands/rate', { method: 'POST' })).status).toBe(403);
@@ -501,16 +495,11 @@ describe('/api/lot-metadata', () => {
     expect(siteCalls).toEqual([]);
   });
 
-  test('it obeys the app guards', async () => {
-    const { request, store } = await setup({ password: 'fixture-password' });
-    expect((await request('/api/lot-metadata?id=1')).status).toBe(401);
-    await store.addSession('fixture-session');
-    const res = await request('/api/lot-metadata?id=1', {
-      headers: { Cookie: 'tlx_session=fixture-session' },
-    });
-    expect(res.status).toBe(200);
+  test('it obeys the Host guard', async () => {
+    const { request } = await setup();
+    expect((await request('/api/lot-metadata?id=1')).status).toBe(200);
     expect((await request('/api/lot-metadata?id=1', { host: 'untrusted.example' })).status).toBe(
-      401,
+      403,
     );
   });
 });
@@ -593,19 +582,13 @@ describe('/api/item-type', () => {
     expect(await s.store.seq()).toBe(before);
   });
 
-  test('the CSRF header and app password guard corrections', async () => {
-    const s = await setup({ password: 'test-only-password' });
+  test('the CSRF header guards corrections', async () => {
+    const s = await setup();
     await s.store.replaceAll([lot(1)]);
     const res = await s.request('/api/item-type', { method: 'PUT', body: '{}' });
     expect(res.status).toBe(403);
-    expect((await put(s, { lotId: 1, itemType: 'drill driver' }))[0]).toBe(401);
     expect((await s.store.lot(1))?.itemType).toBeUndefined();
-    await s.store.addSession('test-session');
-    expect(
-      (
-        await put(s, { lotId: 1, itemType: 'drill driver' }, { Cookie: 'tlx_session=test-session' })
-      )[0],
-    ).toBe(200);
+    expect((await put(s, { lotId: 1, itemType: 'drill driver' }))[0]).toBe(200);
   });
 });
 
@@ -833,15 +816,6 @@ describe('/api/history', () => {
 });
 
 describe('/api/closed-lots', () => {
-  test('/api/closed-lots respects the password guard', async () => {
-    const s = await setup({ password: 'pw' });
-    expect((await s.request('/api/closed-lots')).status).toBe(401);
-    await s.store.addSession('sid');
-    expect(
-      (await s.request('/api/closed-lots', { headers: { Cookie: 'tlx_session=sid' } })).status,
-    ).toBe(200);
-  });
-
   test('paginates, filters, sorts, summarizes, and computes contextual facets over closed lots', async () => {
     const { request, store } = await setup();
     const now = Date.now();

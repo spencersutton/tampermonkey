@@ -76,7 +76,6 @@ export const SCHEMA_STATEMENTS = [
     attr TEXT NOT NULL,
     PRIMARY KEY (category_id, attr)
   )`,
-  'CREATE TABLE IF NOT EXISTS app_sessions (id TEXT PRIMARY KEY, created DOUBLE PRECISION NOT NULL)',
   `CREATE TABLE IF NOT EXISTS item_types (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     brand TEXT, model TEXT, title TEXT,

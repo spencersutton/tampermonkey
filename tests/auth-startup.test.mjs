@@ -5,7 +5,7 @@ import { createTestServer } from './vite.mjs';
 
 const vite = await createTestServer();
 after(() => vite.close());
-const { appUnlocked, authedFetch, lockApp, me, onAuthChange, refreshSession, unlockApp } =
+const { authedFetch, me, onAuthChange, refreshSession } =
   await vite.ssrLoadModule('/src/app/server/auth.ts');
 
 test('authenticated fetch preserves request options and supports every HeadersInit form', async t => {
@@ -36,14 +36,9 @@ test('authenticated fetch preserves request options and supports every HeadersIn
   assert.equal(fetch.mock.calls.at(-1).arguments[1].headers.get('X-TLX-Client'), '1');
 });
 
-test('startup waits for unlock and runs only once across subsequent lock and login changes', async t => {
-  let locked = true;
+test('onAuthChange fires only when site login flips', async t => {
   let loggedIn = false;
-  let starts = 0;
   let loginChanges = 0;
-  const started = appUnlocked.then(() => {
-    starts++;
-  });
   const unsubscribe = onAuthChange(() => {
     loginChanges++;
   });
@@ -51,18 +46,11 @@ test('startup waits for unlock and runs only once across subsequent lock and log
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({
       version: 'test',
-      app: { locked, password: true },
       site: { loggedIn, email: null, name: null },
     }),
   );
   await refreshSession();
-  assert.equal(starts, 0);
-  assert.equal(me.peek().app.locked, true);
-
-  locked = false;
-  await unlockApp('test');
-  await started;
-  assert.equal(starts, 1);
+  assert.equal(me.peek().site.loggedIn, false);
   assert.equal(loginChanges, 0);
 
   loggedIn = true;
@@ -70,9 +58,4 @@ test('startup waits for unlock and runs only once across subsequent lock and log
   assert.equal(loginChanges, 1);
   await refreshSession();
   assert.equal(loginChanges, 1);
-  locked = true;
-  await lockApp();
-  locked = false;
-  await unlockApp('test');
-  assert.equal(starts, 1);
 });

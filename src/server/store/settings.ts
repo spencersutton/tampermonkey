@@ -5,8 +5,7 @@ import { type FilterRule, isValidFilterRule, normalizeFilterRule } from '../../s
 import { type CustomCategory, KEYS } from '../../shared/keys';
 import { applySettingPatch, type SettingPatch } from '../../shared/settingPatch';
 import { isRecord } from '../json';
-import { batches, type Param, type Queryable, toInt, valuePlaceholders } from './db';
-import { SessionStore } from './sessions';
+import { batches, Db, type Param, type Queryable, toInt, valuePlaceholders } from './db';
 
 function parseFilters(value: unknown): FilterRule[] {
   if (!Array.isArray(value)) {
@@ -72,7 +71,7 @@ function parseCustomCategories(value: unknown): CustomCategory[] {
   return [...byId.values()];
 }
 
-export class SettingsStore extends SessionStore {
+export class SettingsStore extends Db {
   /** All unified filter rules, ordered by creation time then id. */
   async filters(q: Queryable = this.sql): Promise<FilterRule[]> {
     const rows = await this.all<{

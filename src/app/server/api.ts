@@ -9,7 +9,7 @@ import type { ItemReview, ReviewLookupResult, ReviewsReply } from '../../shared/
 import type { SettingPatch } from '../../shared/settingPatch';
 import type { ClosedSection } from '../logic/history';
 import type { ClosedLot, LotDetail, PastCloseDetail } from '../types';
-import { authedFetch, isAuthenticated, refreshSession } from './auth';
+import { authedFetch, isAuthenticated } from './auth';
 
 export type { ClosedSection };
 
@@ -82,9 +82,6 @@ async function callServer<T>(
     throw new Error('Can’t reach the tlx server. Check your connection.', { cause: e });
   }
   const data = await res.json().catch(() => null);
-  if (res.status === 401) {
-    void refreshSession(); // the app got locked: the page shows the password prompt
-  }
   if (!res.ok || !data) {
     throw new Error(data?.error || `tlx server replied ${res.status}`);
   }

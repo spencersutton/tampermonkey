@@ -54,7 +54,6 @@ interface SiteCall {
 }
 
 export interface Options {
-  password?: string;
   loggedIn?: boolean;
   /** Answer the site's API; by default, captured replies for their paths and a 404 otherwise. */
   site?: (call: SiteCall) => Response;
@@ -111,10 +110,8 @@ export async function setup(options: Options = {}) {
     catalog,
     history,
     brandRater,
-    password: options.password ?? null,
     staticDir,
     siteFetch,
-    wrongPasswordDelay: new Duration(),
   });
   const request = (path: string, init: RequestInit & { host?: string } = {}) => {
     const headers = new Headers(init.headers);

@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 
 import { errorMessage } from '../logic/util';
-import { lockApp, loginSite, logoutSite, me, unlockApp } from '../server/auth';
+import { loginSite, logoutSite, me } from '../server/auth';
 import { Dialog } from './Dialog';
 
 /** Whether the login form is open. */
@@ -79,40 +79,13 @@ function FormCard({
   );
 }
 
-/** Full-page password prompt while the server is locked. */
-export function AppLock() {
-  const [password, setPassword] = useState('');
-  return (
-    <div class="lock-page">
-      <FormCard
-        title="TL Catalog"
-        intro="Enter the password this server was started with."
-        submit="Unlock"
-        onSubmit={async () => void (await unlockApp(password))}
-        fields={
-          <label class="field">
-            <span>Password</span>
-            <input
-              type="password"
-              autocomplete="current-password"
-              required
-              value={password}
-              onInput={e => setPassword(e.currentTarget.value)}
-            />
-          </label>
-        }
-      />
-    </div>
-  );
-}
-
 /** The Triangle Liquidators login form, opened by any LoginLink. */
 export function LoginDialog() {
   return loginOpen.value ? <LoginForm /> : null;
 }
 
 function LoginForm() {
-  const [email, setEmail] = useState(me.peek()?.site?.email ?? '');
+  const [email, setEmail] = useState(me.peek()?.site.email ?? '');
   const [password, setPassword] = useState('');
   return (
     <Dialog onClose={() => setLoginOpen(false)} aria-labelledby="login-title">
@@ -155,10 +128,9 @@ function LoginForm() {
   );
 }
 
-/** Account rows for the Settings panel: who the server is logged in as, and log out / lock. */
+/** Account rows for the Settings panel: who the server is logged in as, and log out. */
 export function AccountSettings() {
-  const state = me.value;
-  const site = state?.site;
+  const site = me.value?.site;
   const [busy, setBusy] = useState(false);
   const act = (fn: () => Promise<unknown>) => async () => {
     setBusy(true);
@@ -178,20 +150,7 @@ export function AccountSettings() {
   return (
     <div class="account">
       <span class="muted small">{statusText}</span>
-      <div class="row-gap">
-        {authAction}
-        {state?.app.password && (
-          <button
-            type="button"
-            class="btn-text"
-            disabled={busy}
-            onClick={act(lockApp)}
-            title="Forget this device’s server password"
-          >
-            Lock app
-          </button>
-        )}
-      </div>
+      <div class="row-gap">{authAction}</div>
     </div>
   );
 }
