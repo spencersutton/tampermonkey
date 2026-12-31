@@ -284,9 +284,11 @@ committing.
   and `scram-sha-256` auth (credentials in local `~/.pgpass`). Port 5432 is
   never bound or open on the public interface; localhost stays `trust` for
   `tlx.service` and SSH port forwarding (`ssh -L 5432:127.0.0.1:5432
-  opc@158.101.111.186`). Back up and restore with `npm run db:backup` /
-  `npm run db:restore` (`scripts/db.ts`, writes gitignored `*.dump` files in the
-  repo root).
+  opc@158.101.111.186`). LLMs/agents cannot resolve Tailscale DNS
+  (`tlx.tail3c1108.ts.net`), so always use SSH (`ssh opc@158.101.111.186 ...`
+  or SSH port forwarding) rather than Tailscale. Back up and restore with
+  `npm run db:backup` / `npm run db:restore` (`scripts/db.ts`, writes gitignored
+  `*.dump` files in the repo root).
 - `all_lots_view` joins `lots`, `lot_details` and `item_types`; filter with
   `WHERE is_open` for open lots. Its `INSTEAD OF UPDATE OR DELETE` trigger and
   view live in `src/server/views.ts`. `Store.open()` creates or replaces views
@@ -374,12 +376,11 @@ committing.
   (`.agents/skills/smart-home-attrs/`) scans live open lots for smart home
   devices and populates `Smart Home Enabled`, `Smart Home Ecosystem`, `Matter`,
   `Local Control` (`Yes`/`No`), and `Local Control Method` (one row per method)
-  in `manual_attrs`. Quick DB lookups: over Tailscale with
-  `psql "postgresql://opc@tlx.tail3c1108.ts.net:5432/tlx?sslmode=require"`
-  (uses `~/.pgpass`), or via `ssh opc@158.101.111.186 "psql tlx ..."`
-  (`lots.lot_number`, brand / model / description in `lot_details`, types in
-  `item_types` keyed by either normalized `(brand, model)` or `title`, mutually
-  exclusive).
+  in `manual_attrs`. Quick DB lookups: always use SSH via
+  `ssh opc@158.101.111.186 "psql tlx ..."` (Tailscale DNS
+  `tlx.tail3c1108.ts.net` won't resolve here; `lots.lot_number`, brand / model /
+  description in `lot_details`, types in `item_types` keyed by either normalized
+  `(brand, model)` or `title`, mutually exclusive).
 
 Copilot memory can't be saved for this repository. When you learn something
 durable about it (a convention, a tool, or a correction from the user), record
