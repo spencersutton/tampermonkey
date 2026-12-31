@@ -1,4 +1,4 @@
-import { normFilterValue } from '../../shared/filters';
+import { compileFilter, normFilterValue } from '../../shared/filters';
 import { collator } from '../../shared/sortKey';
 import { sameItemListings } from '../logic/grouping';
 import {
@@ -33,6 +33,7 @@ import {
   rowOf,
   searchDetails,
   storedView,
+  type BrandModelHideResult,
 } from './state';
 import { TypeCategory } from './TypeCategory';
 
@@ -86,22 +87,30 @@ export function AppDialogs() {
       : undefined;
   const onAfterHideBrandModel =
     openIndex >= 0
-      ? (brand: string, model: string) => {
-          const brandKey = normFilterValue(brand);
-          const modelKey = normFilterValue(model);
-          const keep = (i: number) => {
-            const target = allRows[i]!.lot;
-            const meta = cachedMetadata(target.id);
-            const b = meta
-              ? meta.brand
-              : ((lotBrands.value.has(target.id) ? lotBrands.value.get(target.id) : target.brand) ??
-                null);
-            const m = meta
-              ? meta.model
-              : ((lotModels.value.has(target.id) ? lotModels.value.get(target.id) : target.model) ??
-                null);
-            return normFilterValue(b) !== brandKey || normFilterValue(m) !== modelKey;
-          };
+      ? (result: BrandModelHideResult) => {
+          let keep: (i: number) => boolean;
+          if (result.kind === 'brandModel') {
+            const brandKey = normFilterValue(result.brand);
+            const modelKey = normFilterValue(result.model);
+            keep = (i: number) => {
+              const target = allRows[i]!.lot;
+              const meta = cachedMetadata(target.id);
+              const b = meta
+                ? meta.brand
+                : ((lotBrands.value.has(target.id)
+                    ? lotBrands.value.get(target.id)
+                    : target.brand) ?? null);
+              const m = meta
+                ? meta.model
+                : ((lotModels.value.has(target.id)
+                    ? lotModels.value.get(target.id)
+                    : target.model) ?? null);
+              return normFilterValue(b) !== brandKey || normFilterValue(m) !== modelKey;
+            };
+          } else {
+            const re = compileFilter(result.pattern);
+            keep = (i: number) => !re?.test(allRows[i]!.lot.title);
+          }
           let nextIdx = -1;
           for (let i = openIndex + 1; i < allRows.length; i++) {
             if (keep(i)) {
@@ -296,7 +305,7 @@ export function AppDialogs() {
                 <dt>
                   <kbd>m</kbd>
                 </dt>
-                <dd>Filter brand + model and advance</dd>
+                <dd>Filter brand + model (or exact title) and advance</dd>
                 <dt>
                   <kbd>f</kbd>
                 </dt>

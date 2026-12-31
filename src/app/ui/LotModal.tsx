@@ -65,6 +65,7 @@ import {
   toggleHide,
   toggleHideBrand,
   toggleHideItemType,
+  type BrandModelHideResult,
 } from './state';
 import { WatchButton } from './WatchButton';
 
@@ -76,7 +77,7 @@ interface Props {
   onPrev?: (() => void) | undefined;
   onNext?: (() => void) | undefined;
   onAfterHideType?: ((type: string) => void) | undefined;
-  onAfterHideBrandModel?: ((brand: string, model: string) => void) | undefined;
+  onAfterHideBrandModel?: ((result: BrandModelHideResult) => void) | undefined;
   position?: LotPosition | undefined;
 }
 
@@ -242,10 +243,10 @@ function LotContent({
 
   const handleHideBrandModel = () => {
     batch(() => {
-      const added = hideBrandModel(brand, model);
+      const added = hideBrandModel(brand, model, lot.title);
       if (added) {
         if (onAfterHideBrandModel) {
-          onAfterHideBrandModel(added.brand, added.model);
+          onAfterHideBrandModel(added);
         } else {
           advanceOrClose();
         }

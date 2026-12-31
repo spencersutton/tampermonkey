@@ -1032,7 +1032,7 @@ test('attrValueSuggestions returns sorted values from lots with the same item ty
   );
 });
 
-test('m in LotModal creates a brand + model filter or shows an error when either is null', t => {
+test('m in LotModal creates a brand + model filter or falls back to exact title when either is null', t => {
   const saves = [];
   setSaveHook(entries => saves.push(...entries));
   t.after(() => {
@@ -1052,14 +1052,14 @@ test('m in LotModal creates a brand + model filter or shows an error when either
   });
   const noModelLot = rawLot({
     id: 2,
-    title: 'Bit Set',
+    title: 'Bit Set (20-Pc) + Case',
     brand: 'DeWalt',
     model: null,
     ends_at: future,
   });
   const noBrandLot = rawLot({
     id: 3,
-    title: 'Generic',
+    title: 'Generic [New]',
     brand: null,
     model: 'X-100',
     ends_at: future,
@@ -1132,16 +1132,16 @@ test('m in LotModal creates a brand + model filter or shows an error when either
   const callbackTree = renderLotContent({
     row: rowOf(fullLot),
     onClose: () => {},
-    onAfterHideBrandModel: (brand, model) => afterBrandModel.push([brand, model]),
+    onAfterHideBrandModel: result => afterBrandModel.push(result),
   });
   assert.equal(pressM(callbackTree), true);
-  assert.deepEqual(afterBrandModel, [['DeWalt', 'DCD771']]);
+  assert.deepEqual(afterBrandModel, [{ kind: 'brandModel', brand: 'DeWalt', model: 'DCD771' }]);
 
-  // Shows error toast and adds no filter when model, brand, or both are null.
-  for (const [lot, expectedMissing] of [
-    [noModelLot, 'model'],
-    [noBrandLot, 'brand'],
-    [neitherLot, 'brand or model'],
+  // Falls back to an exact title regex filter when model, brand, or both are null.
+  for (const [lot, expectedPattern] of [
+    [noModelLot, '^Bit Set \\(20-Pc\\) \\+ Case$'],
+    [noBrandLot, '^Generic \\[New\\]$'],
+    [neitherLot, '^Mystery$'],
   ]) {
     applySetting(KEYS.filters, []);
     toasts.value = [];
@@ -1152,14 +1152,39 @@ test('m in LotModal creates a brand + model filter or shows an error when either
       onNext: () => moved.push('next'),
     });
     assert.equal(pressM(tree), true);
-    assert.deepEqual(getSetting(KEYS.filters), []);
-    assert.deepEqual(moved, []);
-    assert.equal(toasts.value.at(-1)?.kind, 'bad');
-    assert.match(toasts.value.at(-1)?.text ?? '', new RegExp(`no ${expectedMissing}$`));
+    assert.deepEqual(
+      getSetting(KEYS.filters).map(({ title, brand, model }) => ({ title, brand, model })),
+      [{ title: expectedPattern, brand: undefined, model: undefined }],
+    );
+    assert.deepEqual(moved, ['next']);
+    assert.equal(toasts.value.at(-1)?.kind, 'info');
+
+    // Pressing m again does not duplicate the exact title filter or advance.
+    assert.equal(pressM(tree), true);
+    assert.equal(getSetting(KEYS.filters).length, 1);
+    assert.deepEqual(moved, ['next']);
+    assert.equal(toasts.value.at(-1)?.kind, 'info');
   }
+
+  // Calls onAfterHideBrandModel with the exact title result on fallback.
+  applySetting(KEYS.filters, []);
+  const afterTitle = [];
+  const titleCallbackTree = renderLotContent({
+    row: rowOf(noModelLot),
+    onClose: () => {},
+    onAfterHideBrandModel: result => afterTitle.push(result),
+  });
+  assert.equal(pressM(titleCallbackTree), true);
+  assert.deepEqual(afterTitle, [
+    {
+      kind: 'title',
+      title: 'Bit Set (20-Pc) + Case',
+      pattern: '^Bit Set \\(20-Pc\\) \\+ Case$',
+    },
+  ]);
 });
 
-test('Alt/Option+click on LotCard hide button creates a brand + model filter or shows an error', t => {
+test('Alt/Option+click on LotCard hide button creates a brand + model filter or falls back to exact title', t => {
   t.after(() => {
     applySetting(KEYS.filters, []);
     lots.value = new Map();
@@ -1179,7 +1204,7 @@ test('Alt/Option+click on LotCard hide button creates a brand + model filter or 
   const cachedLot = rawLot({ id: 11, title: 'Driver', brand: null, model: null, ends_at: future });
   const missingModel = rawLot({
     id: 12,
-    title: 'Blade',
+    title: 'Blade (10")',
     brand: 'Makita',
     model: null,
     ends_at: future,
@@ -1234,11 +1259,13 @@ test('Alt/Option+click on LotCard hide button creates a brand + model filter or 
     [{ brand: 'Milwaukee', model: '2853-20' }],
   );
 
-  // Alt/Option+click shows an error toast when model or brand is missing.
+  // Alt/Option+click falls back to an exact title filter when model or brand is missing.
   applySetting(KEYS.filters, []);
   toasts.value = [];
   hideBtnOf(missingModel).props.onClick({ altKey: true });
-  assert.deepEqual(getSetting(KEYS.filters), []);
-  assert.equal(toasts.value.at(-1)?.kind, 'bad');
-  assert.match(toasts.value.at(-1)?.text ?? '', /no model$/);
+  assert.deepEqual(
+    getSetting(KEYS.filters).map(({ title, brand, model }) => ({ title, brand, model })),
+    [{ title: '^Blade \\(10"\\)$', brand: undefined, model: undefined }],
+  );
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
 });

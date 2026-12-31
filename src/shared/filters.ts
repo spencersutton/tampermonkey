@@ -326,6 +326,27 @@ export function isPureBrandModelRule(rule: Partial<FilterRule>): boolean {
   );
 }
 
+/** Whether a rule is a pure title rule (`title` and no other properties). */
+export function isPureTitleRule(rule: Partial<FilterRule>): boolean {
+  return (
+    hasText(rule.title) &&
+    rule.lotId == null &&
+    !hasText(rule.description) &&
+    !hasText(rule.brand) &&
+    !hasText(rule.model) &&
+    !hasText(rule.itemType) &&
+    !hasText(rule.condition) &&
+    !hasText(rule.category) &&
+    !hasText(rule.location)
+  );
+}
+
+/** Escape regex metacharacters and anchor `title` for an exact title regex filter. */
+export function exactTitlePattern(title: string): string {
+  const clean = title.trim();
+  return clean ? `^${clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$` : '';
+}
+
 /** Validate a rule's fields and regex patterns; returns an error message or null when valid. */
 export function ruleError(rule: Partial<FilterRule>): string | null {
   const props = ruleProps(rule);
@@ -1300,6 +1321,34 @@ export function addBrandModelFilter(
       id: brandModelRuleId(cleanBrand, cleanModel),
       brand: cleanBrand,
       model: cleanModel,
+      createdAt: Math.trunc(now),
+    },
+  ];
+}
+
+/** Whether `rules` has a pure `title` rule matching `pattern` (case-insensitive). */
+export function hasTitleFilter(rules: readonly FilterRule[], pattern: string): boolean {
+  const key = pattern.trim().toLowerCase();
+  return (
+    Boolean(key) && rules.some(r => isPureTitleRule(r) && r.title!.trim().toLowerCase() === key)
+  );
+}
+
+/** Add a pure exact-title regex rule if one is not already present. */
+export function addExactTitleFilter(
+  rules: readonly FilterRule[],
+  title: string,
+  now = Date.now(),
+): FilterRule[] {
+  const pattern = exactTitlePattern(title);
+  if (!pattern || hasTitleFilter(rules, pattern)) {
+    return [...rules];
+  }
+  return [
+    ...rules,
+    {
+      id: newFilterRuleId(),
+      title: pattern,
       createdAt: Math.trunc(now),
     },
   ];

@@ -263,7 +263,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
           <button
             type="button"
             class="icon-btn hide-btn"
-            title={`${hidden ? 'Unhide this lot' : 'Hide this lot'} (Alt/Option+click to filter brand + model)`}
+            title={`${hidden ? 'Unhide this lot' : 'Hide this lot'} (Alt/Option+click to filter brand + model, or exact title)`}
             aria-label={hidden ? 'Unhide this lot' : 'Hide this lot'}
             onClick={(e?: MouseEvent) => {
               if (!e?.altKey) {
@@ -279,7 +279,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
                 ? meta.model
                 : ((lotModels.peek().has(lot.id) ? lotModels.peek().get(lot.id) : lot.model) ??
                   null);
-              hideBrandModel(brand, model, e.currentTarget);
+              hideBrandModel(brand, model, lot.title, e.currentTarget);
             }}
           >
             <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={15} />

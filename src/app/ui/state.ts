@@ -3,7 +3,9 @@ import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import {
   addBrandFilter,
   addBrandModelFilter,
+  addExactTitleFilter,
   addItemTypeFilter,
+  exactTitlePattern,
   hasBrandFilter,
   hasItemTypeFilter,
   hasLotIdFilter,
@@ -376,33 +378,55 @@ export function addHideBrandModel(
   return true;
 }
 
+/** Add a pure exact-title exclusion filter; returns true when added and false if already present. */
+export function addHideExactTitle(title: string, from?: EventTarget | null): boolean {
+  const cur = getSetting(KEYS.filters);
+  const next = addExactTitleFilter(cur, title);
+  if (next.length === cur.length) {
+    return false;
+  }
+  keepScrollAnchor(from, () => setSetting(KEYS.filters, next));
+  return true;
+}
+
+export type BrandModelHideResult =
+  | { kind: 'brandModel'; brand: string; model: string }
+  | { kind: 'title'; title: string; pattern: string };
+
 /**
- * Add a pure brand + model exclusion filter, showing a toast on success, duplicate, or missing
- * field. Returns `{ brand, model }` when a new filter was added, or null otherwise.
+ * Add a pure brand + model exclusion filter, falling back to an exact title match when brand and/or
+ * model is missing. Shows a toast on success, duplicate, or missing title. Returns the added rule
+ * details when a new filter was added, or null otherwise.
  */
 export function hideBrandModel(
   brand: Nullable<string>,
   model: Nullable<string>,
+  title?: Nullable<string>,
   from?: EventTarget | null,
-): { brand: string; model: string } | null {
+): BrandModelHideResult | null {
   const cleanBrand = brand?.trim() || null;
   const cleanModel = model?.trim() || null;
-  if (!cleanBrand || !cleanModel) {
-    let missing = 'brand or model';
-    if (cleanBrand) {
-      missing = 'model';
-    } else if (cleanModel) {
-      missing = 'brand';
+  if (cleanBrand && cleanModel) {
+    const added = addHideBrandModel(cleanBrand, cleanModel, from);
+    if (added) {
+      toast('info', `Filtered ${cleanBrand} ${cleanModel}`);
+      return { kind: 'brandModel', brand: cleanBrand, model: cleanModel };
     }
-    toast('bad', `Can’t filter brand + model: this lot has no ${missing}`);
+    toast('info', `Already filtered: ${cleanBrand} ${cleanModel}`);
     return null;
   }
-  const added = addHideBrandModel(cleanBrand, cleanModel, from);
-  if (added) {
-    toast('info', `Filtered ${cleanBrand} ${cleanModel}`);
-    return { brand: cleanBrand, model: cleanModel };
+  const cleanTitle = title?.trim() || null;
+  if (!cleanTitle) {
+    toast('bad', 'Can’t filter: this lot has no brand, model, or title');
+    return null;
   }
-  toast('info', `Already filtered: ${cleanBrand} ${cleanModel}`);
+  const pattern = exactTitlePattern(cleanTitle);
+  const added = addHideExactTitle(cleanTitle, from);
+  if (added) {
+    toast('info', `Filtered title “${cleanTitle}”`);
+    return { kind: 'title', title: cleanTitle, pattern };
+  }
+  toast('info', `Already filtered title “${cleanTitle}”`);
   return null;
 }
 
