@@ -299,6 +299,27 @@ test('shared names require one matching identity and manual choices survive rule
   expect((await store.lotMetadata(2))?.brand).toBe('HALO');
 });
 
+test('deleting unused brands cascades to brand_rules and brand_aliases', async () => {
+  const { store } = await setup();
+  await store.replaceAll([lot(1, 'Hardcover Book')]);
+  await store.sql`INSERT INTO brands (name, qualifier) VALUES ('DK', 'Publishing'), ('DK Bicycles', NULL), ('Unused', NULL)`;
+  await store.sql`INSERT INTO brand_rules (alias, brand_id, title_pattern)
+    SELECT 'DK Bicycles', id, CASE WHEN qualifier = 'Publishing' THEN 'book' ELSE 'bike' END
+    FROM brands WHERE name IN ('DK', 'DK Bicycles')`;
+  await store.sql`INSERT INTO brand_aliases (alias, brand_id)
+    SELECT 'Old Unused', id FROM brands WHERE name = 'Unused'`;
+  await store.saveLotDetail({ id: 1, brand: 'DK Bicycles' });
+  expect((await store.lotMetadata(1))?.brand).toBe('DK (Publishing)');
+
+  await store.sql`DELETE FROM brands b WHERE NOT EXISTS (SELECT 1 FROM all_lots_view l WHERE l.brand_id = b.id)`;
+  expect(await store.sql`SELECT display_name FROM brands`).toEqual([
+    { display_name: 'DK (Publishing)' },
+  ]);
+  expect(await store.sql`SELECT alias FROM brand_rules`).toEqual([{ alias: 'DK Bicycles' }]);
+  expect(await store.sql`SELECT alias FROM brand_aliases`).toEqual([]);
+  expect((await store.lotMetadata(1))?.brand).toBe('DK (Publishing)');
+});
+
 describe('/api/catalog', () => {
   test('a full reply, then only what changed, with the id list for deltas', async () => {
     const { request, store } = await setup();

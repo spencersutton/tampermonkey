@@ -13,13 +13,13 @@ export const BRAND_SCHEMA = [
   `CREATE INDEX IF NOT EXISTS brands_by_name ON brands (brand_key(name))`,
   `CREATE TABLE IF NOT EXISTS brand_aliases (
     alias TEXT PRIMARY KEY CHECK (brand_key(alias) <> ''),
-    brand_id BIGINT NOT NULL REFERENCES brands(id)
+    brand_id BIGINT NOT NULL REFERENCES brands(id) ON DELETE CASCADE
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS brand_alias_key ON brand_aliases (brand_key(alias))`,
   `CREATE TABLE IF NOT EXISTS brand_rules (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     alias TEXT NOT NULL CHECK (brand_key(alias) <> ''),
-    brand_id BIGINT NOT NULL REFERENCES brands(id),
+    brand_id BIGINT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
     title_pattern TEXT, model_pattern TEXT, category_pattern TEXT, item_type_pattern TEXT,
     CHECK (num_nonnulls(title_pattern, model_pattern, category_pattern, item_type_pattern) > 0)
   )`,
