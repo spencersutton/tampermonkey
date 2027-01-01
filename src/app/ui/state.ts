@@ -151,6 +151,14 @@ export function toggleHide(lot: Lot) {
   setSetting(KEYS.filters, toggleLotIdFilter(getSetting(KEYS.filters), lot.id));
 }
 
+/** Toggle showing matching filtered lots inline in the current grid view. */
+export function toggleIncludeExcluded() {
+  batch(() => {
+    includeExcluded.value = !includeExcluded.peek();
+    page.value = 1;
+  });
+}
+
 // Modal state and actions
 
 export type Modal =

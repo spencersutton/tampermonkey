@@ -6,11 +6,14 @@ import {
   closed,
   filteredOnly,
   filterFacets,
+  gridView,
+  includeExcluded,
   modal,
   modalActions,
   openFiltered,
   openId,
   setView,
+  toggleIncludeExcluded,
 } from '../state';
 
 /** Global catalog keyboard shortcuts; attach as a ref on a mounted element. */
@@ -92,6 +95,16 @@ export function catalogShortcuts(element: HTMLDivElement | null) {
       case 'KeyV':
         event.preventDefault();
         openFiltered(!filteredOnly.peek());
+        break;
+      case 'KeyS':
+        if (
+          closed.peek() != null ||
+          (gridView.peek().excludedMatches === 0 && !includeExcluded.peek())
+        ) {
+          return;
+        }
+        event.preventDefault();
+        toggleIncludeExcluded();
         break;
       case 'KeyX':
         event.preventDefault();

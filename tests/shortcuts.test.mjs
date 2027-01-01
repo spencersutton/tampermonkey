@@ -23,7 +23,7 @@ const { applySetting, getSetting, setSaveHook } = await vite.ssrLoadModule(
 const { me } = await vite.ssrLoadModule('/src/app/server/auth.ts');
 const { lots, lotBrands, lotModels } = await vite.ssrLoadModule('/src/app/server/catalog.ts');
 const { DEFAULT_VIEW } = await vite.ssrLoadModule('/src/app/logic/viewState.ts');
-const { closed, filteredOnly, modal, openId, rowOf } =
+const { closed, filteredOnly, includeExcluded, modal, openId, page, rowOf } =
   await vite.ssrLoadModule('/src/app/ui/state.ts');
 const { catalogShortcuts } = await vite.ssrLoadModule('/src/app/ui/Sidebar/shortcuts.ts');
 const { LotCard } = await vite.ssrLoadModule('/src/app/ui/LotCard.tsx');
@@ -110,6 +110,8 @@ beforeEach(() => {
   lots.value = new Map();
   closed.value = null;
   filteredOnly.value = false;
+  includeExcluded.value = false;
+  page.value = 1;
   modal.value = null;
   openId.value = null;
   me.value = null;
@@ -181,6 +183,44 @@ test('Alt+Shift+R, V, and X toggle filter settings, filtered view, and clear fil
 
   assert.equal(keys.press({ code: 'KeyX' }), true);
   assert.deepEqual(getSetting(KEYS.view), DEFAULT_VIEW);
+});
+
+test('Alt+Shift+S toggles showing matching filtered lots when excluded matches exist', t => {
+  applySetting(KEYS.removeFiltered, true);
+  applySetting(KEYS.filters, [{ id: 'r-drill', title: 'drill' }]);
+  lots.value = new Map([
+    [
+      1,
+      rawLot({
+        id: 1,
+        title: 'Cordless Drill',
+        ends_at: new Date(Date.now() + 3_600_000).toISOString(),
+      }),
+    ],
+  ]);
+
+  // No active view filters -> no excludedMatches, so Alt+Shift+S is a no-op.
+  const keys = attachShortcuts(t, DEFAULT_VIEW);
+  assert.equal(keys.press({ code: 'KeyS' }), false);
+  assert.equal(includeExcluded.value, false);
+
+  // Active filter matching the filtered lot -> Alt+Shift+S toggles includeExcluded and resets page.
+  applySetting(KEYS.view, { ...DEFAULT_VIEW, search: 'drill' });
+  page.value = 3;
+  assert.equal(keys.press({ code: 'KeyS' }), true);
+  assert.equal(includeExcluded.value, true);
+  assert.equal(page.value, 1);
+
+  // Inactive while closed view is open.
+  closed.value = 'won';
+  assert.equal(keys.press({ code: 'KeyS' }), false);
+  assert.equal(includeExcluded.value, true);
+  closed.value = null;
+
+  page.value = 2;
+  assert.equal(keys.press({ code: 'KeyS' }), true);
+  assert.equal(includeExcluded.value, false);
+  assert.equal(page.value, 1);
 });
 
 test('Alt+Shift+E and Alt+Shift+C expand and collapse all nested categories without changing filters', t => {

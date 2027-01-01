@@ -264,6 +264,10 @@ export function AppDialogs() {
                 </dt>
                 <dd>Toggle “View filtered lots”</dd>
                 <dt>
+                  <kbd>Alt+Shift+S</kbd>
+                </dt>
+                <dd>Show / hide matching filtered lots</dd>
+                <dt>
                   <kbd>Alt+Shift+X</kbd>
                 </dt>
                 <dd>Clear all filters</dd>

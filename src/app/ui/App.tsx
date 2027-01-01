@@ -64,6 +64,7 @@ import {
   shownRows,
   sidebarOpen,
   storedView,
+  toggleIncludeExcluded,
   totalNew,
   resetSearch,
 } from './state';
@@ -502,10 +503,9 @@ function CatalogResults({ gridTop }: { gridTop: { current: HTMLDivElement | null
                 <button
                   type="button"
                   class="btn-text"
-                  onClick={() => {
-                    includeExcluded.value = !showingExcluded;
-                    page.value = 1;
-                  }}
+                  title={`${showingExcluded ? 'Hide' : 'Show'} matching filtered lots (Alt+Shift+S)`}
+                  aria-keyshortcuts="Alt+Shift+S"
+                  onClick={toggleIncludeExcluded}
                 >
                   {showingExcluded ? 'Hide' : 'Show'}
                 </button>
