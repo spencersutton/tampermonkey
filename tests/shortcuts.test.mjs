@@ -1224,7 +1224,7 @@ test('m in LotModal creates a brand + model filter or falls back to exact title 
   ]);
 });
 
-test('Alt/Option+click on LotCard hide button creates a brand + model filter or falls back to exact title', t => {
+test('LotCard hide button defaults to brand + model (or exact title) and Alt/Option+click hides by lot ID', t => {
   t.after(() => {
     applySetting(KEYS.filters, []);
     lots.value = new Map();
@@ -1272,37 +1272,39 @@ test('Alt/Option+click on LotCard hide button creates a brand + model filter or 
       n => n.type === 'button' && n.props?.class?.includes('hide-btn'),
     );
 
-  // Plain click still toggles the single-lot hide rule.
+  // Alt/Option+click toggles the single-lot hide rule.
   applySetting(KEYS.filters, []);
-  hideBtnOf(fullLot).props.onClick({ altKey: false });
+  hideBtnOf(fullLot).props.onClick({ altKey: true });
   assert.deepEqual(
     getSetting(KEYS.filters).map(r => r.lotId),
     [10],
   );
+  hideBtnOf(fullLot).props.onClick({ altKey: true });
+  assert.deepEqual(getSetting(KEYS.filters), []);
 
-  // Alt/Option+click creates a brand + model rule without toggling lotId.
+  // Plain click creates a brand + model rule without toggling lotId.
   applySetting(KEYS.filters, []);
   toasts.value = [];
-  hideBtnOf(fullLot).props.onClick({ altKey: true });
+  hideBtnOf(fullLot).props.onClick({ altKey: false });
   assert.deepEqual(
     getSetting(KEYS.filters).map(({ brand, model }) => ({ brand, model })),
     [{ brand: 'Makita', model: 'XSH03Z' }],
   );
   assert.equal(toasts.value.at(-1)?.kind, 'info');
 
-  // Alt/Option+click uses cached brand/model when lot fields are null.
+  // Plain click uses cached brand/model when lot fields are null.
   applySetting(KEYS.filters, []);
   toasts.value = [];
-  hideBtnOf(cachedLot).props.onClick({ altKey: true });
+  hideBtnOf(cachedLot).props.onClick({ altKey: false });
   assert.deepEqual(
     getSetting(KEYS.filters).map(({ brand, model }) => ({ brand, model })),
     [{ brand: 'Milwaukee', model: '2853-20' }],
   );
 
-  // Alt/Option+click falls back to an exact title filter when model or brand is missing.
+  // Plain click falls back to an exact title filter when model or brand is missing.
   applySetting(KEYS.filters, []);
   toasts.value = [];
-  hideBtnOf(missingModel).props.onClick({ altKey: true });
+  hideBtnOf(missingModel).props.onClick({ altKey: false });
   assert.deepEqual(
     getSetting(KEYS.filters).map(({ title, brand, model }) => ({ title, brand, model })),
     [{ title: '^Blade \\(10"\\)$', brand: undefined, model: undefined }],

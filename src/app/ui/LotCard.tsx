@@ -263,14 +263,14 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
           <button
             type="button"
             class="icon-btn hide-btn"
-            title={`${hidden ? 'Unhide this lot' : 'Hide this lot'} (Alt/Option+click to filter brand + model, or exact title)`}
-            aria-label={hidden ? 'Unhide this lot' : 'Hide this lot'}
+            title={`Filter brand + model, or exact title (Alt/Option+click to ${hidden ? 'unhide' : 'hide'} this lot)`}
+            aria-label="Filter brand + model, or exact title"
             onClick={(e?: MouseEvent) => {
-              if (!e?.altKey) {
+              if (e?.altKey) {
                 toggleHide(lot);
                 return;
               }
-              hideLotBrandModel(lot, e.currentTarget);
+              hideLotBrandModel(lot, e?.currentTarget);
             }}
           >
             <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={15} />
