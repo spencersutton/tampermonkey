@@ -7,9 +7,13 @@ import {
   addItemTypeFilter,
   exactTitlePattern,
   hasBrandFilter,
+  hasBrandModelFilter,
   hasItemTypeFilter,
   hasLotIdFilter,
+  hasTitleFilter,
   removeBrandFilter,
+  removeBrandModelFilter,
+  removeExactTitleFilter,
   removeItemTypeFilter,
   toggleLotIdFilter,
 } from '../../shared/filters';
@@ -391,10 +395,42 @@ export type BrandModelHideResult =
   | { kind: 'brandModel'; brand: string; model: string }
   | { kind: 'title'; title: string; pattern: string };
 
+/** Whether a pure brand + model (or exact-title fallback) filter already exists for these fields. */
+export function isBrandModelHidden(
+  brand: Nullable<string>,
+  model: Nullable<string>,
+  title?: Nullable<string>,
+): boolean {
+  const cleanBrand = brand?.trim() || null;
+  const cleanModel = model?.trim() || null;
+  const rules = getSetting(KEYS.filters);
+  if (cleanBrand && cleanModel) {
+    return hasBrandModelFilter(rules, cleanBrand, cleanModel);
+  }
+  const cleanTitle = title?.trim() || null;
+  if (!cleanTitle) {
+    return false;
+  }
+  return hasTitleFilter(rules, exactTitlePattern(cleanTitle));
+}
+
+/** Whether a lot already has a pure brand + model (or exact-title fallback) filter. */
+export function isLotBrandModelHidden(lot: Lot): boolean {
+  const meta = cachedMetadata(lot.id);
+  const brand = meta
+    ? meta.brand
+    : ((lotBrands.value.has(lot.id) ? lotBrands.value.get(lot.id) : lot.brand) ?? null);
+  const model = meta
+    ? meta.model
+    : ((lotModels.value.has(lot.id) ? lotModels.value.get(lot.id) : lot.model) ?? null);
+  return isBrandModelHidden(brand, model, lot.title);
+}
+
 /**
- * Add a pure brand + model exclusion filter, falling back to an exact title match when brand and/or
- * model is missing. Shows a toast on success, duplicate, or missing title. Returns the added rule
- * details when a new filter was added, or null otherwise.
+ * Toggle a pure brand + model exclusion filter, falling back to an exact title match when brand
+ * and/or model is missing. Adds the filter when absent and removes it when already present. Shows a
+ * toast on add, remove, or missing title. Returns the added rule details when a new filter was
+ * added, or null otherwise.
  */
 export function hideBrandModel(
   brand: Nullable<string>,
@@ -405,12 +441,20 @@ export function hideBrandModel(
   const cleanBrand = brand?.trim() || null;
   const cleanModel = model?.trim() || null;
   if (cleanBrand && cleanModel) {
+    const cur = getSetting(KEYS.filters);
+    if (hasBrandModelFilter(cur, cleanBrand, cleanModel)) {
+      const next = removeBrandModelFilter(cur, cleanBrand, cleanModel);
+      if (next.length !== cur.length) {
+        keepScrollAnchor(from, () => setSetting(KEYS.filters, next));
+      }
+      toast('info', `Removed filter: ${cleanBrand} ${cleanModel}`);
+      return null;
+    }
     const added = addHideBrandModel(cleanBrand, cleanModel, from);
     if (added) {
       toast('info', `Filtered ${cleanBrand} ${cleanModel}`);
       return { kind: 'brandModel', brand: cleanBrand, model: cleanModel };
     }
-    toast('info', `Already filtered: ${cleanBrand} ${cleanModel}`);
     return null;
   }
   const cleanTitle = title?.trim() || null;
@@ -419,12 +463,20 @@ export function hideBrandModel(
     return null;
   }
   const pattern = exactTitlePattern(cleanTitle);
+  const cur = getSetting(KEYS.filters);
+  if (hasTitleFilter(cur, pattern)) {
+    const next = removeExactTitleFilter(cur, cleanTitle);
+    if (next.length !== cur.length) {
+      keepScrollAnchor(from, () => setSetting(KEYS.filters, next));
+    }
+    toast('info', `Removed title filter “${cleanTitle}”`);
+    return null;
+  }
   const added = addHideExactTitle(cleanTitle, from);
   if (added) {
     toast('info', `Filtered title “${cleanTitle}”`);
     return { kind: 'title', title: cleanTitle, pattern };
   }
-  toast('info', `Already filtered title “${cleanTitle}”`);
   return null;
 }
 

@@ -28,6 +28,7 @@ import {
   filteredOnly,
   filterFacets,
   hideLotBrandModel,
+  isLotBrandModelHidden,
   isLotHidden,
   modalActions,
   openLot,
@@ -173,6 +174,7 @@ interface Props {
 export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fading }: Props) {
   const { lot, matched, category } = row;
   const hidden = isLotHidden(lot.id);
+  const bmHidden = isLotBrandModelHidden(lot);
   const [imgIdx, setImgIdx] = useState(0);
   const [placeholder, setPlaceholder] = useState<number | null>(deferred ? 0 : null);
   const categoryDisplay = useElidedCategory(category.label);
@@ -263,8 +265,12 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
           <button
             type="button"
             class="icon-btn hide-btn"
-            title={`Filter brand + model, or exact title (Alt/Option+click to ${hidden ? 'unhide' : 'hide'} this lot)`}
-            aria-label="Filter brand + model, or exact title"
+            title={`${bmHidden ? 'Remove brand + model, or exact title filter' : 'Filter brand + model, or exact title'} (Alt/Option+click to ${hidden ? 'unhide' : 'hide'} this lot)`}
+            aria-label={
+              bmHidden
+                ? 'Remove brand + model, or exact title filter'
+                : 'Filter brand + model, or exact title'
+            }
             onClick={(e?: MouseEvent) => {
               if (e?.altKey) {
                 toggleHide(lot);
@@ -273,7 +279,7 @@ export const LotCard = memo(function LotCard({ row, isNew, deferred, closed, fad
               hideLotBrandModel(lot, e?.currentTarget);
             }}
           >
-            <Icon name={hidden ? 'visibility' : 'visibilityOff'} size={15} />
+            <Icon name={bmHidden || hidden ? 'visibility' : 'visibilityOff'} size={15} />
           </button>
           <StandingBadge lot={lot} />
           {isNew && <span class="pill pill-new">New</span>}

@@ -35,6 +35,7 @@ import {
   filteredOnly,
   filterFacets,
   hideLotBrandModel,
+  isLotBrandModelHidden,
   isLotHidden,
   openLot,
   setView,
@@ -124,7 +125,10 @@ export const LotGroupCard = memo(function LotGroupCard({
   const bestRatio = groupRetailPct(cheapestRow, retailPrice);
   const bestPct = bestRatio != null ? Math.round(bestRatio * 100) : null;
 
-  const hideAllLabel = `Hide all ${rows.length} lots (filter brand + model, or exact title)`;
+  const bmHidden = isLotBrandModelHidden(leadLot);
+  const hideAllLabel = bmHidden
+    ? `Unhide all ${rows.length} lots (remove brand + model, or exact title filter)`
+    : `Hide all ${rows.length} lots (filter brand + model, or exact title)`;
   const conditions = siteConditions();
   const bestLotId = !lead.pickupOnly && !lead.matched ? lead.lot.id : null;
   const sortedRows = sortLedgerRows(rows, sort);
@@ -207,8 +211,8 @@ export const LotGroupCard = memo(function LotGroupCard({
             aria-label={hideAllLabel}
             onClick={(e?: MouseEvent) => hideLotBrandModel(leadLot, e?.currentTarget)}
           >
-            <Icon name="visibilityOff" size={13} />
-            <span>Hide all {rows.length}</span>
+            <Icon name={bmHidden ? 'visibility' : 'visibilityOff'} size={13} />
+            <span>{bmHidden ? `Unhide all ${rows.length}` : `Hide all ${rows.length}`}</span>
           </button>
         </div>
       </div>

@@ -1160,9 +1160,9 @@ test('m in LotModal creates a brand + model filter or falls back to exact title 
   assert.deepEqual(advanced, ['next']);
   assert.equal(toasts.value.at(-1)?.kind, 'info');
 
-  // Pressing m again does not duplicate the filter or advance.
+  // Pressing m again removes the filter without advancing.
   assert.equal(pressM(fullTree), true);
-  assert.equal(getSetting(KEYS.filters).length, 1);
+  assert.deepEqual(getSetting(KEYS.filters), []);
   assert.deepEqual(advanced, ['next']);
   assert.equal(toasts.value.at(-1)?.kind, 'info');
 
@@ -1199,9 +1199,9 @@ test('m in LotModal creates a brand + model filter or falls back to exact title 
     assert.deepEqual(moved, ['next']);
     assert.equal(toasts.value.at(-1)?.kind, 'info');
 
-    // Pressing m again does not duplicate the exact title filter or advance.
+    // Pressing m again removes the exact title filter without advancing.
     assert.equal(pressM(tree), true);
-    assert.equal(getSetting(KEYS.filters).length, 1);
+    assert.deepEqual(getSetting(KEYS.filters), []);
     assert.deepEqual(moved, ['next']);
     assert.equal(toasts.value.at(-1)?.kind, 'info');
   }
@@ -1282,7 +1282,7 @@ test('LotCard hide button defaults to brand + model (or exact title) and Alt/Opt
   hideBtnOf(fullLot).props.onClick({ altKey: true });
   assert.deepEqual(getSetting(KEYS.filters), []);
 
-  // Plain click creates a brand + model rule without toggling lotId.
+  // Plain click creates a brand + model rule without toggling lotId, and clicking again removes it.
   applySetting(KEYS.filters, []);
   toasts.value = [];
   hideBtnOf(fullLot).props.onClick({ altKey: false });
@@ -1290,6 +1290,13 @@ test('LotCard hide button defaults to brand + model (or exact title) and Alt/Opt
     getSetting(KEYS.filters).map(({ brand, model }) => ({ brand, model })),
     [{ brand: 'Makita', model: 'XSH03Z' }],
   );
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
+  assert.equal(
+    hideBtnOf(fullLot).props['aria-label'],
+    'Remove brand + model, or exact title filter',
+  );
+  hideBtnOf(fullLot).props.onClick({ altKey: false });
+  assert.deepEqual(getSetting(KEYS.filters), []);
   assert.equal(toasts.value.at(-1)?.kind, 'info');
 
   // Plain click uses cached brand/model when lot fields are null.
@@ -1301,7 +1308,7 @@ test('LotCard hide button defaults to brand + model (or exact title) and Alt/Opt
     [{ brand: 'Milwaukee', model: '2853-20' }],
   );
 
-  // Plain click falls back to an exact title filter when model or brand is missing.
+  // Plain click falls back to an exact title filter when model or brand is missing, and clicking again removes it.
   applySetting(KEYS.filters, []);
   toasts.value = [];
   hideBtnOf(missingModel).props.onClick({ altKey: false });
@@ -1309,6 +1316,9 @@ test('LotCard hide button defaults to brand + model (or exact title) and Alt/Opt
     getSetting(KEYS.filters).map(({ title, brand, model }) => ({ title, brand, model })),
     [{ title: '^Blade \\(10"\\)$', brand: undefined, model: undefined }],
   );
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
+  hideBtnOf(missingModel).props.onClick({ altKey: false });
+  assert.deepEqual(getSetting(KEYS.filters), []);
   assert.equal(toasts.value.at(-1)?.kind, 'info');
 });
 
@@ -1379,7 +1389,7 @@ test('LotGroupCard Hide all button creates a brand + model filter or falls back 
       n => n.type === 'button' && n.props?.class?.includes('hide-all-chip'),
     );
 
-  // Creates a brand + model filter when both are present.
+  // Creates a brand + model filter when both are present, and clicking again removes it.
   applySetting(KEYS.filters, []);
   toasts.value = [];
   hideAllBtnOf('Impact Driver', [branded1, branded2]).props.onClick({});
@@ -1388,8 +1398,11 @@ test('LotGroupCard Hide all button creates a brand + model filter or falls back 
     [{ brand: 'DeWalt', model: 'DCF850' }],
   );
   assert.equal(toasts.value.at(-1)?.kind, 'info');
+  hideAllBtnOf('Impact Driver', [branded1, branded2]).props.onClick({});
+  assert.deepEqual(getSetting(KEYS.filters), []);
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
 
-  // Falls back to an exact title filter when brand or model is missing.
+  // Falls back to an exact title filter when brand or model is missing, and clicking again removes it.
   applySetting(KEYS.filters, []);
   toasts.value = [];
   hideAllBtnOf('Socket Set (40-Pc)', [untitledModel1, untitledModel2]).props.onClick({});
@@ -1397,5 +1410,8 @@ test('LotGroupCard Hide all button creates a brand + model filter or falls back 
     getSetting(KEYS.filters).map(({ title, brand, model }) => ({ title, brand, model })),
     [{ title: '^Socket Set \\(40-Pc\\)$', brand: undefined, model: undefined }],
   );
+  assert.equal(toasts.value.at(-1)?.kind, 'info');
+  hideAllBtnOf('Socket Set (40-Pc)', [untitledModel1, untitledModel2]).props.onClick({});
+  assert.deepEqual(getSetting(KEYS.filters), []);
   assert.equal(toasts.value.at(-1)?.kind, 'info');
 });

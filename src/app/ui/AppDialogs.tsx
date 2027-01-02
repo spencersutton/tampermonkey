@@ -309,7 +309,7 @@ export function AppDialogs() {
                 <dt>
                   <kbd>m</kbd>
                 </dt>
-                <dd>Filter brand + model (or exact title) and advance</dd>
+                <dd>Filter brand + model (or exact title) and advance / remove filter</dd>
                 <dt>
                   <kbd>f</kbd>
                 </dt>

@@ -1326,6 +1326,28 @@ export function addBrandModelFilter(
   ];
 }
 
+/** Remove any pure brand + model rule matching `brand` and `model` (case-insensitive). */
+export function removeBrandModelFilter(
+  rules: readonly FilterRule[],
+  brand: string,
+  model: string,
+): FilterRule[] {
+  const brandKey = normFilterValue(brand);
+  const modelKey = normFilterValue(model);
+  if (!brandKey || !modelKey) {
+    return [...rules];
+  }
+  const next = rules.filter(
+    r =>
+      !(
+        isPureBrandModelRule(r) &&
+        normFilterValue(r.brand) === brandKey &&
+        normFilterValue(r.model) === modelKey
+      ),
+  );
+  return next.length === rules.length ? [...rules] : next;
+}
+
 /** Whether `rules` has a pure `title` rule matching `pattern` (case-insensitive). */
 export function hasTitleFilter(rules: readonly FilterRule[], pattern: string): boolean {
   const key = pattern.trim().toLowerCase();
@@ -1352,6 +1374,22 @@ export function addExactTitleFilter(
       createdAt: Math.trunc(now),
     },
   ];
+}
+
+/** Remove any pure `title` rule matching `pattern` (case-insensitive). */
+export function removeTitleFilter(rules: readonly FilterRule[], pattern: string): FilterRule[] {
+  const key = pattern.trim().toLowerCase();
+  if (!key) {
+    return [...rules];
+  }
+  const next = rules.filter(r => !(isPureTitleRule(r) && r.title!.trim().toLowerCase() === key));
+  return next.length === rules.length ? [...rules] : next;
+}
+
+/** Remove any pure exact-title regex rule matching `title` (case-insensitive). */
+export function removeExactTitleFilter(rules: readonly FilterRule[], title: string): FilterRule[] {
+  const pattern = exactTitlePattern(title);
+  return pattern ? removeTitleFilter(rules, pattern) : [...rules];
 }
 
 export interface HighlightSegment {
