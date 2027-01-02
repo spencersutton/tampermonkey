@@ -79,7 +79,10 @@ committing.
   non-matching lots opened outside the grid alone.
 - Past-sale comparisons belong in the catalog popup (`PastCloses.tsx`), not on
   cards. `row.pastPct` compares the bid alone to the prior median, whereas
-  `row.retailPct` includes pre-tax fees.
+  `row.retailPct` includes fees. Displayed totals (`totalCost`), retail prices,
+  `row.retailSavings`, and `maxBidForTotal` exclude sales tax; tax-inclusive
+  totals (`totalCostWithTax` / `retailWithTax`) belong only in tooltip `title`
+  attributes (`costBreakdown`, `retailBreakdown`, `withTaxNote`).
 - `BrandModelList` is shared: scope single-line ellipsis to `.card-identity`
   and keep the Google link outside the clipped text so it stays visible.
   Card and dialog rating pills open `/brands?brand=…` in a new tab. Keep URL

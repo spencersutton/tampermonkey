@@ -2,7 +2,7 @@ import { memo } from 'preact/compat';
 import { useCallback, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
-import { preTaxCost, retailBreakdown, retailWithTax } from '../../shared/cost';
+import { costBreakdown, retailBreakdown } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
@@ -55,11 +55,7 @@ function groupRetailPct(row: Row, retailPrice: number): number | null {
   if (retailPrice <= 0) {
     return null;
   }
-  return (
-    Math.round(
-      (preTaxCost(row.lot.current_price, row.transferFee, row.lotFee) / retailPrice) * 100,
-    ) / 100
-  );
+  return Math.round((row.total / retailPrice) * 100) / 100;
 }
 
 interface Props {
@@ -188,12 +184,19 @@ export const LotGroupCard = memo(function LotGroupCard({
         <div class="group-summary">
           {retailPrice > 0 ? (
             <span class="group-msrp" title={retailBreakdown(retailPrice)}>
-              Retail <strong>{format.money(retailWithTax(retailPrice))}</strong>
+              Retail <strong>{format.money(retailPrice)}</strong>
             </span>
           ) : (
             <span class="group-msrp">No retail estimate</span>
           )}
-          <span class="group-from">
+          <span
+            class="group-from"
+            title={costBreakdown(
+              cheapestRow.lot.current_price,
+              cheapestRow.transferFee,
+              cheapestRow.lotFee,
+            )}
+          >
             From {format.money(cheapestRow.total)} total
             {bestPct != null && ` (${bestPct}%)`}
           </span>
@@ -358,10 +361,7 @@ function LedgerRow({
             {format.dollars(lot.current_price)}
           </span>
           {pct != null && tone && (
-            <span
-              class={`pct-pill pct-${tone}`}
-              title="Estimated total as a share of retail with tax"
-            >
+            <span class={`pct-pill pct-${tone}`} title="Estimated total as a share of retail">
               {pct}%
             </span>
           )}

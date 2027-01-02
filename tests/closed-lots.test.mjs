@@ -15,8 +15,16 @@ const { DEFAULT_VIEW, normalizeView, SORTS } = await vite.ssrLoadModule(
   '/src/app/logic/viewState.ts',
 );
 const { navFromUrl } = await vite.ssrLoadModule('/src/app/logic/history.ts');
-const { preTaxCost, retailWithTax, totalCost, costBreakdown, maxBidForTotal } =
-  await vite.ssrLoadModule('/src/shared/cost.ts');
+const {
+  totalCost,
+  totalCostWithTax,
+  retailWithTax,
+  costBreakdown,
+  retailBreakdown,
+  withTaxNote,
+  maxBidForTotal,
+} = await vite.ssrLoadModule('/src/shared/cost.ts');
+const { CostLine } = await vite.ssrLoadModule('/src/app/ui/CostLine.tsx');
 
 test('closed lots are deduplicated and reported as pages arrive', async t => {
   const first = {
@@ -84,35 +92,47 @@ test('lot links open in-app only for unhandled, unmodified primary clicks', () =
   assert.equal(opened, 1);
 });
 
-test('estimated costs use the supplied transfer and lot fees', () => {
-  assert.equal(preTaxCost(100), 116);
-  assert.equal(preTaxCost(100, 8), 124);
-  assert.equal(totalCost(100), 124.41);
-  assert.equal(totalCost(100, 8), 132.99);
-  assert.equal(totalCost(100, 0, 2), 125.48);
+test('estimated costs exclude tax and show tax-inclusive totals in tooltips', () => {
+  assert.equal(totalCost(100), 116);
+  assert.equal(totalCost(100, 8), 124);
+  assert.equal(totalCost(100, 0, 2), 117);
+  assert.equal(totalCostWithTax(100), 124.41);
+  assert.equal(totalCostWithTax(100, 8), 132.99);
+  assert.equal(totalCostWithTax(100, 0, 2), 125.48);
+  assert.equal(retailWithTax(100), 107.25);
   assert.match(costBreakdown(100, 8), /\$8\.00 transfer/);
+  assert.match(costBreakdown(100, 8), /\$132\.99 with 7\.25% sales tax/);
   assert.match(costBreakdown(100, 0, 2), /\$2\.00 lot fee/);
+  assert.match(costBreakdown(100, 0, 2), /\$125\.48 with 7\.25% sales tax/);
   assert.doesNotMatch(costBreakdown(100), /transfer/);
+  assert.equal(retailBreakdown(100), '$107.25 with 7.25% sales tax');
+  assert.equal(withTaxNote(124.41), '$124.41 with 7.25% sales tax');
+
+  const node = CostLine({ price: 100, transferFee: 8, lotFee: 1 });
+  assert.equal(node.props.title, costBreakdown(100, 8, 1));
+  assert.equal(node.props.children.join(''), '≈ $124.00');
 });
 
 test('premium and tax are each rounded to the cent like an invoice', () => {
   // 13 + 1.95 premium + 1 = 15.95; tax 1.156375 -> 1.16 (unrounded total would be 17.106375).
-  assert.equal(totalCost(13), 17.11);
+  assert.equal(totalCost(13), 15.95);
+  assert.equal(totalCostWithTax(13), 17.11);
   // 7 + 1.05 + 1 = 9.05; tax 0.656125 -> 0.66.
-  assert.equal(totalCost(7), 9.71);
+  assert.equal(totalCost(7), 9.05);
+  assert.equal(totalCostWithTax(7), 9.71);
   // 0.15 × 3 = 0.45 exactly, despite floating point.
-  assert.equal(preTaxCost(3), 4.45);
+  assert.equal(totalCost(3), 4.45);
 });
 
-test('maxBidForTotal finds the largest whole-dollar bid within a target total', () => {
-  assert.equal(maxBidForTotal(124.41), 100);
-  assert.equal(maxBidForTotal(124.4), 99);
-  assert.equal(maxBidForTotal(132.99, 8), 100);
-  assert.equal(maxBidForTotal(125.48, 0, 2), 100);
+test('maxBidForTotal finds the largest whole-dollar bid within a pre-tax target total', () => {
+  assert.equal(maxBidForTotal(116), 100);
+  assert.equal(maxBidForTotal(115.99), 99);
+  assert.equal(maxBidForTotal(124, 8), 100);
+  assert.equal(maxBidForTotal(117, 0, 2), 100);
   assert.equal(maxBidForTotal(2), 0);
   assert.equal(maxBidForTotal(0), 0);
   assert.equal(maxBidForTotal(Number.NaN), 0);
-  for (let target = 2.31; target < 600; target += 0.37) {
+  for (let target = 2.15; target < 600; target += 0.37) {
     for (const transfer of [0, 5]) {
       const bid = maxBidForTotal(target, transfer);
       assert.ok(totalCost(bid, transfer) <= target || bid === 0, `${target}: ${bid} fits`);
@@ -175,7 +195,7 @@ test('best deal (% of retail) includes buyers premium, lot fee, and applicable t
   assert.ok(SORTS['retail-pct-asc'].compare(local, transfer) < 0);
 });
 
-test('best deal ($ off retail) sorts by absolute savings below retail with tax', () => {
+test('best deal ($ off retail) sorts by absolute pre-tax savings below retail', () => {
   const now = Date.parse('2026-06-01T12:00:00Z');
   const ex = {
     filters: [],
@@ -193,7 +213,7 @@ test('best deal ($ off retail) sorts by absolute savings below retail with tax',
       ...overrides,
     });
 
-  // High-dollar savings ($500 retail, $200 bid -> ~$288 off) beats low-% small item ($50 retail, $5 bid -> ~$46 off).
+  // High-dollar savings ($500 retail, $200 bid -> $269 off) beats low-% small item ($50 retail, $5 bid -> $43.25 off).
   const bigSavings = makeLot(1, { current_price: 200, estimated_retail_price: 500 });
   const lowPctSmall = makeLot(2, { current_price: 5, estimated_retail_price: 50 });
   // Transfer fee reduces dollar savings on an otherwise cheaper bid ($18 + $8 transfer > $20 local).
@@ -217,12 +237,9 @@ test('best deal ($ off retail) sorts by absolute savings below retail with tax',
   });
 
   const bigRow = makeRow(bigSavings, 'Raleigh', ex);
-  assert.equal(bigRow.retailSavings, Math.round((retailWithTax(500) - totalCost(200)) * 100) / 100);
+  assert.equal(bigRow.retailSavings, Math.round((500 - totalCost(200)) * 100) / 100);
   const transferRow = makeRow(transfer, 'Raleigh', ex);
-  assert.equal(
-    transferRow.retailSavings,
-    Math.round((retailWithTax(100) - totalCost(18, 8)) * 100) / 100,
-  );
+  assert.equal(transferRow.retailSavings, Math.round((100 - totalCost(18, 8)) * 100) / 100);
   const overRow = makeRow(overRetail, 'Raleigh', ex);
   assert.ok(overRow.retailSavings < 0);
   assert.equal(makeRow(noRetailSooner, 'Raleigh', ex).retailSavings, null);
@@ -643,6 +660,8 @@ test('maxBidForTotal inverts totalCost accurately and past-price helpers & quick
   assert.equal(groups.length, 1);
   assert.equal(groups[0].location, 'Durham');
   assert.equal(groups[0].urgent, true);
+  assert.equal(groups[0].total, totalCost(10, 5));
+  assert.equal(groups[0].totalWithTax, totalCostWithTax(10, 5));
 
   // The site's current item_status: picked up, or still to collect (won or awaiting payment); won
   // lots from before collect-by dates aren't pending.

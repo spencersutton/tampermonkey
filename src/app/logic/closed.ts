@@ -1,5 +1,5 @@
 import { TRANSFER_FEE } from '../../shared/constants';
-import { DEFAULT_LOT_FEE, totalCost } from '../../shared/cost';
+import { DEFAULT_LOT_FEE, totalCost, totalCostWithTax } from '../../shared/cost';
 import { endsAtMs } from '../../shared/lot';
 import type { ClosedLot } from '../types';
 import { makeRow, type Exclusions, type Row } from './rows';
@@ -47,12 +47,18 @@ export function relistedRowsFor(
   return out;
 }
 
-/** Sum of final bids and estimated total cost (with fees & tax) for a list of closed lots. */
-export function closedTotals(lots: ClosedLot[], pickup: string): { bids: number; total: number } {
+/** Sum of final bids and estimated total cost (pre-tax and with tax for tooltips) for closed lots. */
+export function closedTotals(
+  lots: ClosedLot[],
+  pickup: string,
+): { bids: number; total: number; totalWithTax: number } {
   return {
     bids: lots.sumBy(c => c.final_price),
     total: lots.sumBy(c =>
       totalCost(c.final_price, closedTransferFee(c, pickup), c.lot_fee ?? DEFAULT_LOT_FEE),
+    ),
+    totalWithTax: lots.sumBy(c =>
+      totalCostWithTax(c.final_price, closedTransferFee(c, pickup), c.lot_fee ?? DEFAULT_LOT_FEE),
     ),
   };
 }
@@ -91,6 +97,7 @@ export interface PickupGroup {
   lots: ClosedLot[];
   bids: number;
   total: number;
+  totalWithTax: number;
   urgent: boolean; // due today, tomorrow, or overdue
 }
 
@@ -112,7 +119,7 @@ export function groupPendingPickups(
   const urgentCutoff = now + 48 * 3_600_000;
   return [...byKey.entries()]
     .map(([key, g]) => {
-      const { bids, total } = closedTotals(g.lots, pickup);
+      const { bids, total, totalWithTax } = closedTotals(g.lots, pickup);
       const dueMs = g.date ? collectByDate(g.date) : Infinity;
       return {
         key,
@@ -121,6 +128,7 @@ export function groupPendingPickups(
         lots: g.lots,
         bids,
         total,
+        totalWithTax,
         urgent: g.date !== null && dueMs <= urgentCutoff,
       };
     })

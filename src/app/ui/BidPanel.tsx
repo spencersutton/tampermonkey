@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { maxBidForTotal, totalCost } from '../../shared/cost';
+import { costBreakdown, maxBidForTotal, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
 import {
   bidBlocker,
@@ -134,7 +134,7 @@ export function BidPanel({ row }: { row: Row }) {
           <input
             type="text"
             inputMode="decimal"
-            aria-label="Target out-the-door total"
+            aria-label="Target total"
             placeholder="e.g. 50"
             value={targetTotal}
             onInput={e => setTargetTotal(e.currentTarget.value)}
@@ -142,8 +142,11 @@ export function BidPanel({ row }: { row: Row }) {
         </label>
         {calcBid != null && calcBid >= min && (
           <span>
-            → max bid <b>{format.dollars(calcBid)}</b> (≈{' '}
-            {format.money(totalCost(calcBid, row.transferFee, row.lotFee))}){' '}
+            → max bid <b>{format.dollars(calcBid)}</b> (
+            <span title={costBreakdown(calcBid, row.transferFee, row.lotFee)}>
+              ≈ {format.money(totalCost(calcBid, row.transferFee, row.lotFee))}
+            </span>
+            ){' '}
             <button type="button" class="btn-text" onClick={() => setValue(String(calcBid))}>
               Use {format.dollars(calcBid)}
             </button>

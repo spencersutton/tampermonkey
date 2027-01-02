@@ -1,7 +1,7 @@
 import { batch } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 
-import { retailBreakdown, retailWithTax } from '../../shared/cost';
+import { retailBreakdown } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { endsAtMs } from '../../shared/lot';
@@ -445,7 +445,7 @@ function LotContent({
                 }
               >
                 {lot.estimated_retail_price
-                  ? `Retail ${format.money(retailWithTax(lot.estimated_retail_price))}`
+                  ? `Retail ${format.money(lot.estimated_retail_price)}`
                   : 'No retail estimate'}
                 {row.retailPct != null && ` (${Math.round(row.retailPct * 100)}%)`}
               </span>

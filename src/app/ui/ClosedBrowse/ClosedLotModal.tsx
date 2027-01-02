@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import type { ClosedBrowseItem, ClosedLotDetailReply } from '../../../shared/closed';
 import { CDN } from '../../../shared/constants';
-import { DEFAULT_LOT_FEE, retailBreakdown, retailWithTax } from '../../../shared/cost';
+import { DEFAULT_LOT_FEE, retailBreakdown } from '../../../shared/cost';
 import * as format from '../../../shared/format';
 import { lotHref } from '../../../shared/keys';
 import { cleanDescription } from '../../logic/catalog';
@@ -299,7 +299,7 @@ function ClosedLotModalContent({
               <div class="row-gap">
                 {lot.retail != null && lot.retail > 0 && (
                   <span class="muted small" title={retailBreakdown(lot.retail)}>
-                    Retail {format.money(retailWithTax(lot.retail))}
+                    Retail {format.money(lot.retail)}
                     {pct != null && ` (${Math.round(pct * 100)}%)`}
                   </span>
                 )}

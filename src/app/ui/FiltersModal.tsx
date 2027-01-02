@@ -3,7 +3,7 @@ import { memo } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
-import { retailBreakdown, retailWithTax } from '../../shared/cost';
+import { retailBreakdown } from '../../shared/cost';
 import {
   compileFilter,
   highlightPatternParts,
@@ -426,7 +426,7 @@ const PreviewLotsSection = memo(function PreviewLotsSection({
                     <span class="fm-price">{format.dollars(lot.current_price)}</span>
                     {lot.estimated_retail_price > 0 && (
                       <span class="muted" title={retailBreakdown(lot.estimated_retail_price)}>
-                        Retail {format.money(retailWithTax(lot.estimated_retail_price))}
+                        Retail {format.money(lot.estimated_retail_price)}
                       </span>
                     )}
                     {brand && <span class="fm-chip">{brand}</span>}

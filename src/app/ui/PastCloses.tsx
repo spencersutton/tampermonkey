@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { totalCost } from '../../shared/cost';
+import { costBreakdown, totalCost } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 import { pastConditionSummary, pastPrice } from '../logic/catalog';
@@ -93,7 +93,7 @@ export function PastCloses({ lot, pastPct }: { lot: Lot; pastPct: number | null 
                       {c.sold ? format.dollars(c.price) : 'No sale'}
                       {!c.final && '*'}
                       {c.sold && (
-                        <span class="muted small past-total">
+                        <span class="muted small past-total" title={costBreakdown(c.price)}>
                           {' '}
                           ≈ {format.money(totalCost(c.price))}
                         </span>

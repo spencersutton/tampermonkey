@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 
 import type { ClosedBrowseItem, ClosedBrowseResult } from '../../../shared/closed';
 import { CDN } from '../../../shared/constants';
-import { DEFAULT_LOT_FEE, retailBreakdown, retailWithTax } from '../../../shared/cost';
+import { DEFAULT_LOT_FEE, retailBreakdown } from '../../../shared/cost';
 import * as format from '../../../shared/format';
 import { lotHref } from '../../../shared/keys';
 import {
@@ -168,9 +168,7 @@ export function ClosedBrowseRow(props: {
             {item.retail != null && item.retail > 0 && (
               <>
                 {item.bidCount != null && ' · '}
-                <span title={retailBreakdown(item.retail)}>
-                  {format.money(retailWithTax(item.retail))} retail
-                </span>
+                <span title={retailBreakdown(item.retail)}>{format.money(item.retail)} retail</span>
                 {pct != null && ` (${Math.round(pct * 100)}%)`}
               </>
             )}

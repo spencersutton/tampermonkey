@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 
 import { CDN } from '../../shared/constants';
-import { costBreakdown, DEFAULT_LOT_FEE, totalCost } from '../../shared/cost';
+import { costBreakdown, DEFAULT_LOT_FEE, totalCost, withTaxNote } from '../../shared/cost';
 import * as format from '../../shared/format';
 import { lotHref } from '../../shared/keys';
 // The site's "Closed Auctions" pages (Won / Lost), shown in place of the grid.
@@ -68,13 +68,14 @@ export function ClosedLots({ section }: { section: ClosedSection }) {
   );
   const pendingCount = pickupGroups.sumBy(g => g.lots.length);
   const pendingTotal = pickupGroups.sumBy(g => g.total);
+  const pendingTotalWithTax = pickupGroups.sumBy(g => g.totalWithTax);
 
   const baseLots =
     section === 'won' && pendingOnly
       ? (data?.lots ?? []).filter(isPendingPickup)
       : (data?.lots ?? []);
   const lots = filterClosedLots(baseLots, filter);
-  const { bids, total } = closedTotals(lots, pickup);
+  const { bids, total, totalWithTax } = closedTotals(lots, pickup);
 
   const openClosedLot = (c: ClosedLot) => {
     const inCatalog = getLot(c.lot_id);
@@ -134,7 +135,7 @@ export function ClosedLots({ section }: { section: ClosedSection }) {
           {section === 'won' && pickupGroups.length > 0 && (
             <div class="pickup-planner">
               <div class="pickup-head">
-                <strong>
+                <strong title={withTaxNote(pendingTotalWithTax)}>
                   Pending pickup ({format.plural(pendingCount, 'lot')} · ≈{' '}
                   {format.money(pendingTotal)})
                 </strong>
@@ -159,7 +160,7 @@ export function ClosedLots({ section }: { section: ClosedSection }) {
                       {g.location}
                       {g.location !== pickup ? ` (transfer to ${pickup})` : ''}
                     </span>
-                    <span class="muted small">
+                    <span class="muted small" title={withTaxNote(g.totalWithTax)}>
                       {format.plural(g.lots.length, 'lot')} · ≈ {format.money(g.total)}
                     </span>
                   </li>
@@ -181,9 +182,11 @@ export function ClosedLots({ section }: { section: ClosedSection }) {
                 {!data.done &&
                   `Loading… ${format.num(data.lots.length)} of ${format.num(data.count)}`}
                 {section === 'won' && lots.length > 0 && (
-                  <span title="Each lot's winning bid plus the buyer's premium, lot fee and sales tax, plus the transfer fee for lots not at your pickup location">
+                  <span
+                    title={`Each lot's winning bid plus the buyer's premium and lot fee, plus the transfer fee for lots not at your pickup location (${withTaxNote(totalWithTax)})`}
+                  >
                     {' '}
-                    · {format.dollars(bids)} in bids · ≈ {format.money(total)} with fees and tax
+                    · {format.dollars(bids)} in bids · ≈ {format.money(total)} with fees
                   </span>
                 )}
                 {section === 'lost' && ' · the site keeps lost lots for 14 days'}

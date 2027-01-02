@@ -1,7 +1,7 @@
 // Grid rows: a lot with its costs, deal percentages, category and filter-rule
 // match computed once for the view.
 
-import { DEFAULT_LOT_FEE, preTaxCost, retailWithTax, totalCost } from '../../shared/cost';
+import { DEFAULT_LOT_FEE, totalCost } from '../../shared/cost';
 import {
   compileFilters,
   createFilterTargetIndex,
@@ -36,7 +36,7 @@ export interface Row {
   pickupOnly: boolean; // at another location and not transferable
   total: number;
   retailPct: number | null;
-  retailSavings: number | null; // retail with tax minus estimated total cost
+  retailSavings: number | null; // retail minus estimated total cost
   pastPct: number | null; // current bid as a share of usual past sold median
   matchedRule: FilterRule | null; // first unified filter rule that matched
   matched: string | null; // formatted summary of matchedRule
@@ -157,11 +157,8 @@ export function makeRow(
   let retailPct: number | null = null;
   let retailSavings: number | null = null;
   if (lot.estimated_retail_price) {
-    retailPct =
-      Math.round(
-        (preTaxCost(lot.current_price, transferFee, lotFee) / lot.estimated_retail_price) * 100,
-      ) / 100;
-    retailSavings = Math.round((retailWithTax(lot.estimated_retail_price) - total) * 100) / 100;
+    retailPct = Math.round((total / lot.estimated_retail_price) * 100) / 100;
+    retailSavings = Math.round((lot.estimated_retail_price - total) * 100) / 100;
   }
   const past = pastPrice(lot);
   const pastPct =
